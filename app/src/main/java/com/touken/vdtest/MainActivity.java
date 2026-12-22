@@ -3317,6 +3317,14 @@ public class MainActivity extends Activity {
         cTeam.addView(tr);
         p.addView(cTeam);
 
+        /* 卡片：自动更换队长（与限时活动页「陸地連隊戦」里那张一致） */
+        LinearLayout cCap = subCard();
+        cCap.addView(cardTitle("自动更换队长"));
+        cCap.addView(settingToggle("开启自动更换", "chg_cap", true,
+                "到部隊選択界面时，把疲劳值最低的那把刀换到队长位"));
+        cCap.addView(numRowInlineBare("每刷几次图换一次", "chg_every", 1, 1, 99, true));
+        p.addView(cCap);
+
         /* 卡片：出阵前先手入 */
         LinearLayout cRep = subCard();
         cRep.addView(cardTitle("出阵前先手入"));
