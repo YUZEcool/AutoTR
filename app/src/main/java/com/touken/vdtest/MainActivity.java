@@ -114,7 +114,7 @@ public class MainActivity extends Activity {
     private final TextView[] mainTabs = new TextView[4];
     private final TextView[] subItems = new TextView[8];
     private int curMain = 0, curSub = 2;
-    private boolean editTasks = false;   /* 「编辑任务」模式：可拖动 / 删除 / 新增分页 */
+    private boolean editTasks = false;   /* 「编辑任务」模式：左侧只拖动排序，增删分页在右侧参数栏 */
     private LinearLayout taskEditCard;
     private boolean cfgMgrOpen = false;   /* 右侧是否停在「配置管理」 */
 
@@ -1881,8 +1881,8 @@ public class MainActivity extends Activity {
         p.addView(btnRow);
 
         TextView note = new TextView(this);
-        note.setText("按住左侧卡片即可拖动排序。这里可以直接新增或删除分页，"
-                + "只改当前这份配置，别的配置不受影响。");
+        note.setText("左侧卡片只能拖动排序，不能删除；新增和删除都在这一栏里操作。"
+                + "改动只影响当前这份配置，别的配置不受影响。");
         note.setTextSize(12);
         note.setTextColor(0xFF8A8189);
         note.setPadding(0, dp(6), 0, dp(10));
@@ -2058,7 +2058,7 @@ public class MainActivity extends Activity {
         cfgEntryText = (TextView) entry.getChildAt(1);
         left.addView(entry);
 
-        /* 第 2 项：编辑任务（进入拖动 / 删除 / 新增模式） */
+        /* 第 2 项：编辑任务（左侧进入拖动模式；增删分页在右侧） */
         LinearLayout entry2 = entryCard("\u270E", "编辑任务");   /* 左边固定是「编辑任务」，结束编辑在右边 */
         entry2.setOnClickListener(v -> {
             if (!editTasks && cfgMgrOpen) {
@@ -2072,9 +2072,9 @@ public class MainActivity extends Activity {
                 return;
             }
             editTasks = true;
-            VdService.logS(editTasks ? "编辑任务：进入编辑模式（长按拖动 · ✕ 删除 · ＋新增）"
+            VdService.logS(editTasks ? "编辑任务：进入编辑模式（左侧只可拖动排序，增删在右侧参数栏）"
                     : "编辑任务：退出编辑模式，顺序与增删已保存");
-            toast(editTasks ? "编辑模式：拖动排序 · ✕ 删除 · ＋ 新增" : "已完成任务编辑");
+            toast(editTasks ? "编辑模式：左侧拖动排序，右侧增删分页" : "已完成任务编辑");
             refreshTaskPage();
         });
         taskEditCard = entry2;
@@ -2158,17 +2158,6 @@ public class MainActivity extends Activity {
                 switchSub(idx);
             });
             item.setTag(Integer.valueOf(idx));      /* 记住代表哪个分页，拖动后依然有效 */
-
-            if (editTasks) {
-                TextView del = new TextView(this);
-                del.setText("\u2715");
-                del.setTextSize(12);
-                del.setTextColor(0xFFB0505C);
-                del.setGravity(Gravity.CENTER);
-                del.setLayoutParams(new LinearLayout.LayoutParams(dp(18), dp(18)));
-                del.setOnClickListener(v -> deleteTaskPage(idx));
-                item.addView(del);
-            }
 
             subItems[idx] = t;
             subCards[idx] = item;
