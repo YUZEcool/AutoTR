@@ -3912,9 +3912,11 @@ public class MainActivity extends Activity {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确认清除", (d, w) -> {
                     runBg(() -> {
-                        VdService.logS(core == null ? "清除失败：服务没起来" : core.cleanOutput());
+                        String r = (core == null ? "清除失败：服务没起来" : core.cleanOutput());
+                        VdService.clearAllLogs();   /* 内存缓冲 + 私有目录那份一起清，否则日志会“复活” */
+                        VdService.logS(r);
                         ui.post(() -> {
-                            if (tvLog != null) tvLog.setText("");
+                            if (tvLog != null) tvLog.setText(VdService.dump());
                             refreshSettings();
                             toast("已清除");
                         });

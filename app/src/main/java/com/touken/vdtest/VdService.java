@@ -68,6 +68,21 @@ public class VdService extends Service {
 
     public static String dump() { return ALL.toString(); }
 
+    /**
+     * 「清除所有日志」用：把内存里的日志缓冲和 App 私有目录那份 运行日志.txt 一起清掉。
+     * 只删 OUT_DIR/log 是不够的 —— 内存 ALL 还在，且私有目录那份会被下一次 log() 重新 publish 回去，
+     * 所以用户清完会看到旧日志又回来了。
+     */
+    public static synchronized void clearAllLogs() {
+        ALL.setLength(0);
+        VdService i = INSTANCE;
+        if (i == null) return;
+        try {
+            java.io.File f = new java.io.File(i.getExternalFilesDir(null), "运行日志.txt");
+            if (f.exists() && !f.delete()) f.renameTo(new java.io.File(f.getAbsolutePath() + ".old"));
+        } catch (Throwable ignored) {}
+    }
+
     /** 遮罩期间被电源键锁屏了没：锁了就先别抢唤醒，等用户解锁时自动解除遮罩 */
     private boolean blackoutLocked = false;
 
