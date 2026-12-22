@@ -133,6 +133,10 @@ public class Pilot {
     public static int ERA = 0, MAP = 0;
     /** 出阵区域：0=過去（默认，点 過去 页签）、1=異去（点 異去 页签） */
     public static int MODE = 0;
+    /** 战斗连点：开关 tap_auto、间隔 tap_gap（秒，界面 0.1~5）；认不出又画面在动时就按这个间隔点屏幕底部 */
+    static boolean TAP_AUTO = true;
+    static long TAP_GAP_MS = 500;
+    static long lastTapBottom = 0;
 
     /* 给主界面状态卡看的实时字段（只读，不改任何流程逻辑） */
     public static volatile String LAST_PAGE = "-";
@@ -175,6 +179,13 @@ public class Pilot {
             for (int i = 1; i <= 7; i++) CHK[i] = sp.getBoolean("chk_" + i, false);
             CHG_ON = sp.getBoolean("chg_cap", true);
             CHG_EVERY = Math.max(1, Math.min(99, sp.getInt("chg_every", 1)));
+            TAP_AUTO = sp.getBoolean("tap_auto", true);
+            try {
+                float gap = sp.getFloat("tap_gap", 0.5f);
+                TAP_GAP_MS = Math.max(100, Math.min(5000, (long) (gap * 1000)));
+            } catch (Throwable t) {
+                TAP_GAP_MS = 500;
+            }
         } catch (Throwable t) {
             MODE = 0; ERA = 0; MAP = 0;
         }
@@ -218,6 +229,9 @@ public class Pilot {
         cb.log(CHG_ON
                 ? "换队长：出阵前按気力换（每 " + CHG_EVERY + " 次出阵换一次，第 1 次出阵必换）"
                 : "换队长：开关关着，出阵前不做这一步");
+        cb.log(TAP_AUTO
+                ? "战斗连点：开，每 " + TAP_GAP_MS + " 毫秒点屏幕底部一次（把演出推过去）"
+                : "战斗连点：关，战斗动画只等不点");
         cb.log("伤害规则：普通图（含過去 / 異去）一律按真伤害处理 —— 出现重傷立刻停机，绝不点いざ出陣"
                 + "（连队战那种回城全恢复的虚拟伤害图不在这条线上，要跑请提前说，单独接）");
         running = true;
@@ -438,6 +452,21 @@ public class Pilot {
                         cb.log(String.format(Locale.US,
                                 "第 %d 步：认不出（最高 %s %.3f），但画面在动（变化点 %.1f%%，已连动 %d 秒）→ 判定为过场动画，只等不点",
                                 step, hit.name, hit.score, diff * 100, movingMs / 1000));
+                        /* 战斗连点：认不出页面但画面在动（= 战斗演出/推进动画），按界面「连点间隔」点屏幕底部。
+                           行军、陣形選択、戦闘結果、会話 这些都有自己的模板动作，不会走到这里。 */
+                        if (TAP_AUTO) {
+                            long now = System.currentTimeMillis();
+                            if (now - lastTapBottom >= TAP_GAP_MS) {
+                                int tx = (int) Math.round(0.5 * core.curWidth());
+                                int ty = (int) Math.round(0.95 * core.curHeight());
+                                lastTapBottom = now;
+                                core.tapAt(tx, ty);
+                                cb.log("  ↳ 连点屏幕底部 (" + tx + "," + ty + ")，间隔 " + TAP_GAP_MS + "ms");
+                                f.recycle();
+                                sleep(120);
+                                continue;
+                            }
+                        }
                         /* 兜底：真正的战斗/行军动画都是十几秒的事。连续动过 MOVING_LIMIT 还认不出，
                            多半是开场 PV 在循环播、或者动画卡住了 —— 这时候干等就永远等下去，
                            必须点一下把它推过去（点本丸按钮的位置：PV 上点了就是跳过，没有副作用） */
