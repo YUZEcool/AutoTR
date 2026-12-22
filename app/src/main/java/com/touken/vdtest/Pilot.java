@@ -158,6 +158,9 @@ public class Pilot {
             /* 唤醒方式：0=启动游戏（只打开），1=登录本丸（打开并推到本丸） */
             int wm = sp.getInt("wake_mode", 1);
             BOOT_PUSH = sp.getBoolean("wake_on", true) && (wm != 0);
+            /* 勾选键跟界面一致按「页序号」存：0=开始唤醒（wake_on）、1=部队出阵 … 7=本丸资产。
+               以前这里从 1 开始读，把「部队出阵」错读成了「限时活动」，所以勾了也当没勾。 */
+            CHK[0] = sp.getBoolean("wake_on", true);
             for (int i = 1; i <= 7; i++) CHK[i] = sp.getBoolean("chk_" + i, false);
             CHG_ON = sp.getBoolean("chg_cap", true);
             CHG_EVERY = Math.max(1, Math.min(99, sp.getInt("chg_every", 1)));
@@ -165,11 +168,11 @@ public class Pilot {
             ERA = 0; MAP = 0;
         }
         SORTIE_CNT = 0;
-        String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "奖励领取", "实时状态"};
+        String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "奖励领取", "实时状态", "本丸资产"};
         StringBuilder ck = new StringBuilder();
-        for (int i = 1; i <= 7; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i - 1]);
-        cb.log("勾选页：" + (ck.length() == 0 ? "一个都没勾（只做唤醒）" : ck.toString())
-                + (CHK[2] ? "" : "　→ 没勾「部队出阵」，唤醒完就停，不点目録、不刷图"));
+        for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
+        cb.log("勾选页：" + (ck.length() == 0 ? "一个都没勾" : ck.toString())
+                + (CHK[1] ? "" : "　→ 没勾「部队出阵」，唤醒完就停，不点目録、不刷图"));
         cb.log("作战目标：时代第 " + (ERA + 1) + " 张卡 / 地图第 " + (MAP + 1) + " 张卡"
                 + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
         cb.log(CHG_ON
@@ -285,7 +288,7 @@ public class Pilot {
         try {
             while (running && System.currentTimeMillis() - t0 < 240_000) {
                 /* 勾选闸门：没勾「部队出阵」就只做唤醒，唤醒完成立刻停下 */
-                if (!CHK[2] && !booting) {
+                if (!CHK[1] && !booting) {
                     cb.log("勾选里没有「部队出阵」→ 唤醒已完成，停在这里（不点目録、不刷图）");
                     break;
                 }
