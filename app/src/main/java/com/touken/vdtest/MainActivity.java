@@ -3137,10 +3137,16 @@ public class MainActivity extends Activity {
         actVal.setSingleLine(true);
         actVal.setGravity(Gravity.CENTER_VERTICAL);
         actVal.setPadding(dp(6), dp(6), dp(2), dp(6));
+        actRow.addView(actVal);
+        cAct.addView(actRow);
+
+        /* 下面的参数跟着所选活动走，切活动就整套重画 */
+        final LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+
         actVal.setOnClickListener(v -> {
             String[] items = new String[EV_KINDS.length];
-            int now = Math.max(0, Math.min(EV_KINDS.length - 1,
-                    sp.getInt("ev_kind", 0)));
+            int now = Math.max(0, Math.min(EV_KINDS.length - 1, sp.getInt("ev_kind", 0)));
             for (int i = 0; i < EV_KINDS.length; i++) {
                 items[i] = EV_KINDS[i] + (i == now ? "（当前）" : "");
             }
@@ -3150,12 +3156,32 @@ public class MainActivity extends Activity {
                         actVal.setText(EV_KINDS[which] + "  ▾");
                         sp.edit().putInt("ev_kind", which).apply();
                         evSave("活动选择", EV_KINDS[which]);
+                        fillEventBody(body, which);
                     })
                     .show();
         });
-        actRow.addView(actVal);
-        cAct.addView(actRow);
+
         p.addView(cAct);
+        p.addView(body);
+        fillEventBody(body, curKind);
+    }
+
+    /** 活动切换后重画下面的参数区：目前只有「陸地連隊戦」这套 */
+    private void fillEventBody(LinearLayout body, int kind) {
+        body.removeAllViews();
+        if (kind == 0) {
+            buildEventRenrentai(body);
+            return;
+        }
+        LinearLayout c = subCard();
+        c.addView(cardTitle(EV_KINDS[kind]));
+        c.addView(cardNote("这套活动的参数还没定，先把上面切回「陸地連隊戦」看现有设置。"));
+        body.addView(c);
+    }
+
+    /** 陸地連隊戦 那一整套参数 */
+    private void buildEventRenrentai(LinearLayout p) {
+        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
 
         /* 卡片：難易度 */
         LinearLayout cDiff = subCard();
