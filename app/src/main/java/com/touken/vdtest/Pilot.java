@@ -393,6 +393,7 @@ public class Pilot {
            这段时间里的画面（黑屏、全体刀剑男士立绘墙、开场 PV、各种过渡）都不靠模板认——
            立绘墙每个版本人员会变，模板早晚失配；只认“能认出来就转入正常流程”，认不出就直接点屏幕往前推。 */
         boolean booting = BOOT_PUSH;
+        boolean marchTapped = false;   /* 这一次停在行軍页有没有已经点过行軍 */
         boolean armRound = false;      /* 本轮是否已完成过一次出陣：只有出陣过再回本丸才算一轮，回本丸后立刻解除，绝不重复计数 */
         if (!booting) {
             cb.log("未勾选「登录本丸」→ 不推启动链，按当前画面直接开始"
@@ -630,6 +631,30 @@ public class Pilot {
                    这些页面给更高的停机门槛，别把“正常的连续出现”当成“点了没反应” */
                 int hitLimit = 3;
                 if ("会話".equals(page) || "戦闘結果".equals(page) || "行軍".equals(page)) hitLimit = 8;
+                if (!"行軍".equals(page)) marchTapped = false;
+                if ("行軍".equals(page)) {
+                    /* 行軍页的处理：每帧都在整块小地图上找旗子 → 旗子第一次压到紫点/红点就立刻计一个战斗点。
+                       点过行軍之后就不再重复点（这一页要等旗子走位和 3 秒倒计时），只继续盯旗子；
+                       点数打满就点「本丸へ帰城」。 */
+                    countByFlag(core, cb);
+                    if (PT_DONE >= PT_GOAL) {
+                        int hx = (int) Math.round(P_HOME[0] * core.curWidth());
+                        int hy = (int) Math.round(P_HOME[1] * core.curHeight());
+                        cb.log("本轮打满 " + PT_GOAL + " 个战斗点 → 点「本丸へ帰城」(" + hx + "," + hy + ")");
+                        core.tapAt(hx, hy);
+                        f.recycle();
+                        sleep(1500);
+                        continue;
+                    }
+                    if (hit.score >= TH && !marchTapped) {
+                        core.tapAt(hit.cx(), hit.cy());
+                        marchTapped = true;
+                        cb.log("  ↳ 行軍页：伤情 " + injLine + " → 无重傷，点行軍 (" + hit.cx() + "," + hit.cy() + ")");
+                    }
+                    f.recycle();
+                    sleep(marchTapped ? 250 : 60);
+                    continue;
+                }
                 if (pageHits >= hitLimit) {
                     cb.log("「" + page + "」连续 " + pageHits + " 次没变化（" + String.format(Locale.US, "%.3f", hit.score)
                             + "）→ 不再重复点，可能是弹了面板/子菜单，先存图停下");
@@ -687,21 +712,6 @@ public class Pilot {
 
                 List<Act> acts = flow.get(page);
                 int cx = hit.cx(), cy = hit.cy();
-                /* 行軍页：① 先按旗子停靠的节点结算战斗点 ② 再查伤情 ③ 点数够了就帰城，否则点行軍 */
-                if ("行軍".equals(page)) {
-                    countByFlag(core, cb);
-                    cb.log("  ↳ 行軍页：先伤情判定 " + injLine + " → 无重傷，" 
-                            + (PT_DONE >= PT_GOAL ? "点数已打满，点本丸へ帰城" : "立刻点行軍"));
-                    if (PT_DONE >= PT_GOAL) {
-                        int hx = (int) Math.round(P_HOME[0] * core.curWidth());
-                        int hy = (int) Math.round(P_HOME[1] * core.curHeight());
-                        cb.log("本轮打满 " + PT_GOAL + " 个战斗点 → 点「本丸へ帰城」(" + hx + "," + hy + ")");
-                        core.tapAt(hx, hy);
-                        f.recycle();
-                        sleep(1500);
-                        continue;
-                    }
-                }
                 if ("編成".equals(page)) cb.log("  ↳ 出陣前检查 " + injLine.replace("，", "，") + " → 无重傷才点いざ出陣");
                 cb.log(String.format(Locale.US, "第 %d 步：识别到「%s」%.3f @(%d,%d) %dms → 动作 %s",
                         step, page, hit.score, hit.x, hit.y, hit.ms,
