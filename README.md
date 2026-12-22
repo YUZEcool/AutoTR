@@ -10,16 +10,6 @@ farming sessions.
 
 ---
 
-## Screenshots
-
-<p align="center">
-  <img src="docs/screenshots/configuration-management.jpg" width="600" alt="Configuration management">
-  <img src="docs/screenshots/blackout-overlay.jpg" width="220" alt="Blackout overlay">
-</p>
-
-Left: configuration management — create, rename, duplicate and delete profiles while the
-other entry points stay locked. Right: the blackout overlay used during screen-off farming.
-
 ## Features
 
 **Task pipeline**
