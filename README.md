@@ -34,14 +34,18 @@ farming sessions.
 
 **Runtime**
 - Shizuku integration for privileged input injection and shell access
-- Harm detection before entering a sortie and after every battle; the run stops on heavy damage
-- Crash-safe: log file plus timestamped screenshot on failure
+- Heavy-damage guard: the party condition tags are matched on **every frame**, and the run
+  stops the moment 重傷 (heavy damage) is seen, so いざ出陣 is never tapped with a damaged party
+- Crash log: the stack trace is stored and replayed into the log on the next launch, without
+  needing a PC
+- Abnormal stops save a screenshot named down to the millisecond (`MMdd_HHmmss_SSS`), and the
+  same file name is printed in the log so the two always match
 
 ## Requirements
 
 | Item | Value |
 | --- | --- |
-| Android | 12+ (`minSdk 30`, `targetSdk 33`) |
+| Android | 11+ (`minSdk 30`, `targetSdk 33`) |
 | JDK | 17 |
 | Gradle | 7.6.3 (wrapper included) |
 | Shizuku | required, must be running and authorized |
@@ -62,6 +66,30 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 3. Grant the app notification, overlay and storage permissions.
 4. Open AutoTR, authorize Shizuku when prompted, then pick the game and start a task.
 
+## How a run works
+
+1. The pilot captures the virtual display roughly every second.
+2. Template matching identifies the current screen (`編成`, `行軍`, `戦闘結果`, `本丸`, …).
+3. Each recognised screen is looked up in a **flow table** and its action list is executed.
+4. The loop repeats from step 1.
+
+The flow table ships inside the APK (`app/src/main/assets/flow.txt`) and can be overridden
+without rebuilding:
+
+```
+/storage/emulated/0/刀剑新版脚本/流程.txt
+```
+
+Entries in the external file replace built-in entries with the same screen name, and new
+screen names are appended. Restart the pilot for changes to take effect.
+
+Behaviour worth knowing:
+
+- One run is capped at **240 seconds**; when the cap is reached the pilot stops by itself and
+  has to be started again.
+- An unrecognised screen, or a recognised screen with no actions in the flow table, stops the
+  loop and saves a screenshot instead of guessing.
+
 ## Project layout
 
 ```
@@ -76,6 +104,7 @@ app/src/main/java/com/touken/vdtest/
   RemoteActivity.java   remote control activity
   Crash.java            crash handler and screenshot capture
 app/src/main/assets/tpl/  image templates used for matching (file names are Chinese)
+app/src/main/assets/flow.txt  built-in flow table (screen -> actions)
 ```
 
 ## Versioning
@@ -89,8 +118,8 @@ app/src/main/assets/tpl/  image templates used for matching (file names are Chin
 
 - [x] Virtual display skeleton, Shizuku input injection
 - [x] Configuration management, task page editing, blackout overlay
-- [ ] Full sortie loop (map farming, team rotation)
-- [ ] Expeditions, daily missions, reward claiming
+- [x] Sortie loop driven by the flow table: era / map selection, formation injury guard, battle screens
+- [ ] Team rotation, expedition, daily mission and reward claiming automation
 - [ ] Resource lookup and guide pages (currently placeholder screens)
 
 ## Notes
@@ -98,6 +127,9 @@ app/src/main/assets/tpl/  image templates used for matching (file names are Chin
 - The template images under `app/src/main/assets/tpl/` keep their original Chinese file
   names because those names are referenced directly from the matching code. Renaming them
   requires a coordinated change in the source.
+- The external flow directory is still called `刀剑新版脚本` (the project's former name). The
+  path is kept on purpose so existing installations keep working; it will be aligned with the
+  new name in a later version.
 - Screen-off mode does not power off the panel. A non-root app cannot cut panel power on
   modern Android, and letting the system sleep pauses the game, so AutoTR keeps the screen
   awake behind a black overlay instead.
