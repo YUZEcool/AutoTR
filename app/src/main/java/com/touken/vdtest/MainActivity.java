@@ -4192,6 +4192,14 @@ public class MainActivity extends Activity {
         dirRow.addView(dirActs);
         card1.addView(dirRow);
 
+        TextView dirNote = new TextView(this);
+        dirNote.setText("这个目录放运行日志和出错截图；点下面的「清除缓存」删的也是这里的东西，模板和配置不受影响。");
+        dirNote.setTextSize(11);
+        dirNote.setTextColor(C_SUB);
+        dirNote.setLineSpacing(dp(3), 1f);
+        dirNote.setPadding(0, dp(7), 0, 0);
+        card1.addView(dirNote);
+
         card1.addView(divider());
 
         LinearLayout clearRow = new LinearLayout(this);
