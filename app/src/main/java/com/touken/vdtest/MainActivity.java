@@ -4183,7 +4183,7 @@ public class MainActivity extends Activity {
         LinearLayout dirActs = new LinearLayout(this);
         dirActs.setOrientation(LinearLayout.HORIZONTAL);
         dirActs.setGravity(Gravity.CENTER_VERTICAL);
-        TextView change = miniBtn("更改", false);
+        TextView change = miniBtn("更改目录", false);
         change.setOnClickListener(v -> showDirPicker());
         TextView reset = miniBtn("恢复默认", false);
         reset.setOnClickListener(v -> applyOutDir("/storage/emulated/0/AutoTR", "恢复默认"));
@@ -4256,17 +4256,9 @@ public class MainActivity extends Activity {
         LinearLayout card2 = card();
         String ver = "?";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable ignored) {}
-        kvRow(card2, "App 版本", ver);
+        kvRow(card2, "APP 版本", ver, true);
         card2.addView(divider());
-        kvRow(card2, "识图资源库", "17 个模板");
-        card2.addView(divider());
-        TextView go = new TextView(this);
-        go.setText("查看运行日志　›");
-        go.setTextSize(14);
-        go.setTextColor(C_TEXT);
-        go.setPadding(0, dp(10), 0, dp(10));
-        go.setOnClickListener(v -> { switchNav(1); switchMain(3); });
-        card2.addView(go);
+        kvRow(card2, "识图资源库", "17 个模板", true);
         c.addView(card2);
 
         return sv;
@@ -4500,6 +4492,11 @@ public class MainActivity extends Activity {
     }
 
     private TextView kvRow(LinearLayout parent, String k, String v) {
+        return kvRow(parent, k, v, false);
+    }
+
+    /** big=true：字号跟设置页「存储目录」那一行对齐（标题 15 加粗深色、值 11 浅灰） */
+    private TextView kvRow(LinearLayout parent, String k, String v, boolean big) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
@@ -4507,15 +4504,16 @@ public class MainActivity extends Activity {
 
         TextView kl = new TextView(this);
         kl.setText(k);
-        kl.setTextSize(13);
-        kl.setTextColor(C_TEXT);
+        kl.setTextSize(big ? 15 : 13);
+        kl.setTypeface(null, big ? Typeface.BOLD : Typeface.NORMAL);
+        kl.setTextColor(big ? C_TITLE : C_TEXT);
         r.addView(kl, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView vl = new TextView(this);
         vl.setText(v);
-        vl.setTextSize(12);
-        vl.setTextColor(C_SUB);
+        vl.setTextSize(big ? 11 : 12);
+        vl.setTextColor(big ? 0xFF787276 : C_SUB);
         r.addView(vl);
         parent.addView(r);
         return vl;
