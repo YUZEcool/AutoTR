@@ -1,0 +1,779 @@
+package com.touken.vdtest;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.view.View;
+import android.os.Build;
+import android.os.IBinder;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * 常驻服务：虚拟屏活在这里，这样 App 退到后台、锁屏都不会把屏释放掉。
+ * 同时开一个本机端口 127.0.0.1:12345 给外面的脚本取图 / 点击：
+ *   GET /shot          返回当前帧的 PNG
+ *   GET /info          返回 displayId / 帧计数 / 尺寸
+ *   GET /tap?x=..&y=.. 往虚拟屏注入一次点击
+ *   GET /log           返回日志文本
+ */
+public class VdService extends Service {
+
+    public static final int PORT = 12345;
+    private static final String CH = "vd";
+
+    /** 全局单例，Activity 直接取用 */
+    public static VdCore core;
+    public static volatile boolean running = false;
+
+    private static final StringBuilder ALL = new StringBuilder();
+
+    public interface Sink { void line(String s); }
+    /** 界面镜像：Activity 设进来，日志同时显示在屏幕上 */
+    public static volatile Sink SINK;
+
+    /** 保证 core 存在（Activity 起动后立刻拿到同一个实例） */
+    public static synchronized VdCore init(android.content.Context c) {
+        if (core == null) core = new VdCore(c, VdService::logS);
+        return core;
+    }
+
+    private android.os.PowerManager.WakeLock wl;
+
+    static volatile VdService INSTANCE;   /* 遮罩页要拿它取服务实例 */
+    private static final java.util.List<String> PENDING = new java.util.ArrayList<>();
+
+    /** 静态日志入口：服务还没起来时先缓存 */
+    public static void logS(String s) {
+        VdService i = INSTANCE;
+        if (i != null) { i.log(s); return; }
+        synchronized (PENDING) { PENDING.add(s); }
+    }
+
+    public static String dump() { return ALL.toString(); }
+
+    /** 遮罩期间被电源键锁屏了没：锁了就先别抢唤醒，等用户解锁时自动解除遮罩 */
+    private boolean blackoutLocked = false;
+
+    /** 锁屏兜底：滑动解锁失灵时，按电源键锁屏再解锁，也能把遮罩摘掉 */
+    private final android.content.BroadcastReceiver screenReceiver =
+            new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(android.content.Context c, Intent i) {
+            String a = i == null ? "" : i.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(a)) {
+                if (blackoutOn) {
+                    blackoutLocked = true;
+                    log("熄屏挂机：检测到屏幕被锁上（按了电源键）→ 不再抢唤醒，"
+                            + "解锁后自动解除遮罩");
+                }
+            } else if (Intent.ACTION_USER_PRESENT.equals(a)) {
+                if (blackoutOn && blackoutLocked) {
+                    blackoutLocked = false;
+                    log("熄屏挂机：已解锁 → 自动解除遮罩（滑动解锁失灵时的兜底出口）");
+                    exitBlackout();
+                }
+            }
+        }
+    };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        running = true;
+        INSTANCE = this;
+        try {
+            android.content.IntentFilter f = new android.content.IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            f.addAction(Intent.ACTION_USER_PRESENT);
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(screenReceiver, f, android.content.Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(screenReceiver, f);
+            }
+        } catch (Throwable t) {
+            log("锁屏兜底：监听锁屏状态失败 " + t);
+        }
+        if (core == null) core = new VdCore(this, this::log);   /* 复用界面先建好的那个 */
+        synchronized (PENDING) {
+            for (String p : PENDING) log(p);
+            PENDING.clear();
+        }
+
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel c = new NotificationChannel(CH, "虚拟屏", NotificationManager.IMPORTANCE_LOW);
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);
+        }
+        Notification n = new Notification.Builder(this, CH)
+                .setContentTitle("虚拟屏运行中")
+                .setContentText("刀剑乱舞在虚拟屏里跑，点开可关闭")
+                .setSmallIcon(android.R.drawable.presence_video_online)
+                .setOngoing(true).build();
+        startForeground(1, n);
+
+        /* 锁屏后别让 CPU 睡：不然虚拟屏不渲染、帧就停了 */
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "touken:vd");
+            wl.setReferenceCounted(false);
+            wl.acquire(12L * 60 * 60 * 1000);
+            log("已持有常驻唤醒锁（12 小时），锁屏后 CPU 不会睡");
+        } catch (Throwable t) {
+            log("唤醒锁失败：" + t);
+        }
+
+        /* 每次启动清空旧日志，避免越攒越大 */
+        try {
+            java.io.File lf = new java.io.File(getExternalFilesDir(null), "运行日志.txt");
+            if (lf.exists()) lf.delete();
+            ALL.setLength(0);
+        } catch (Throwable ignored) {}
+
+        cleanupOldDownloads();
+        log("===== 本次运行开始 =====");
+        /* 屏幕常亮：服务启动就接管，不等开黑屏。60 秒自动锁屏会让虚拟屏停渲染、游戏暂停后不自己恢复 */
+        screenOn();
+        log("常驻服务已启动，端口 " + PORT);
+        startServer();
+        startHeartbeat();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        return START_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) { return null; }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        try { unregisterReceiver(screenReceiver); } catch (Throwable ignored) {}
+        try { if (core != null) core.sh("settings put global policy_control null"); } catch (Throwable ignored) {}
+        screenOff();
+        try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable ignored) {}
+        if (core != null) core.release();
+        core = null;
+        super.onDestroy();
+    }
+
+    public void log(String s) {
+        String line = "[" + new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + "] " + s;
+        ALL.append(line).append("\n");
+        if (ALL.length() > 8000) ALL.delete(0, 3000);
+        Sink sk = SINK;
+        if (sk != null) try { sk.line(line); } catch (Throwable ignored) {}
+        try {
+            File f = new File(getExternalFilesDir(null), "运行日志.txt");
+            FileOutputStream fo = new FileOutputStream(f, true);
+            fo.write((line + "\n").getBytes("UTF-8"));
+            fo.close();
+            if (core != null) core.publish(f, VdCore.SUB_LOG, "运行日志.txt");
+        } catch (Throwable ignored) {}
+    }
+
+    /** 清掉之前版本丢在 Download 里的日志（MediaStore 删除 + shell rm 双保险） */
+    private void cleanupOldDownloads() {
+        int n = 0;
+        try {
+            android.content.ContentResolver cr = getContentResolver();
+            android.net.Uri col = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            n = cr.delete(col, android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                    new String[]{"运行日志.txt","虚拟屏测试日志.txt"});
+        } catch (Throwable ignored) {}
+        try {
+            if (core != null) {
+                core.sh("rm -f \"/storage/emulated/0/Download/运行日志.txt\" \"/storage/emulated/0/Download/虚拟屏测试日志.txt\"");
+            }
+        } catch (Throwable ignored) {}
+        log("已清理 Download 里的旧日志（" + (n > 0 ? "删掉 " + n + " 条" : "没有或已被 shell 清掉") + "）");
+    }
+
+    /** 不依赖任何权限，直接写 内部存储/Download/<name>（重名覆盖） */
+    private void saveDownload(String name, String text) {
+        try {
+            android.content.ContentResolver cr = getContentResolver();
+            android.net.Uri col = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            try {
+                cr.delete(col, android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                        new String[]{name});
+            } catch (Throwable ignored) {}
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                    android.os.Environment.DIRECTORY_DOWNLOADS);
+            android.net.Uri u = cr.insert(col, v);
+            if (u == null) return;
+            java.io.OutputStream os = cr.openOutputStream(u);
+            os.write(text.getBytes("UTF-8"));
+            os.flush();
+            os.close();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 接管屏幕常亮：超时设成无限 + 持 SCREEN_BRIGHT 锁；只有服务结束时才恢复 */
+    private void screenOn() {
+        try {
+            if (core != null) core.sh("settings put system screen_off_timeout 2147483647");
+            if (screenWl == null) {
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                screenWl = pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                        | android.os.PowerManager.ON_AFTER_RELEASE, "touken:screen");
+                screenWl.setReferenceCounted(false);
+            }
+            if (!screenWl.isHeld()) screenWl.acquire(12L * 60 * 60 * 1000);
+            log("屏幕常亮已接管：超时=永不 + SCREEN_BRIGHT 锁（防止 60 秒自动锁屏把游戏按停）");
+
+            /* 不再改系统方向设置：那是全局设置，会把手机上所有 App 一起锁成横屏。
+               虚拟屏的方向在创建时就固定为 rotation=0，跟物理机转不转没关系，不需要这层保险。 */
+            log("不改系统方向设置（虚拟屏方向独立，不会影响其他 App）");
+        } catch (Throwable t) {
+            log("屏幕常亮失败：" + t);
+        }
+    }
+
+    private void screenOff() {
+        /* 老版本（<=v0.026）可能把系统方向锁成过横屏：这里顺手还原一次，避免后遗症 */
+        if (core != null) {
+            try {
+                core.sh("settings put system accelerometer_rotation 1");
+                log("已确认系统自动旋转为开启状态（修掉老版本锁横屏的后遗症）");
+            } catch (Throwable ignored) {}
+        }
+        try { if (screenWl != null && screenWl.isHeld()) screenWl.release(); } catch (Throwable ignored) {}
+        try { if (core != null) core.sh("settings put system screen_off_timeout 60000"); } catch (Throwable ignored) {}
+        log("屏幕常亮已交还系统（超时恢复 60 秒）");
+    }
+
+    private android.view.View blackView;
+    private boolean blackoutOn = false;          /* 遮罩是否在使用（含等待 Activity 起来的那一瞬） */
+    private BlackoutActivity blackPage = null;   /* 全屏遮罩页 */
+    private android.os.PowerManager.WakeLock screenWl;
+    private String prevAccel = null;
+
+    /**
+     * 熄屏挂机遮罩：黑底 + 大时钟 + 电量 + 状态行 + 底部「向右滑动解锁」。
+     * 纯自绘，不依赖系统锁屏；布局全部按屏宽等比换算，横竖屏都不变形。
+     */
+    public class BlackoutView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float downX = -1f, dragX = 0f;
+        private long lastTap = 0;
+        private final long born = System.currentTimeMillis();
+        private final Runnable tick = () -> invalidate();
+        /* 解锁条的位置（onDraw 里算出来，触摸只认这块区域） */
+        private float barL, barT, barW, barH;
+
+        BlackoutView(android.content.Context c) { super(c); }
+
+        void stopTick() { removeCallbacks(tick); }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            postDelayed(tick, 1000);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            removeCallbacks(tick);
+            super.onDetachedFromWindow();
+        }
+
+        private int battery() {
+            try {
+                android.os.BatteryManager bm = (android.os.BatteryManager) getSystemService(BATTERY_SERVICE);
+                return bm == null ? -1 : bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            } catch (Throwable t) { return -1; }
+        }
+
+        /** 取日志末尾几行，去掉 [HH:mm:ss] 前缀，超宽截断 */
+        private java.util.List<String> recentLog(int n, float maxW) {
+            java.util.List<String> out = new java.util.ArrayList<>();
+            try {
+                String all = ALL.toString().replace("\r", "");
+                String[] lines = all.split("\n");
+                int from = Math.max(0, lines.length - n);
+                for (int i = from; i < lines.length; i++) {
+                    String t = lines[i];
+                    if (t.startsWith("[")) {
+                        int rb = t.indexOf(']');
+                        if (rb > 0) t = t.substring(rb + 1).trim();
+                    }
+                    if (t.isEmpty()) continue;
+                    if (p.measureText(t) > maxW) {
+                        while (t.length() > 4 && p.measureText(t + "…") > maxW) {
+                            t = t.substring(0, t.length() - 1);
+                        }
+                        t = t + "…";
+                    }
+                    out.add(t);
+                }
+            } catch (Throwable ignored) {}
+            return out;
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            c.drawColor(0xFF000000);
+
+            /* ① 时钟（顶部） */
+            String hhmm = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+            p.setStyle(Paint.Style.FILL);
+            p.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setColor(0xFF8E8E8E);
+            p.setTextSize(w * 0.135f);
+            c.drawText(hhmm, w / 2f, h * 0.165f, p);
+
+            /* ② 状态一行：电量 + 任务状态 */
+            int lvl = battery();
+            String st = Pilot.running
+                    ? String.format(Locale.US, "第 %d 步 · %s · 匹配 %.2f", Pilot.LAST_STEP, Pilot.LAST_PAGE, Pilot.LAST_SCORE)
+                    : "等待任务开始…";
+            String sub = (lvl >= 0 ? "电量 " + lvl + "%  ·  " : "") + st;
+            p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            p.setTextSize(w * 0.034f);
+            p.setColor(0xFF686868);
+            c.drawText(sub, w / 2f, h * 0.215f, p);
+
+            /* ③ 运行日志（循环滚动，最新在底部） */
+            p.setTextAlign(Paint.Align.LEFT);
+            p.setTextSize(w * 0.030f);
+            float lineH = w * 0.052f;
+            float maxW = w * 0.80f;
+            float bottom = h * 0.74f;
+            java.util.List<String> lines = recentLog(11, maxW);
+            float y = bottom;
+            for (int i = lines.size() - 1; i >= 0 && y > h * 0.28f; i--, y -= lineH) {
+                /* 越新的行越亮 */
+                int a = 0x6E + Math.min(60, (lines.size() - i) * 6);
+                p.setColor((0xFF << 24) | (a << 16) | (a << 8) | a);
+                c.drawText(lines.get(i), w * 0.10f, y, p);
+            }
+
+            /* ④ 底部滑动解锁条 */
+            float barH = w * 0.125f, barW = w * 0.80f;
+            float barL = (w - barW) / 2f, barT = h - barH - w * 0.085f;
+            this.barL = barL; this.barT = barT; this.barW = barW; this.barH = barH;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF1C1C1C);
+            c.drawRoundRect(new android.graphics.RectF(barL, barT, barL + barW, barT + barH),
+                    barH / 2f, barH / 2f, p);
+
+            float knob = barH * 0.86f;
+            float knobX = barL + (barH - knob) / 2f + dragX;
+            p.setColor(0xFF969696);
+            c.drawCircle(knobX + knob / 2f, barT + barH / 2f, knob / 2f, p);
+
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setColor(0xFF141414);
+            p.setTextSize(knob * 0.52f);
+            p.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            c.drawText("\u203A", knobX + knob / 2f, barT + barH / 2f + knob * 0.19f, p);
+
+            p.setColor(0xFFAEAEAE);
+            p.setTextSize(w * 0.040f);
+            p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            c.drawText("向 右 滑 动 解 锁", barL + barW * 0.58f, barT + barH * 0.63f, p);
+
+            postDelayed(tick, 1000);
+        }
+
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent e) {
+            int w = getWidth(), h = getHeight();
+            float x = e.getX(), y = e.getY();
+            /* 只有解锁条区域可以操作，其余位置一律吃掉，点哪都没反应 */
+            boolean onBar = barW > 0 && x >= barL - w * 0.02f && x <= barL + barW + w * 0.02f
+                    && y >= barT - barH * 0.5f && y <= barT + barH * 1.5f;
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    if (!onBar) {
+                        downX = -1f;
+                        dragX = 0f;
+                        /* 不滑解锁条就进不去，但点空白处可以「亮一下」看看时钟和日志 */
+                        try {
+                            if (getContext() instanceof BlackoutActivity) {
+                                ((BlackoutActivity) getContext()).peekInfo();
+                            }
+                        } catch (Throwable ignored) {}
+                        return true;
+                    }
+                    downX = x;
+                    dragX = 0f;
+                    invalidate();
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    if (downX < 0) return true;
+                    dragX = Math.max(0f, Math.min(w * 0.62f, x - downX));
+                    invalidate();
+                    return true;
+                case android.view.MotionEvent.ACTION_UP:
+                    boolean slid = downX >= 0 && dragX > w * 0.20f;
+                    downX = -1f;
+                    dragX = 0f;
+                    if (slid) {
+                        try {
+                            if (getContext() instanceof BlackoutActivity) {
+                                ((BlackoutActivity) getContext()).releaseBrightness();
+                            }
+                        } catch (Throwable ignored) {}
+                        log("熄屏挂机：滑动解锁");
+                        exitBlackout();
+                    }
+                    invalidate();
+                    return true;
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    downX = -1f;
+                    dragX = 0f;
+                    invalidate();
+                    return true;
+            }
+            return true;
+        }
+    }
+
+    /** 熄屏挂机：屏幕保持点亮（防 DOZE 停渲染）+ 全黑遮罩 + 亮度 1% */
+    private final android.os.Handler blackHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /** 遮罩期间的看门狗：
+     *  ① 平时盯着常亮锁、顺手把息屏时间拉到无限；
+     *  ② 一旦发现屏幕被关掉（用户按了电源键锁屏），不再抢着点亮，
+     *     而是每秒检查一次锁屏状态，等用户解锁后自动解除遮罩（滑动解锁失灵时的兜底）。 */
+    private final Runnable blackKeepAwake = new Runnable() {
+        @Override
+        public void run() {
+            if (!blackoutOn) return;
+            long next = 3000;
+            try {
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                android.app.KeyguardManager km =
+                        (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+                boolean interactive = pm != null && pm.isInteractive();
+                boolean locked = km != null && km.isKeyguardLocked();
+
+                if (!interactive) {
+                    /* 屏灭了：判定为「用户主动锁屏」，停止抢唤醒，开始等解锁 */
+                    if (!blackoutLocked) {
+                        blackoutLocked = true;
+                        log("熄屏挂机：屏幕已关闭（判定为按电源键锁屏）→ 不再抢唤醒，"
+                                + "解锁后会自动解除遮罩");
+                    }
+                    next = 800;                     /* 解锁后要尽快响应 */
+                } else if (blackoutLocked) {
+                    if (locked) {
+                        log("熄屏挂机：屏幕已亮但仍在锁屏界面 → 等你滑开锁屏");
+                        next = 700;
+                    } else {
+                        blackoutLocked = false;
+                        log("熄屏挂机：已解锁 → 自动解除遮罩（兜底出口生效）");
+                        exitBlackout();
+                        return;
+                    }
+                } else {
+                    if (locked) {
+                        log("熄屏挂机：检测到系统锁屏 → 标记为已锁，等解锁后自动解除");
+                        blackoutLocked = true;
+                        next = 800;
+                    } else if (screenWl == null || !screenWl.isHeld()) {
+                        log("熄屏挂机：常亮锁丢了 → 重新拿回来");
+                        screenOn();
+                    }
+                    if (core != null) core.sh("settings put system screen_off_timeout 2147483647");
+                }
+            } catch (Throwable t) {
+                log("遮罩看门狗异常：" + t);
+            }
+            blackHandler.postDelayed(this, next);
+        }
+    };
+
+    public String enterBlackout() {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> log("熄屏挂机：" + enterBlackout()));
+            return "已转主线程执行";
+        }
+        try {
+            if (!android.provider.Settings.canDrawOverlays(this)) {
+                Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return "先给我「显示在其他应用上层」权限，再点一次";
+            }
+            if (blackoutOn) { exitBlackout(); return "已退出熄屏挂机"; }
+
+            screenOn();
+            blackoutOn = true;
+            /* 用全屏 Activity 盖住整块屏幕：状态栏、导航栏、手势条都会真正消失，
+               这才是「整个屏幕全黑」，悬浮窗做不到（系统栏永远压在它上面）。 */
+            try {
+                Intent bi = new Intent(this, BlackoutActivity.class);
+                bi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(bi);
+            } catch (Throwable t) {
+                log("熄屏挂机：启动全屏遮罩页失败 → " + t);
+            }
+            blackHandler.removeCallbacks(blackKeepAwake);
+            /* 还原状态栏/导航栏 */
+            try { core.sh("settings put global policy_control null"); } catch (Throwable ignored) {}
+            blackHandler.postDelayed(blackKeepAwake, 1200);
+            /* 状态栏/导航栏是系统窗口，盖在应用上层窗口之上：用沉浸模式把它们收掉，屏幕才是整块黑 */
+            try { core.sh("settings put global policy_control immersive.full=*"); } catch (Throwable ignored) {}
+            log("熄屏挂机已开启：整屏黑（已收起状态栏/导航栏），只显示时钟、运行日志、解锁条");
+            log("  已启动遮罩看门狗：每 20 秒确认屏幕没被系统关掉/锁上，锁丢了自己拿回来");
+            return "已开启";
+        } catch (Throwable t) {
+            log("熄屏挂机失败：" + t);
+            return "失败：" + t;
+        }
+    }
+
+    public void exitBlackout() {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(this::exitBlackout);
+            return;
+        }
+        try {
+            if (blackoutOn) {
+                blackoutOn = false;
+                blackoutLocked = false;
+                if (blackPage != null) {
+                    BlackoutActivity a = blackPage;
+                    blackPage = null;
+                    try { a.finishAndRemoveTask(); } catch (Throwable t) { try { a.finish(); } catch (Throwable ignored) {} }
+                }
+            }
+            blackHandler.removeCallbacks(blackKeepAwake);
+            log("已退出熄屏挂机，遮罩已摘；屏幕仍保持常亮，服务结束时才交还系统");
+        } catch (Throwable ignored) {}
+    }
+
+    /** 遮罩页开/关时由 Activity 回调，服务据此判断状态与看门狗 */
+    void blackoutPageOpened(BlackoutActivity a) {
+        blackPage = a;
+        blackoutOn = true;
+    }
+
+    void blackoutPageClosed(BlackoutActivity a) {
+        if (blackPage == a) blackPage = null;
+    }
+
+    public static void exitBlackoutS(android.content.Context c) {
+        final VdService i = INSTANCE;
+        if (i == null) { return; }
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(i::exitBlackout);
+    }
+
+    public static void enterBlackoutS(android.content.Context c) {
+        final VdService i = INSTANCE;
+        if (i == null) { logS("服务没起来，先等一会儿"); return; }
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            String r = i.enterBlackout();
+            i.log("熄屏挂机：" + r);
+        });
+    }
+
+    /* ============ 真·熄屏（关屏幕电源） ============ */
+
+    /**
+     * 真关屏：必须先把 SCREEN_BRIGHT 锁放掉。
+     * SCREEN_BRIGHT_WAKE_LOCK 的作用就是「强制屏幕保持点亮」，只要它还被持有，
+     * input keyevent 26 按下电源键的瞬间屏幕就会被这把锁重新点亮 —— 这就是
+     * 「勾了关闭屏幕电源却熄不掉」的根本原因。放掉它、只留 PARTIAL_WAKE_LOCK，
+     * CPU 不睡、虚拟屏继续渲染，屏幕才能真正黑下去。
+     */
+    public String trueScreenOff() {
+        try {
+            boolean had = screenWl != null && screenWl.isHeld();
+            if (had) screenWl.release();
+            log("真关屏：SCREEN_BRIGHT 锁" + (had ? "已放开" : "本来就没持有") + "（不放会被它当场点亮）");
+
+            /* 首选：只断屏幕面板电源，系统仍然醒着 —— 这是 scrcpy 那套，游戏不会被暂停 */
+            String panel = core == null ? "没有 core" : core.panelPower(0);
+            log("真关屏：面板断电方案 → " + panel);
+            if ("ok".equals(panel)) {
+                log("真关屏：面板已断电，系统仍在唤醒态（PARTIAL_WAKE_LOCK="
+                        + (wl != null && wl.isHeld()) + "），虚拟屏照常渲染");
+                return "面板已断电（系统保持唤醒）";
+            }
+
+            /* 面板接口被系统挡了就不要再按电源键：那会让系统休眠、游戏暂停，比不关还糟。
+               退回「黑屏保活」：遮罩已经铺上、亮度 1%，屏幕看着是黑的，游戏照常跑。 */
+            log("真关屏：本机不让调用面板接口（日志里的 NoSuchMethodException 就是证据），"
+                    + "不再按电源键，改为黑屏保活");
+            screenOn();      /* 常亮锁必须拿回来，否则遮罩期间可能被系统自动锁屏 */
+            log("真关屏：已重新接管常亮（超时=永不 + SCREEN_BRIGHT），遮罩期间不会被系统锁屏");
+            return "黑屏保活（面板接口不可用）";
+        } catch (Throwable t) {
+            log("真关屏失败：" + t + "，改为黑屏保活");
+            return "黑屏保活（异常：" + t + "）";
+        }
+    }
+
+    /** 真亮屏：面板点亮 + 重新持 SCREEN_BRIGHT */
+    public String trueScreenOn() {
+        try {
+            if (core != null) {
+                String panel = core.panelPower(1);
+                log("亮屏：面板点亮方案 → " + panel
+                        + ("ok".equals(panel) ? "" : "（不需要按电源键，屏幕一直是亮着的）"));
+            }
+        } catch (Throwable ignored) {}
+        screenOn();
+        return "已亮屏";
+    }
+
+    public static VdService me() { return INSTANCE; }
+
+    /** 每 10 秒打一行心跳：后台/锁屏期间帧还在不在更新，一眼能看出来 */
+    private void startHeartbeat() {
+        Thread t = new Thread(() -> {
+            int prev = -1, stall = 0;
+            long lastDiag = 0, lastRevive = 0;
+            while (running) {
+                try { Thread.sleep(5000); } catch (Throwable ignored) {}
+                if (core == null) continue;
+                /* 只有任务真在跑时才打心跳、才让看门狗去唤游戏；待机就安静待着 */
+                if (!Pilot.running) { prev = -1; stall = 0; continue; }
+                int now = core.frameCount();
+                int delta = prev < 0 ? -1 : now - prev;
+                prev = now;
+
+                String state = "屏=" + core.getDisplayId() + " 帧计数=" + now;
+                if (delta < 0) state += "（起始）";
+                else if (delta == 0) { state += "（5 秒无新帧！）"; stall++; }
+                else { state += "（+" + delta + "）"; stall = 0; }
+                log("心跳 " + state);
+
+                /* 看门狗：连续 60 秒没新帧（约 12 次心跳）就自动唤醒并把游戏拉回虚拟屏 */
+                if (stall >= 12 && System.currentTimeMillis() - lastRevive > 90000
+                        && MainActivity.isWakeOn(this)) {
+                    lastRevive = System.currentTimeMillis();
+                    log("看门狗：连续 " + stall + " 次无新帧，尝试唤醒游戏");
+                    log("  " + core.revive());
+                }
+
+                /* 连续停滞时每 60 秒打一次电源状态，判断是 CPU 睡了还是渲染停了 */
+                if (stall >= 3 && System.currentTimeMillis() - lastDiag > 60000) {
+                    lastDiag = System.currentTimeMillis();
+                    log("  电源状态：" + VdCore.oneLine(core.sh(
+                            "dumpsys power | grep -iE 'mWakefulness=|mScreenOn|mHoldingDisplay'")));
+                    log("  屏幕刷新：" + VdCore.oneLine(core.sh(
+                            "dumpsys display | grep -E 'mDisplayId=" + core.getDisplayId() + "|state=' | head -6")));
+                }
+            }
+        }, "heartbeat");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void startServer() {
+        Thread t = new Thread(() -> {
+            try {
+                ServerSocket ss = new ServerSocket(PORT, 4, InetAddress.getByName("127.0.0.1"));
+                while (running) {
+                    Socket sk = ss.accept();
+                    new Thread(() -> handle(sk), "http").start();
+                }
+            } catch (Throwable e) {
+                log("端口开不起来：" + e);
+            }
+        }, "httpd");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void handle(Socket sk) {
+        try {
+            sk.setSoTimeout(8000);
+            InputStream in = sk.getInputStream();
+            byte[] buf = new byte[2048];
+            int n = in.read(buf);
+            String req = n > 0 ? new String(buf, 0, n, "UTF-8") : "";
+            String first = req.split("\r\n")[0];
+            String path = first.contains(" ") ? first.split(" ")[1] : "/";
+
+            if (path.startsWith("/shot")) {
+                byte[] png = shotPng();
+                if (png == null) send(sk, 503, "image/png", "没画面".getBytes("UTF-8"));
+                else send(sk, 200, "image/png", png);
+            } else if (path.startsWith("/tap")) {
+                int x = intParam(path, "x"), y = intParam(path, "y");
+                String r = core == null ? "没服务" : core.tapAt(x, y);
+                send(sk, 200, "text/plain; charset=utf-8", ("OK " + r).getBytes("UTF-8"));
+            } else if (path.startsWith("/info")) {
+                String info = core == null ? "没服务"
+                        : "displayId=" + core.getDisplayId() + " frames=" + core.frameCount()
+                        + " size=" + core.curWidth() + "x" + core.curHeight();
+                send(sk, 200, "text/plain; charset=utf-8", info.getBytes("UTF-8"));
+            } else if (path.startsWith("/log")) {
+                send(sk, 200, "text/plain; charset=utf-8", ALL.toString().getBytes("UTF-8"));
+            } else {
+                send(sk, 404, "text/plain; charset=utf-8", "404".getBytes("UTF-8"));
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            try { sk.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private byte[] shotPng() {
+        try {
+            Bitmap b = core == null ? null : core.snapshot();
+            if (b == null) return null;
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.PNG, 100, bo);
+            b.recycle();
+            return bo.toByteArray();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static int intParam(String path, String key) {
+        try {
+            int i = path.indexOf(key + "=");
+            if (i < 0) return 0;
+            String v = path.substring(i + key.length() + 1);
+            int amp = v.indexOf('&');
+            if (amp > 0) v = v.substring(0, amp);
+            return (int) Float.parseFloat(v);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private void send(Socket sk, int code, String type, byte[] body) {
+        try {
+            OutputStream os = sk.getOutputStream();
+            String head = "HTTP/1.1 " + code + " OK\r\nContent-Type: " + type
+                    + "\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n";
+            os.write(head.getBytes("UTF-8"));
+            os.write(body);
+            os.flush();
+        } catch (Throwable ignored) {}
+    }
+}

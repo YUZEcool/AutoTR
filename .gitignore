@@ -33,3 +33,7 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# 本机签名配置
+keystore.properties
+signing.properties

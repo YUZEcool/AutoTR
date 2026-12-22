@@ -1,0 +1,3533 @@
+package com.touken.vdtest;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import java.util.Locale;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * AutoTR 控制台。虚拟屏活在 VdService 里，界面退到后台、锁屏都不影响。
+ *
+ * 三页：首页（状态与权限）/ 任务（挂机 + 日志）/ 设置（存储与清理）
+ * 主分页：一键挂机 / 资源查询 / 攻略查询 / 日志
+ * 左列副分页：唤醒 / 日课 / 刷图 / 活动 / 刷花 / 搓糖
+ */
+public class MainActivity extends Activity {
+
+    /* 配色：灰粉（主色 0xFFC9788E） */
+    private static final int C_BG = 0xFFF7F4F5;
+    private static final int C_CARD = 0xFFFFFFFF;
+    private static final int C_MAIN = 0xFFC9788E;
+    private static final int C_MAIN_D = 0xFFB04A63;
+    private static final int C_TITLE = 0xFF3A3A3E;
+    private static final int C_TEXT = 0xFF4A4648;
+    private static final int C_SUB = 0xFF9A8F92;
+    private static final int C_LINE = 0xFFEDE7E9;
+    private static final int C_OK = 0xFF3E9B5F;
+    private static final int C_BAD = 0xFFC0392B;
+    private static final int C_WARN = 0xFFD08A2A;
+    private static final int C_IDLE = 0xFFA8A2A6;
+
+    public static final String PREF = "vd_pref";
+    public static final String KEY_AUTO_CLEAN = "auto_clean";
+    public static final String KEY_AUTO_BOOT = "auto_boot";
+    public static final String KEY_WAKE = "wake_on";
+    /* 快捷选项里的自动设置 */
+    public static final String Q_MUTE_LAUNCH = "q_mute_launch";
+    public static final String Q_KILL_ON_END = "q_kill_on_end";
+    public static final String Q_BLACKOUT_POWER = "q_blackout_power";
+
+    /** 「唤醒」是否勾选：决定开始任务时要不要拉起游戏 */
+    public static boolean isWakeOn(android.content.Context c) {
+        return c.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                .getBoolean(KEY_WAKE, true);
+    }
+    public static final String KEY_OUT_DIR = "out_dir";
+    public static final String KEY_LAST_CLEAN = "last_clean_ms";
+    /** 后台模式：true=允许切后台/息屏继续跑；false=只允许前台，切走或熄屏即停任务 */
+    public static final String KEY_BG_MODE = "bg_mode";
+    private static final long CLEAN_PERIOD_MS = 7L * 24 * 3600 * 1000;   /* 7 天 */
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private VdCore core;
+    private ImageView ivPreview;
+    private FrameLayout previewBox;
+    private View navBarView;   /* 底部导航，编辑态要一起变暗 */
+    private Bitmap prevBmp;
+    private TextView tvPermStorage;
+    private boolean remoteOpening = false;  /* 正在进全屏页，不算切后台 */
+    private android.content.BroadcastReceiver screenOffRx;
+
+    /* 顶部导航 */
+    private final List<View> navPages = new ArrayList<>();
+    private final List<TextView> navIcons = new ArrayList<>();
+    private final List<TextView> navLabels = new ArrayList<>();
+
+    /* 任务页 */
+    private TextView tvChip;
+    private final TextView[] mainTabs = new TextView[4];
+    private final TextView[] subItems = new TextView[8];
+    private int curMain = 0, curSub = 2;
+    private boolean editTasks = false;   /* 「编辑任务」模式：可拖动 / 删除 / 新增分页 */
+    private LinearLayout taskEditCard;
+    private boolean cfgMgrOpen = false;   /* 右侧是否停在「配置管理」 */
+
+    private LinearLayout[] subPanel = new LinearLayout[8];
+    private LinearLayout panelHolder;
+    private LinearLayout logCard;
+    private TextView tvLog;
+    private ScrollView logScroll;
+    private Button btnStart;
+    private Button btnQuickOpt;
+    /** 配置管理：左列入口 + 右侧管理面板 */
+    private LinearLayout panelCfgMgr, cfgListBox;
+    private LinearLayout panelEditTask, editTaskList;
+    private LinearLayout cfgEntryCard;
+    private TextView cfgEntryText;
+
+    /* 首页 */
+    private TextView tvService, tvPermShizuku, tvPermOverlay, tvPermBattery, tvPermNoti;
+    private TextView tvRes, tvVer, tvTpl;
+    private AlertDialog quickDlg;
+    /** 快捷操作里的「关闭游戏声音」按钮，静音后置灰 */
+    private TextView btnMuteQuick;
+    private TextView btnServiceAction;
+    private boolean serviceOff = false;
+
+    /* 设置页 */
+    private TextView tvOutDir, tvCache;
+    private Switch swAutoClean;
+    private TextView tvAutoCleanSub;
+
+    private boolean lastRunning = false;
+    private boolean starting = false;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Crash.install(this);
+        VdCore.initOutDir(this);
+        setContentView(buildUi());
+        Crash.reportLast(this);
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+        }
+        startForegroundService(new Intent(this, VdService.class));
+        core = VdService.init(this);
+
+        VdService.SINK = line -> ui.post(() -> appendLog(line));
+        attachPreview();
+        ivPreview.post(this::attachPreview);
+
+        VdService.logS("界面已连接常驻服务");
+        VdService.logS("机型 " + Build.MANUFACTURER + " " + Build.MODEL + " ｜ Android " + Build.VERSION.RELEASE);
+        VdService.logS("存储目录 " + VdCore.OUT_DIR);
+
+        screenOffRx = new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(Context cx, Intent it) {
+                if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_BG_MODE, true)) return;
+                if (Pilot.running) {
+                    Pilot.stop();
+                    VdService.logS("后台模式关闭：屏幕熄灭，已停止任务");
+                }
+            }
+        };
+        registerReceiver(screenOffRx, new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));
+
+        autoCleanIfDue();
+        autoBootOnce();
+        tick();
+        refreshHome();
+        refreshSettings();
+    }
+
+    /* ======================= 自动清理：7 天一次 ======================= */
+
+    private void autoCleanIfDue() {
+        SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        if (!sp.getBoolean(KEY_AUTO_CLEAN, true)) {
+            VdService.logS("自动清理已关，本次跳过（要清可以在设置页手动清）");
+            return;
+        }
+        long last = sp.getLong(KEY_LAST_CLEAN, 0);
+        long now = System.currentTimeMillis();
+        if (last > 0 && now - last < CLEAN_PERIOD_MS) {
+            long days = (now - last) / (24L * 3600 * 1000);
+            VdService.logS("自动清理：距上次只过了 " + days + " 天，没到 7 天，跳过");
+            return;
+        }
+        runBg(() -> {
+            try {
+                Thread.sleep(600);
+                if (core == null) core = VdService.init(this);
+                VdService.logS(core.cleanOutput());
+                getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .putLong(KEY_LAST_CLEAN, System.currentTimeMillis()).apply();
+                ui.post(this::refreshSettings);
+            } catch (Throwable t) {
+                VdService.logS("自动清理出错：" + t);
+            }
+        });
+    }
+
+    /** 打开 App 自动建屏（只建虚拟屏，不拉起游戏；拉起游戏归「唤醒」管） */
+    private static boolean bootedThisRun = false;
+
+    private void autoBootOnce() {
+        if (bootedThisRun) return;
+        bootedThisRun = true;
+        runBg(() -> {
+            try {
+                Thread.sleep(900);
+                if (core == null) core = VdService.init(this);
+                if (!core.shizukuReady()) {
+                    VdService.logS("自动建屏跳过：Shizuku 没连上或没授权 → 首页「Shizuku」那行去授权");
+                    return;
+                }
+                if (core.getDisplayId() < 0) {
+                    VdService.logS("自动建屏：开始 2772x1280 / dpi 512");
+                    if (core.createDisplay()) {
+                        VdService.logS("自动建屏完成（未拉起游戏，游戏由「唤醒」负责）");
+                    }
+                }
+            } catch (Throwable t) {
+                VdService.logS("自动建屏出错：" + t);
+            }
+        });
+    }
+
+    /** 读厂商系统版本：小米读 HyperOS/MIUI，华为读 EMUI，OPPO 读 ColorOS，vivo 读 OriginOS… */
+    /* ======================= 快捷选项 ======================= */
+
+    private void showQuickDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(C_CARD);
+        bg.setCornerRadius(dp(18));
+        box.setBackground(bg);
+
+        TextView title = new TextView(this);
+        title.setText("快捷选项");
+        title.setTextSize(16);
+        title.setTextColor(C_TEXT);
+        title.setTypeface(null, Typeface.BOLD);
+        box.addView(title);
+
+        box.addView(qLabel("快捷操作"));
+
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams r1lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        r1lp.setMargins(0, dp(8), 0, 0);
+        row1.setLayoutParams(r1lp);
+        TextView bBlack = quickBtn("\u23FB  熄屏挂机", this::doBlackout);
+        TextView bLaunch = quickBtn("\u25B6  启动游戏", this::doLaunchGame);
+        LinearLayout.LayoutParams w1 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        w1.setMargins(0, 0, dp(8), 0);
+        bBlack.setLayoutParams(w1);
+        bLaunch.setLayoutParams(new LinearLayout.LayoutParams(0, dp(44), 1f));
+        row1.addView(bBlack);
+        row1.addView(bLaunch);
+        box.addView(row1);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        r2lp.setMargins(0, dp(8), 0, 0);
+        row2.setLayoutParams(r2lp);
+        TextView bMute = quickBtn("\u266A  关闭游戏声音", this::muteOrRestore);
+        btnMuteQuick = bMute;
+        TextView bTest = quickBtn("\u23F1  熄屏自检", this::selfTestBlackout);
+        LinearLayout.LayoutParams w2a = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        w2a.setMargins(0, 0, dp(8), 0);
+        bMute.setLayoutParams(w2a);
+        bTest.setLayoutParams(new LinearLayout.LayoutParams(0, dp(44), 1f));
+        row2.addView(bMute);
+        row2.addView(bTest);
+        box.addView(row2);
+        paintMuteBtn();
+
+        View div = new View(this);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dlp.setMargins(0, dp(12), 0, 0);
+        div.setLayoutParams(dlp);
+        div.setBackgroundColor(0xFFF0E6EA);
+        box.addView(div);
+
+        box.addView(qLabel("自动设置"));
+        box.addView(quickToggleRow("游戏启动时关闭游戏声音", Q_MUTE_LAUNCH, true));
+        box.addView(quickToggleRow("任务自动结束时关闭游戏", Q_KILL_ON_END, true));
+
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(box).create();
+        quickDlg = dlg;
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            dlg.getWindow().setLayout(dp(326), LinearLayout.LayoutParams.WRAP_CONTENT);
+        }
+        /* 弹窗出场：从 92% 放大淡入，收尾利落 */
+        box.setScaleX(0.92f);
+        box.setScaleY(0.92f);
+        box.setAlpha(0f);
+        box.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                .setDuration(180)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
+    }
+
+    private TextView qLabel(String t) {
+        TextView v = new TextView(this);
+        v.setText(t);
+        v.setTextSize(12);
+        v.setTextColor(0xFF8C8690);
+        v.setPadding(0, dp(12), 0, 0);
+        return v;
+    }
+
+    private TextView quickBtn(String text, Runnable act) {
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setSingleLine(true);
+        b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        b.setTextSize(13);
+        b.setTextColor(C_TEXT);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(4), 0, dp(4), 0);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFBEEF2);
+        g.setCornerRadius(dp(12));
+        g.setStroke(dp(1), 0xFFF0DCE3);
+        b.setBackground(g);
+        b.setOnClickListener(v -> act.run());
+        return b;
+    }
+
+    private LinearLayout quickToggleRow(String text, String key, boolean def) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(10), 0, dp(4));
+
+        TextView l = new TextView(this);
+        l.setText(text);
+        l.setTextSize(13);
+        l.setTextColor(C_TEXT);
+        r.addView(l, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView box = new TextView(this);
+        box.setGravity(Gravity.CENTER);
+        box.setTextSize(12);
+        box.setTypeface(null, Typeface.BOLD);
+        box.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+        boolean on = getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(key, def);
+        box.setSelected(on);
+        paintToggleBox(box, on);
+        r.addView(box);
+
+        r.setOnClickListener(v -> {
+            boolean n = !box.isSelected();
+            box.setSelected(n);
+            paintToggleBox(box, n);
+            getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(key, n).apply();
+            VdService.logS("快捷选项 · " + text + "：" + (n ? "开" : "关"));
+        });
+        return r;
+    }
+
+    private void paintToggleBox(TextView v, boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(5));
+        if (on) {
+            g.setColor(C_MAIN);
+            v.setText("\u2713");
+            v.setTextColor(Color.WHITE);
+        } else {
+            g.setColor(0x00000000);
+            g.setStroke(dp(2), 0xFFD8C8CE);
+            v.setText("");
+        }
+        v.setBackground(g);
+    }
+
+    /* 熄屏挂机：整屏黑遮罩（模拟锁屏），不再碰屏幕电源 */
+    private void doBlackout() {
+        VdService.enterBlackoutS(this);
+    }
+
+    private void doLaunchGame() {
+        runBg(() -> {
+            try {
+                if (core == null) core = VdService.init(this);
+                if (!core.shizukuReady()) {
+                    VdService.logS("启动游戏失败：Shizuku 没授权 → 首页「Shizuku」去授权");
+                    return;
+                }
+                if (core.getDisplayId() < 0) {
+                    VdService.logS("启动游戏：先建虚拟屏");
+                    if (!core.createDisplay()) { VdService.logS("启动游戏失败：建屏没成功"); return; }
+                }
+                if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(Q_MUTE_LAUNCH, true)) {
+                    muteMusic("启动游戏");
+                    ui.post(this::paintMuteBtn);
+                } else {
+                    android.media.AudioManager am0 = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                    int v0 = am0 == null ? -1 : am0.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+                    VdService.logS("启动游戏：「游戏启动时关闭游戏声音」未勾选 → 不动系统音量（当前 " + v0 + "）");
+                }
+                core.launchGame();
+            } catch (Throwable t) {
+                VdService.logS("启动游戏出错：" + t);
+            }
+        });
+    }
+
+    /** 静音前的媒体音量，用于手动恢复 */
+    private int savedMusicVol = -1;
+
+    /**
+     * 关游戏声音：把媒体音量（STREAM_MUSIC）调到 0，并读回实际值写进日志，
+     * 方便直接看出到底生效没生效；读回不是 0 就再用 Shizuku 兜底一次。
+     */
+    private void muteMusic(String why) {
+        try {
+            android.media.AudioManager am =
+                    (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) { VdService.logS("关声音失败（" + why + "）：拿不到 AudioManager"); return; }
+            int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+            int before = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+            if (before > 0) savedMusicVol = before;
+
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0);
+            int after = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+            VdService.logS("关闭游戏声音（" + why + "）：媒体音量 " + before + "/" + max + " → " + after + "/" + max
+                    + (after == 0 ? " ✔ 已静音" : " ✘ 没静下去"));
+
+            if (after != 0) {
+                try {
+                    if (core == null) core = VdService.init(this);
+                    String r = VdCore.oneLine(core.sh("cmd media_session volume --stream 3 --set 0"));
+                    int again = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+                    VdService.logS("  兜底：cmd media_session volume --stream 3 --set 0 → " + r
+                            + "，读回 " + again + "/" + max + (again == 0 ? " ✔" : " ✘ 仍没静音"));
+                } catch (Throwable t) {
+                    VdService.logS("  兜底也失败：" + t);
+                }
+            }
+        } catch (Throwable t) {
+            VdService.logS("关声音失败（" + why + "）：" + t);
+        }
+    }
+
+    /** 「关闭游戏声音」按钮变色：已静音=灰，未静音=原粉色 */
+    private void paintMuteBtn() {
+        final TextView b = btnMuteQuick;
+        if (b == null) return;
+        boolean muted;
+        try {
+            android.media.AudioManager am =
+                    (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            muted = am != null && am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0;
+        } catch (Throwable t) {
+            muted = false;
+        }
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(12));
+        if (muted) {
+            g.setColor(0xFFECECEC);
+            g.setStroke(dp(1), 0xFFDEDEDE);
+            b.setTextColor(0xFF9A9A9A);
+            b.setText("\u266A  开启游戏声音");
+        } else {
+            g.setColor(0xFFFBEEF2);
+            g.setStroke(dp(1), 0xFFF0DCE3);
+            b.setTextColor(C_TEXT);
+            b.setText("\u266A  关闭游戏声音");
+        }
+        b.setBackground(g);
+    }
+
+    /** 手动按钮：已静音就恢复，未静音就静音，方便你自己听效果 */
+    private void muteOrRestore() {
+        try {
+            android.media.AudioManager am =
+                    (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+            int cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+            if (cur > 0) {
+                new AlertDialog.Builder(this)
+                        .setTitle("\u266A  确认关闭游戏声音？")
+                        .setMessage("关闭后系统媒体音量会被调到 0，游戏声音随之静音，按钮变灰；"
+                                + "再点一次即可恢复到静音前的音量。\n\n"
+                                + "该功能依赖系统音量接口，部分机型可能拦截、或无法自动恢复，"
+                                + "若日志里读回不是 0，直接用音量键把媒体音量调到 0 更稳妥。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("仍要静音", (d, w) -> {
+                            muteMusic("手动");
+                            paintMuteBtn();
+                            toast("已静音，再点一次恢复");
+                        })
+                        .show();
+            } else {
+                int back = savedMusicVol > 0 ? savedMusicVol : Math.max(1, max / 2);
+                am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, back, 0);
+                int now = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+                VdService.logS("恢复游戏声音（手动）：媒体音量 0 → " + now + "/" + max
+                        + (now > 0 ? " ✔ 已恢复" : " ✘ 没恢复"));
+                paintMuteBtn();
+                toast("已恢复声音");
+            }
+        } catch (Throwable t) {
+            VdService.logS("切换声音失败：" + t);
+        }
+    }
+
+    /** 读游戏进程累计 CPU tick（utime+stime） */
+    private long gameCpuTicks(VdCore core) {
+        try {
+            String raw = core.sh("pidof " + VdCore.GAME_PKG);
+            /* core.sh 的输出形如 "[0] 12345 67890"，先把退出码前缀剥掉 */
+            int rb0 = raw.indexOf(']');
+            if (rb0 > 0) raw = raw.substring(rb0 + 1);
+            raw = raw.trim();
+            if (raw.isEmpty() || raw.startsWith("ERR") || raw.startsWith("没拿到")) return 0;
+            String pid = raw.split("\\s+")[0];
+            if (!pid.matches("\\d+")) return 0;
+            String st = core.sh("cat /proc/" + pid + "/stat 2>/dev/null");
+            int rb = st.lastIndexOf(')');
+            if (rb < 0) return 0;
+            String[] f = st.substring(rb + 2).trim().split("\\s+");
+            /* ) 之后第 12、13 个字段是 utime、stime */
+            if (f.length < 13) return 0;
+            return Long.parseLong(f[11].trim()) + Long.parseLong(f[12].trim());
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** 查某个 display 的电源状态（ON/OFF/DOZE…），判断关屏时虚拟屏有没有被一起关掉 */
+    private String displayState(VdCore core, int id) {
+        try {
+            String out = core.sh("dumpsys display | grep -m1 -A6 'mDisplayId=" + id + "'");
+            if (out == null || out.trim().isEmpty()) return "没读到";
+            String one = out.replace("\n", " ").replaceAll("\\s+", " ");
+            int i = one.indexOf("mState=");
+            if (i >= 0) return one.substring(i, Math.min(one.length(), i + 40));
+            return one.substring(0, Math.min(one.length(), 160));
+        } catch (Throwable t) {
+            return "读取失败：" + t;
+        }
+    }
+
+    /**
+     * 熄屏自检：点一下直接进黑屏遮罩，边遮边量 60 秒虚拟屏出不出帧，时间到自动退遮罩并给结论。
+     * 前 10 秒当基准，后 50 秒观察，全程都在遮罩里，量到的就是挂机时的真实情况。
+     */
+    private void selfTestBlackout() {
+        if (quickDlg != null && quickDlg.isShowing()) quickDlg.dismiss();
+        runBg(() -> {
+            VdService.logS("===== 熄屏自检开始（60 秒，全程黑屏遮罩）=====");
+            VdService svc = VdService.me();
+            try {
+                if (core == null) core = VdService.init(this);
+                if (core.getDisplayId() < 0) {
+                    VdService.logS("自检中止：还没有虚拟屏，先点「启动游戏」");
+                    toast("先启动游戏再自检");
+                    return;
+                }
+                if (svc == null) { VdService.logS("自检中止：后台服务没起来"); toast("后台服务没起来"); return; }
+
+                VdService.enterBlackoutS(this);
+                VdService.logS("自检：已进入熄屏黑屏遮罩，60 秒后自动退出");
+                Thread.sleep(2000);
+
+                int f0 = core.frameCount();
+                VdService.logS("自检①：基准观察 10 秒（遮罩中），起始帧计数=" + f0);
+                Thread.sleep(10000);
+                int f1 = core.frameCount();
+                int base = f1 - f0;
+                VdService.logS("自检①：遮罩中 10 秒出帧 " + base + " 帧（约 " + (base / 10) + " 帧/秒）");
+
+                int prev = f1, after = 0;
+                for (int i = 1; i <= 10; i++) {
+                    Thread.sleep(5000);
+                    int f = core.frameCount();
+                    int d = f - prev; prev = f; after += d;
+                    VdService.logS(String.format(Locale.US,
+                            "自检②：遮罩中第 %d 次采样（%d 秒）本段出帧 %d，累计 %d", i, 10 + i * 5, d, after));
+                }
+
+                VdService.logS("自检③：60 秒到，自动退出黑屏遮罩");
+                VdService.exitBlackoutS(this);
+
+                double ratio = base > 0 ? after / 50.0 / (base / 10.0) : 1;
+                String verdict;
+                if (base <= 0 && after <= 0) {
+                    verdict = "遮罩期间一帧都没出 → 游戏画面是静止的，或者游戏已经停了。请让游戏停在会动的界面（本丸/战斗）再自检";
+                } else if (after <= 2) {
+                    verdict = "遮罩期间几乎不出帧（50 秒 " + after + " 帧）→ 挂机会卡住，检查游戏是否被系统冻结";
+                } else if (ratio < 0.5) {
+                    verdict = String.format(Locale.US, "遮罩期间帧率约为常规的 %.0f%%（50 秒 %d 帧）→ 能跑，但明显变慢",
+                            ratio * 100, after);
+                } else {
+                    verdict = String.format(Locale.US, "遮罩期间帧率还有常规的 %.0f%%（50 秒 %d 帧）→ 熄屏挂机可用",
+                            ratio * 100, after);
+                }
+                VdService.logS("自检结论：" + verdict);
+                final String vd = verdict;
+                ui.post(() -> new AlertDialog.Builder(this)
+                        .setTitle("熄屏自检结果")
+                        .setMessage(vd + "\n\n详细数据已写进运行日志「熄屏自检」段落。")
+                        .setPositiveButton("知道了", null)
+                        .show());
+            } catch (Throwable t) {
+                VdService.logS("自检出错：" + t);
+                try { VdService.exitBlackoutS(this); } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    private void doQuickShot() {
+        runBg(() -> {
+            try {
+                if (core == null) core = VdService.init(this);
+                if (core.getDisplayId() < 0) { VdService.logS("截图失败：还没有虚拟屏"); return; }
+                java.io.File f = core.capture("快捷截图.png");
+                VdService.logS("截图已存：" + (f == null ? "失败" : f.getAbsolutePath()));
+            } catch (Throwable t) {
+                VdService.logS("截图出错：" + t);
+            }
+        });
+    }
+
+    /* ======================= 骨架 ======================= */
+
+    private View buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(C_BG);
+
+        FrameLayout body = new FrameLayout(this);
+        body.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        navPages.add(pageHome());
+        navPages.add(pageTask());
+        navPages.add(pageSettings());
+        for (View v : navPages) {
+            v.setVisibility(View.GONE);
+            body.addView(v, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+        root.addView(body);
+        navBarView = navBar();
+        root.addView(navBarView);
+        /* 让内容避开系统手势条/导航栏，避免底部按钮被压在导航区下面 */
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            int bottom = ins.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
+            v.setPadding(0, 0, 0, bottom);
+            return ins;
+        });
+        switchNav(0);
+        return root;
+    }
+
+    private View navBar() {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setBackgroundColor(C_CARD);
+        r.setPadding(0, dp(8), 0, dp(8));
+        String[] icons = {"⌂", "▶", "⚙"};
+        String[] names = {"首页", "任务", "设置"};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView ic = new TextView(this);
+            ic.setText(icons[i]);
+            ic.setTextSize(22);
+            ic.setGravity(Gravity.CENTER);
+
+            TextView lb = new TextView(this);
+            lb.setText(names[i]);
+            lb.setTextSize(11);
+            lb.setGravity(Gravity.CENTER);
+            lb.setPadding(0, dp(2), 0, 0);
+
+            col.addView(ic);
+            col.addView(lb);
+            col.setOnClickListener(v -> {
+                if (blockWhenEditing()) return;
+                switchNav(idx);
+            });
+            navIcons.add(ic);
+            navLabels.add(lb);
+            r.addView(col);
+        }
+        return r;
+    }
+
+    private void switchNav(int idx) {
+        for (int i = 0; i < navPages.size(); i++)
+            navPages.get(i).setVisibility(i == idx ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < navIcons.size(); i++) {
+            int c = i == idx ? C_MAIN : C_IDLE;
+            navIcons.get(i).setTextColor(c);
+            navLabels.get(i).setTextColor(c);
+        }
+        if (idx == 0) refreshHome();
+        if (idx == 2) refreshSettings();
+    }
+
+    /* ======================= 页一：首页 ======================= */
+
+    private View pageHome() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(C_BG);
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(14), dp(14), dp(14), dp(18));
+        sv.addView(c);
+
+        TextView t = new TextView(this);
+        t.setText("AutoTR");
+        t.setTextSize(26);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(C_TITLE);
+        t.setPadding(dp(8), 0, 0, 0);
+        c.addView(t);
+
+        t.setPadding(0, 0, 0, dp(12));
+
+        /* 卡片：三项数据 */
+        LinearLayout c1 = card();
+        String ver = "?";
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable ignored) {}
+        kvRow(c1, "机型", vendorShort() + " " + Build.MODEL);
+        tvRes = kvRow(c1, "屏幕分辨率", VdCore.BASE_W + " × " + VdCore.BASE_H);
+        kvRow(c1, "安卓版本", "Android " + Build.VERSION.RELEASE);
+        tvVer = kvRow(c1, "App 版本", ver);
+        tvTpl = kvRow(c1, "识图资源库", "17 个模板");
+        c.addView(c1);
+
+        /* 卡片：服务状态 */
+        LinearLayout c2 = card();
+        /* 标题行：左「服务状态」，右侧靠右对齐显示状态点+文字 */
+        LinearLayout t2Row = new LinearLayout(this);
+        t2Row.setOrientation(LinearLayout.HORIZONTAL);
+        t2Row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t2 = rowTitle("服务状态");
+        t2Row.addView(t2, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        tvService = new TextView(this);
+        tvService.setTextSize(13);
+        tvService.setGravity(Gravity.END);
+        t2Row.addView(tvService, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        c2.addView(t2Row);
+
+        btnServiceAction = new TextView(this);
+        btnServiceAction.setTextSize(13);
+        btnServiceAction.setGravity(Gravity.CENTER);
+        btnServiceAction.setPadding(0, dp(11), 0, dp(11));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        blp.setMargins(0, dp(12), 0, 0);
+        btnServiceAction.setLayoutParams(blp);
+        btnServiceAction.setOnClickListener(v -> toggleService());
+        paintServiceBtn();
+        c2.addView(btnServiceAction);
+
+        /* 卡片：权限管理 */
+        LinearLayout c3 = card();
+        c3.addView(rowTitle("权限管理"));
+        tvPermShizuku = permRow(c3, "Shizuku 权限", () -> {
+            if (!rikka.shizuku.Shizuku.pingBinder()) {
+                toast("Shizuku 服务没连上：先打开 Shizuku App");
+                return;
+            }
+            if (rikka.shizuku.Shizuku.checkSelfPermission()
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            try { rikka.shizuku.Shizuku.requestPermission(0); } catch (Throwable ignored) {}
+        });
+
+        final LinearLayout othersBox = new LinearLayout(this);
+        othersBox.setOrientation(LinearLayout.VERTICAL);
+        othersBox.setVisibility(View.GONE);
+        final TextView foldRow = new TextView(this);
+        foldRow.setText("显示其他权限 \u2304");
+        foldRow.setTextSize(12);
+        foldRow.setTextColor(C_SUB);
+        foldRow.setGravity(Gravity.CENTER);
+        foldRow.setPadding(0, dp(7), 0, dp(7));
+        c3.addView(foldRow);
+
+        tvPermOverlay = permRow(othersBox, "悬浮窗权限", () -> {
+            try {
+                Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Throwable ignored) {}
+        });
+        tvPermStorage = permRow(othersBox, "外部存储权限", () -> {
+            try {
+                Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        android.net.Uri.parse("package:" + getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Throwable ignored) {}
+            toast("给「所有文件访问」，日志和截图就不依赖 Shizuku 也能存");
+        });
+        tvPermBattery = permRowVendor(othersBox, "电源管理白名单");
+        tvPermNoti = permRow(othersBox, "通知权限", () -> {
+            try {
+                Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Throwable ignored) {}
+        }, false);
+        c3.addView(othersBox);
+
+        foldRow.setOnClickListener(v -> {
+            boolean open = othersBox.getVisibility() != View.VISIBLE;
+            othersBox.setVisibility(open ? View.VISIBLE : View.GONE);
+            foldRow.setText(open ? "收起其他权限 \u2303" : "显示其他权限 \u2304");
+        });
+        c.addView(c3);
+
+        /* 卡片：后台模式 */
+        LinearLayout c4 = card();
+        LinearLayout bm = new LinearLayout(this);
+        bm.setOrientation(LinearLayout.HORIZONTAL);
+        bm.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout bmL = new LinearLayout(this);
+        bmL.setOrientation(LinearLayout.VERTICAL);
+        TextView bt = new TextView(this);
+        bt.setText("运行模式");
+        bt.setTextSize(14);
+        bt.setTextColor(C_TEXT);
+        bmL.addView(bt);
+        bm.addView(bmL, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final SharedPreferences spBg = getSharedPreferences(PREF, MODE_PRIVATE);
+        boolean bgOn = spBg.getBoolean(KEY_BG_MODE, true);
+        Switch s = new Switch(this);
+        s.setChecked(bgOn);
+        s.setOnCheckedChangeListener((v, checked) -> {
+            getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                    .putBoolean(KEY_BG_MODE, checked).apply();
+            if (checked) {
+                VdService.logS("后台模式开启：允许切到后台、允许息屏继续跑");
+            } else {
+                VdService.exitBlackoutS(getApplicationContext());
+                if (Pilot.running) {
+                    Pilot.stop();
+                    VdService.logS("后台模式关闭：已立即停止当前任务");
+                }
+                VdService.logS("后台模式关闭：只允许前台跑，切走或熄屏即停任务");
+            }
+        });
+        TextView bgTag = new TextView(this);
+        bgTag.setText("后台模式");
+        bgTag.setTextSize(13);
+        bgTag.setTextColor(C_TEXT);
+        bgTag.setPadding(0, 0, dp(8), 0);
+        bm.addView(bgTag);
+        bm.addView(s);
+        c4.addView(bm);
+        c.addView(c4);
+        c.addView(c2);
+
+        /* 查看运行日志 */
+        LinearLayout c5 = card();
+        c5.addView(rowTitle("日志"));
+        TextView goLog = new TextView(this);
+        goLog.setText("查看运行日志　›");
+        goLog.setTextSize(13);
+        goLog.setTextColor(C_TEXT);
+        goLog.setPadding(0, dp(6), 0, dp(6));
+        goLog.setOnClickListener(v -> {
+            switchNav(1);
+            switchMain(3);
+        });
+        c5.addView(goLog);
+        c.addView(c5);
+
+        return sv;
+    }
+
+    private void toggleService() {
+        if (!serviceOff) {
+            new AlertDialog.Builder(this)
+                    .setTitle("关闭所有服务？")
+                    .setMessage("会停止脚本、拆掉虚拟屏、停掉前台服务（通知消失）、释放唤醒锁，"
+                            + "并把自动锁屏时间还原成 60 秒。\n\n游戏进程不会被杀，四项权限也不受影响。"
+                            + "想再跑，点「恢复所有服务」就行。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("确认关闭", (d, w) -> {
+                        serviceOff = true;
+                        runBg(() -> {
+                            try {
+                                Pilot.stop();
+                                stopService(new Intent(this, VdService.class));
+                                VdService.logS("已关闭所有服务（虚拟屏已拆、通知已撤）");
+                            } catch (Throwable t) {
+                                VdService.logS("关闭出错：" + t);
+                            }
+                        });
+                        paintServiceBtn();
+                        refreshHome();
+                    })
+                    .show();
+        } else {
+            new AlertDialog.Builder(this)
+                    .setTitle("恢复所有服务？")
+                    .setMessage("会重新建虚拟屏、起前台服务、拿回唤醒锁，并把自动锁屏时间设成不超时。\n\n不会自动开始刷图。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("确认恢复", (d, w) -> {
+                        serviceOff = false;
+                        startForegroundService(new Intent(this, VdService.class));
+                        core = VdService.init(this);
+                        runBg(() -> {
+                            try {
+                                Thread.sleep(500);
+                                if (core.getDisplayId() < 0) core.createDisplay();
+                            } catch (Throwable ignored) {}
+                        });
+                        paintServiceBtn();
+                        refreshHome();
+                    })
+                    .show();
+        }
+    }
+
+    private void paintServiceBtn() {
+        if (btnServiceAction == null) return;
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(14));
+        if (serviceOff) {
+            g.setColor(0x00FFFFFF);
+            g.setStroke(dp(2), C_MAIN);
+            btnServiceAction.setText("恢复所有服务");
+            btnServiceAction.setTextColor(C_MAIN_D);
+        } else {
+            g.setColor(0x00FFFFFF);
+            g.setStroke(dp(2), C_BAD);
+            btnServiceAction.setText("关闭所有服务");
+            btnServiceAction.setTextColor(C_BAD);
+        }
+        btnServiceAction.setBackground(g);
+        btnServiceAction.setTypeface(null, Typeface.BOLD);
+    }
+
+    private void refreshHome() {
+        if (tvService == null) return;
+        boolean sh = false, disp = false;
+        try { sh = core != null && core.shizukuReady(); } catch (Throwable ignored) {}
+        try { disp = core != null && core.getDisplayId() >= 0; } catch (Throwable ignored) {}
+
+        String why = !sh ? "Shizuku 未授权" : (!disp ? "虚拟屏未建" : null);
+        boolean ready = !serviceOff && why == null;
+        tvService.setText((ready ? "● 就绪" : "● 未就绪" + (why == null ? " · 服务已关闭" : " · " + why)));
+        tvService.setTextColor(ready ? C_OK : C_BAD);
+
+        setPerm(tvPermShizuku, sh);
+        boolean ov = Settings.canDrawOverlays(this);
+        setPerm(tvPermOverlay, ov);
+        boolean bat;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            bat = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Throwable t) { bat = false; }
+        setPerm(tvPermBattery, bat);
+        boolean noti;
+        try {
+            android.app.NotificationManager nm =
+                    (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            noti = nm != null && nm.areNotificationsEnabled();
+        } catch (Throwable t) { noti = false; }
+        setPerm(tvPermNoti, noti);
+        boolean st;
+        try { st = android.os.Environment.isExternalStorageManager(); } catch (Throwable t) { st = false; }
+        setPerm(tvPermStorage, st);
+
+        if (tvRes != null) tvRes.setText(VdCore.BASE_W + " × " + VdCore.BASE_H);
+        paintServiceBtn();
+    }
+
+    private void setPerm(TextView t, boolean ok) {
+        if (t == null) return;
+        t.setText(ok ? "已授权" : "去授权 ›");
+        t.setTextColor(ok ? C_OK : C_BAD);
+    }
+
+    private TextView permRow(LinearLayout parent, String name, Runnable onClick) {
+        return permRow(parent, name, onClick, true);
+    }
+
+    /* 电源管理白名单：名称 + 「厂商设置」文字 + 状态 */
+    private TextView permRowVendor(LinearLayout parent, String name) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(9), 0, dp(9));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView l = new TextView(this);
+        l.setText(name);
+        l.setTextSize(13);
+        l.setTextColor(C_TEXT);
+        col.addView(l);
+        TextView sub = new TextView(this);
+        sub.setText(vendorShort() + " · " + vendorOs() + " 专属步骤");
+        sub.setTextSize(11);
+        sub.setTextColor(C_SUB);
+        sub.setPadding(0, dp(1), 0, 0);
+        col.addView(sub);
+        r.addView(col, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView vendor = new TextView(this);
+        vendor.setText("厂商设置");
+        vendor.setTextSize(12);
+        vendor.setTextColor(C_MAIN_D);
+        vendor.setPadding(0, 0, dp(10), 0);
+        vendor.setOnClickListener(v -> showVendorDialog());
+        r.addView(vendor);
+
+        TextView val = new TextView(this);
+        val.setTextSize(12);
+        r.addView(val);
+
+        r.setOnClickListener(v -> showVendorDialog());
+        parent.addView(r);
+        parent.addView(divider());
+        return val;
+    }
+
+    /* ===== 厂商后台设置：按机型识别品牌，给出对应步骤 + 对应跳转 ===== */
+
+    private String vendorKey() {
+        String b = (Build.MANUFACTURER + " " + Build.BRAND + " " + Build.MODEL).toLowerCase();
+        if (b.contains("xiaomi") || b.contains("redmi") || b.contains("poco")) return "xiaomi";
+        if (b.contains("huawei") || b.contains("honor")) return "huawei";
+        if (b.contains("oppo") || b.contains("oneplus") || b.contains("realme")) return "oppo";
+        if (b.contains("vivo") || b.contains("iqoo")) return "vivo";
+        if (b.contains("samsung")) return "samsung";
+        if (b.contains("meizu")) return "meizu";
+        if (b.contains("zte") || b.contains("nubia") || b.contains("redmagic")) return "zte";
+        if (b.contains("lenovo") || b.contains("motorola")) return "lenovo";
+        return "other";
+    }
+
+    private String vendorShort() {
+        switch (vendorKey()) {
+            case "xiaomi": return "小米";
+            case "huawei": return "华为";
+            case "oppo": return "OPPO";
+            case "vivo": return "vivo";
+            case "samsung": return "三星";
+            case "meizu": return "魅族";
+            case "zte": return "中兴";
+            case "lenovo": return "联想";
+            default: return "通用";
+        }
+    }
+
+    private String vendorOs() {
+        switch (vendorKey()) {
+            case "xiaomi": return "HyperOS / MIUI";
+            case "huawei": return "HarmonyOS / EMUI";
+            case "oppo": return "ColorOS";
+            case "vivo": return "OriginOS";
+            case "samsung": return "One UI";
+            case "meizu": return "Flyme";
+            case "zte": return "MyOS";
+            case "lenovo": return "ZUI / MyUI";
+            default: return "Android 原生";
+        }
+    }
+
+    private String vendorSteps() {
+        switch (vendorKey()) {
+            case "xiaomi":
+                return "① 应用详情 → 省电策略 → 选「无限制」\n"
+                     + "② 应用详情 → 自启动 → 打开开关\n"
+                     + "③ 应用详情 → 权限 → 后台弹出界面 → 允许\n"
+                     + "④ 手机管家 → 电池 → 锁屏后清理内存 → 选「从不」";
+            case "huawei":
+                return "① 手机管家 → 应用启动管理 → 本应用改为「手动管理」\n"
+                     + "② 把「自启动」「关联启动」「后台活动」三项都勾上\n"
+                     + "③ 设置 → 电池 → 更多电池设置 → 关闭「休眠时始终保持网络连接」的限制\n"
+                     + "④ 应用详情 → 耗电详情 → 允许后台活动";
+            case "oppo":
+                return "① 应用详情 → 耗电管理 → 选「允许完全后台行为」\n"
+                     + "② 关闭「智能后台冻结」「睡眠待机优化」\n"
+                     + "③ 应用详情 → 自启动 → 打开开关\n"
+                     + "④ 设置 → 电池 → 应用速冻 → 把本应用移出速冻名单";
+            case "vivo":
+                return "① 应用详情 → 电池 → 后台耗电管理 → 选「允许后台高耗电」\n"
+                     + "② i管家 → 应用管理 → 权限管理 → 自启动 → 打开本应用\n"
+                     + "③ i管家 → 应用管理 → 权限管理 → 后台弹出界面 → 允许\n"
+                     + "④ 设置 → 电池 → 后台耗电管理 → 本应用设为「不限制」";
+            case "samsung":
+                return "① 设置 → 电池 → 后台使用限制 → 把本应用从「休眠应用」中移除\n"
+                     + "② 关闭「自动优化」（自动把未使用应用置为休眠）\n"
+                     + "③ 应用详情 → 电池 → 选「不受限制」\n"
+                     + "④ 最近任务 → 长按本应用卡片 → 锁定，避免一键清理带走";
+            case "meizu":
+                return "① 手机管家 → 权限管理 → 自启动 → 打开本应用\n"
+                     + "② 手机管家 → 电量管理 → 待机耗电管理 → 允许后台运行\n"
+                     + "③ 应用详情 → 权限 → 后台弹出界面 → 允许\n"
+                     + "④ 设置 → 电量管理 → 关闭「智能后台省电」";
+            case "zte":
+                return "① 设置 → 电池 → 应用耗电管理 → 本应用设为「允许后台运行」\n"
+                     + "② 应用详情 → 自启动 → 打开开关\n"
+                     + "③ 关闭「智能省电」「待机优化」\n"
+                     + "④ 最近任务 → 锁定本应用卡片";
+            case "lenovo":
+                return "① 设置 → 电池 → 应用耗电管理 → 本应用不受限制\n"
+                     + "② 应用详情 → 自启动 → 打开开关\n"
+                     + "③ 关闭「后台智能省电」「深度休眠」\n"
+                     + "④ 最近任务 → 锁定本应用卡片";
+            default:
+                return "① 设置 → 电池 → 本应用 → 关闭省电优化 / 选「不限制」\n"
+                     + "② 若有「自启动」「后台弹出界面」开关，一并打开\n"
+                     + "③ 最近任务 → 锁定本应用卡片，避免一键清理带走\n"
+                     + "④ 应用详情 → 耗电管理 → 允许后台活动";
+        }
+    }
+
+    /* 该品牌是否有已知的自启动管理页（没有就给电池优化页） */
+    private boolean vendorHasAutoStart() {
+        String k = vendorKey();
+        return !("samsung".equals(k) || "lenovo".equals(k) || "other".equals(k));
+    }
+
+    private void showVendorDialog() {
+        boolean bat;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            bat = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Throwable t) { bat = false; }
+
+        String head = "识别到机型：" + Build.MANUFACTURER + " " + Build.MODEL
+                + "（" + vendorShort() + " · " + vendorOs() + "）\n"
+                + (bat ? "电池白名单：已加入 ✓\n" : "电池白名单：未加入\n")
+                + "\n按下面 4 步设置，设完再回来点「已授权」：\n";
+
+        new AlertDialog.Builder(this)
+                .setTitle("厂商后台设置")
+                .setMessage(head + vendorSteps())
+                .setPositiveButton(vendorHasAutoStart() ? "打开自启动页" : "电池设置",
+                        (d, w) -> { if (vendorHasAutoStart()) openAutoStartPage(); else openBatteryOpt(); })
+                .setNeutralButton("应用详情", (d, w) -> openAppDetail())
+                .setNegativeButton("关闭", null)
+                .show();
+        VdService.logS("厂商后台设置：品牌 " + vendorShort() + " / " + vendorOs()
+                + "，电池白名单 " + (bat ? "已加入" : "未加入"));
+    }
+
+    private void openAppDetail() {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable ignored) {}
+    }
+
+    private void openBatteryOpt() {
+        try {
+            Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) { openAppDetail(); }
+    }
+
+    /* 按机型给自启动页候选组件，逐个试，全失败再回退应用详情 */
+    private void openAutoStartPage() {
+        String[][] m;
+        switch (vendorKey()) {
+            case "xiaomi":
+                m = new String[][]{
+                        {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+                        {"com.miui.securitycenter", "com.miui.powercenter.PowerSettings"}
+                };
+                break;
+            case "huawei":
+                m = new String[][]{
+                        {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                        {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
+                        {"com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"}
+                };
+                break;
+            case "oppo":
+                m = new String[][]{
+                        {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+                        {"com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"},
+                        {"com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"},
+                        {"com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"}
+                };
+                break;
+            case "vivo":
+                m = new String[][]{
+                        {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+                        {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"},
+                        {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.PurviewTabActivity"}
+                };
+                break;
+            case "meizu":
+                m = new String[][]{
+                        {"com.meizu.safe", "com.meizu.safe.permission.SmartBGActivity"},
+                        {"com.meizu.safe", "com.meizu.safe.security.SecureMainActivity"}
+                };
+                break;
+            case "zte":
+                m = new String[][]{
+                        {"cn.nubia.security2", "cn.nubia.security2.activity.PowerSavingActivity"},
+                        {"com.zte.zdm", "com.zte.zdm.activity.ZdmMainActivity"}
+                };
+                break;
+            default:
+                m = new String[][]{
+                        {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+                        {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                        {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+                        {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+                        {"com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"}
+                };
+        }
+        for (String[] p : m) {
+            try {
+                Intent i = new Intent();
+                i.setComponent(new android.content.ComponentName(p[0], p[1]));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return;
+            } catch (Throwable ignored) {}
+        }
+        toast("这台机型没有公开的自启动页，已跳到应用详情");
+        openAppDetail();
+    }
+
+    private TextView permRow(LinearLayout parent, String name, Runnable onClick, boolean line) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(9), 0, dp(9));
+
+        TextView l = new TextView(this);
+        l.setText(name);
+        l.setTextSize(13);
+        l.setTextColor(C_TEXT);
+        r.addView(l, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView v = new TextView(this);
+        v.setTextSize(12);
+        r.addView(v);
+        r.setOnClickListener(x -> onClick.run());
+        parent.addView(r);
+        if (line) parent.addView(divider());
+        return v;
+    }
+
+    /* ======================= 页二：任务 ======================= */
+
+    private View pageTask() {
+        /* 重建任务页时必须清空上一次挂进列表的子页面，否则索引错位、内容区会全空 */
+        bodyViews.clear();
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackgroundColor(C_BG);
+        c.setPadding(dp(12), dp(10), dp(12), dp(4));
+
+        /* 预览 + 状态胶囊 + 全屏按钮 */
+        FrameLayout box = new FrameLayout(this);
+        previewBox = box;
+        ivPreview = new ImageView(this);
+        ivPreview.setBackgroundColor(0xFF0E0E12);
+        ivPreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        box.addView(ivPreview, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        tvChip = new TextView(this);
+        tvChip.setTextSize(11);
+        tvChip.setTextColor(Color.WHITE);
+        tvChip.setPadding(dp(22), dp(5), dp(12), dp(5));
+        GradientDrawable chipBg = new GradientDrawable();
+        chipBg.setColor(0xCC000000);
+        chipBg.setCornerRadius(dp(14));
+        tvChip.setBackground(chipBg);
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        clp.setMargins(0, dp(8), dp(10), 0);
+        box.addView(tvChip, clp);
+        paintChip("待机中", C_IDLE);
+
+        TextView fs = new TextView(this);
+        fs.setText("⛶");
+        fs.setTextSize(16);
+        fs.setTextColor(Color.WHITE);
+        fs.setGravity(Gravity.CENTER);
+        GradientDrawable fsBg = new GradientDrawable();
+        fsBg.setColor(0x99000000);
+        fsBg.setCornerRadius(dp(18));
+        fs.setBackground(fsBg);
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(dp(36), dp(36),
+                Gravity.BOTTOM | Gravity.END);
+        flp.setMargins(0, 0, dp(10), dp(10));
+        fs.setOnClickListener(v -> {
+            if (core == null || core.getDisplayId() < 0) {
+                toast("还没有虚拟屏，先在首页看服务状态");
+                return;
+            }
+            remoteOpening = true;
+            startActivity(new Intent(this, RemoteActivity.class));
+        });
+        box.addView(fs, flp);
+
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(170));
+        box.setLayoutParams(boxLp);
+        c.addView(box);
+
+        /* 主分页 */
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabRow.setPadding(0, dp(12), 0, dp(6));
+        String[] mt = {"一键挂机", "资源查询", "攻略查询", "日志"};
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView t = new TextView(this);
+            t.setText(mt[i]);
+            t.setTextSize(15);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(4), 0, dp(4));
+
+            View line = new View(this);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(40), dp(3));
+            line.setLayoutParams(llp);
+            GradientDrawable lg = new GradientDrawable();
+            lg.setColor(C_MAIN);
+            lg.setCornerRadius(dp(2));
+            line.setBackground(lg);
+
+            col.addView(t);
+            col.addView(line);
+            col.setOnClickListener(v -> {
+                if (blockWhenEditing()) return;
+                switchMain(idx);
+            });
+            mainTabs[i] = t;
+            tabsLine[i] = line;
+            tabRow.addView(col);
+        }
+        c.addView(tabRow);
+
+        /* 内容区 */
+        FrameLayout body = new FrameLayout(this);
+        body.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 资源查询 / 2 攻略查询 / 3 日志 */
+        body.addView(pageHangup());
+        body.addView(pagePlaceholder("资源查询", "这里以后放账号资源：小判、四种锻造材、依頼札，\n以及刀剑和刀装的一览。"));
+        body.addView(pagePlaceholder("攻略查询", "这里以后放常用数据表：掉刀表、远征收益、\n活动日历，或者外部攻略链接。"));
+        body.addView(pageLog());
+        for (int i = 0; i < 4; i++) {
+            body.getChildAt(i).setVisibility(View.GONE);
+            bodyViews.add(body.getChildAt(i));
+        }
+        c.addView(body);
+
+        /* 底部：开始任务 + 快捷选项 */
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.HORIZONTAL);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        bottom.setPadding(0, dp(6), 0, dp(4));
+
+        btnStart = new Button(this);
+        btnStart.setText("开始任务");
+        btnStart.setTextSize(16);
+        btnStart.setAllCaps(false);
+        btnStart.setTypeface(null, Typeface.BOLD);
+        btnStart.setTextColor(Color.WHITE);
+        GradientDrawable bg1 = new GradientDrawable();
+        bg1.setColor(C_MAIN);
+        bg1.setCornerRadius(dp(14));
+        btnStart.setBackground(bg1);
+        btnStart.setMinHeight(0);
+        btnStart.setMinimumHeight(0);
+        btnStart.setMinimumWidth(0);
+        btnStart.setGravity(Gravity.CENTER);
+        btnStart.setPadding(dp(6), 0, dp(6), 0);
+        btnStart.setStateListAnimator(null);
+        btnStart.setElevation(0f);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        blp.setMargins(0, 0, dp(10), 0);
+        btnStart.setLayoutParams(blp);
+        btnStart.setOnClickListener(v -> {
+            if (blockWhenEditing()) return;
+            togglePilot();
+        });
+        bottom.addView(btnStart);
+
+        Button quick = new Button(this);
+        quick.setText("快捷选项");
+        quick.setTextSize(13);
+        quick.setAllCaps(false);
+        quick.setTextColor(C_TEXT);
+        GradientDrawable bg2 = new GradientDrawable();
+        bg2.setColor(C_CARD);
+        bg2.setCornerRadius(dp(14));
+        bg2.setStroke(dp(1), 0xFFE3DCDE);
+        quick.setBackground(bg2);
+        quick.setMinHeight(0);
+        quick.setMinimumHeight(0);
+        quick.setMinWidth(0);
+        quick.setMinimumWidth(0);
+        quick.setGravity(Gravity.CENTER);
+        quick.setStateListAnimator(null);
+        quick.setElevation(0f);
+        quick.setPadding(dp(16), 0, dp(16), 0);
+        /* 宽度保持原样按文字自动撑开，只把高度和「开始任务」对齐成 46dp */
+        quick.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(46)));
+        btnQuickOpt = quick;
+        quick.setOnClickListener(v -> {
+            if (blockWhenEditing()) return;
+            pulseView(quick);
+            ui.postDelayed(this::showQuickDialog, 90);   /* 先让它弹一下，再出弹窗 */
+        });
+        bottom.addView(quick);
+        c.addView(bottom);
+
+        switchMain(0);
+        return c;
+    }
+
+    private final View[] tabsLine = new View[4];
+    private final LinearLayout[] subCards = new LinearLayout[8];
+    private final TextView[] subBoxes = new TextView[8];
+    private final List<View> bodyViews = new ArrayList<>();
+
+    private void switchMain(int idx) {
+        curMain = idx;
+        String[] mt = {"一键挂机", "资源查询", "攻略查询", "日志"};
+        for (int i = 0; i < 4; i++) {
+            boolean on = i == idx;
+            mainTabs[i].setText(mt[i]);
+            mainTabs[i].setTextColor(on ? C_MAIN_D : 0xFF484448);
+            mainTabs[i].setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+            tabsLine[i].setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        }
+        for (int i = 0; i < bodyViews.size(); i++) {
+            View bv = bodyViews.get(i);
+            boolean on = i == idx;
+            bv.setVisibility(on ? View.VISIBLE : View.GONE);
+            if (on) {
+                bv.setAlpha(0f);
+                bv.animate().alpha(1f).setDuration(170).start();
+            }
+        }
+        if (idx == 3) refreshLogText();
+    }
+
+    /** 拖动换位时让受影响的卡片补一段平滑位移动画 */
+    private void swapTo(final LinearLayout container, final View item, int to) {
+        java.util.Map<View, Integer> oldTops = new java.util.HashMap<>();
+        for (int i = 0; i < container.getChildCount(); i++) {
+            View c = container.getChildAt(i);
+            oldTops.put(c, c.getTop());
+        }
+        android.view.ViewGroup.LayoutParams lp2 = item.getLayoutParams();
+        container.removeView(item);
+        container.addView(item, to, lp2);
+        final java.util.Map<View, Integer> tops = oldTops;
+        container.postOnAnimation(new Runnable() {
+            public void run() {
+                for (java.util.Map.Entry<View, Integer> en : tops.entrySet()) {
+                    View c = en.getKey();
+                    if (c.getParent() != container) continue;
+                    int dy = en.getValue() - c.getTop();
+                    if (Math.abs(dy) < 1) { c.setTranslationY(0); continue; }
+                    c.setTranslationY(dy);
+                    c.animate().translationY(0f).setDuration(170).start();
+                }
+            }
+        });
+    }
+
+    /** 容器级拖动排序：整列统一接管手势，卡片本身不消费触摸，最稳。
+     *  拖动时卡片跟手悬浮、其他卡片让位，松手才换序保存。 */
+    private void attachDragContainer(final android.widget.ScrollView sc, final LinearLayout container) {
+        container.setOnTouchListener(new android.view.View.OnTouchListener() {
+            float downY, dy;
+            View item;
+            boolean dragging, moved;   /* moved：真的拖动过（按下去只拎起、没移动就不改顺序） */
+            int fromIdx, targetIdx, slot;
+            final java.util.Map<View, Integer> tops = new java.util.HashMap<>();
+            /* 记住每张卡片「想要停在哪」，避免手指每动一帧就重启一次动画（这是卡顿的根因） */
+            final java.util.Map<View, Integer> wantOff = new java.util.HashMap<>();
+
+            View cardAt(float rawY) {
+                int[] loc = new int[2];
+                for (int i = 0; i < container.getChildCount(); i++) {
+                    View c = container.getChildAt(i);
+                    if (!(c.getTag() instanceof Integer)) continue;
+                    c.getLocationOnScreen(loc);
+                    if (rawY >= loc[1] && rawY <= loc[1] + c.getHeight()) return c;
+                }
+                return null;
+            }
+
+            void startDrag(View it) {
+                item = it;
+                dragging = true;
+                dy = 0;
+                fromIdx = container.indexOfChild(it);
+                targetIdx = fromIdx;
+                ViewGroup.LayoutParams lp = it.getLayoutParams();
+                int m = 0;
+                if (lp instanceof LinearLayout.LayoutParams) {
+                    m = ((LinearLayout.LayoutParams) lp).topMargin
+                            + ((LinearLayout.LayoutParams) lp).bottomMargin;
+                }
+                slot = it.getHeight() + m;
+                tops.clear();
+                wantOff.clear();
+                for (int i = 0; i < container.getChildCount(); i++) {
+                    View c = container.getChildAt(i);
+                    tops.put(c, c.getTop());
+                }
+                try { it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignored) {}
+                /* 拎起来：带回弹的放大 + 阴影浮起，150ms 过渡 */
+                it.animate().scaleX(1.06f).scaleY(1.06f).alpha(0.97f)
+                        .setDuration(150)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.5f))
+                        .start();
+                try {
+                    it.setTranslationZ(dp(4));
+                    android.animation.ObjectAnimator.ofFloat(it, "elevation", 0f, dp(14))
+                            .setDuration(150).start();
+                } catch (Throwable ignored) {}
+                VdService.logS("编辑任务：抓起第 " + fromIdx + " 张卡片（悬浮跟手，可跨多行）");
+            }
+
+            void moveDrag(float rawY) {
+                dy = rawY - downY;
+                item.setTranslationY(dy);
+                int myCenter = item.getTop() + item.getHeight() / 2 + (int) dy;
+                int count = 0;
+                for (int i = 0; i < container.getChildCount(); i++) {
+                    View c = container.getChildAt(i);
+                    if (c == item || !(c.getTag() instanceof Integer)) continue;
+                    Integer t = tops.get(c);
+                    if (t == null) continue;
+                    if (t + c.getHeight() / 2 < myCenter + dp(8)) count++;   /* 提前 8dp 让位，更跟手 */
+                }
+                int t = Math.max(2, Math.min(container.getChildCount() - 1, 2 + count));
+                targetIdx = t;
+                for (int i = 2; i < container.getChildCount(); i++) {
+                    View c = container.getChildAt(i);
+                    if (c == item) continue;
+                    int off = 0;
+                    if (fromIdx < targetIdx && i > fromIdx && i <= targetIdx) off = -slot;
+                    else if (fromIdx > targetIdx && i >= targetIdx && i < fromIdx) off = slot;
+                    Integer want = wantOff.get(c);
+                    if (want != null && want == off) continue;      /* 目标没变就不重启动画 */
+                    wantOff.put(c, off);
+                    c.animate().cancel();
+                    c.animate().translationY(off).setDuration(85)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                            .start();
+                }
+            }
+
+            void autoScroll(float rawY) {
+                int[] loc = new int[2];
+                sc.getLocationOnScreen(loc);
+                int top = loc[1], bottom = loc[1] + sc.getHeight();
+                if (rawY < top + dp(56)) sc.smoothScrollBy(0, -dp(8));
+                else if (rawY > bottom - dp(56)) sc.smoothScrollBy(0, dp(8));
+            }
+
+            void clearVisual() {
+                for (int i = 0; i < container.getChildCount(); i++) {
+                    View c = container.getChildAt(i);
+                    c.animate().translationY(0f).setDuration(140).start();
+                }
+                try { item.setElevation(0); item.setTranslationZ(0); } catch (Throwable ignored) {}
+                item.animate().translationY(0f).scaleX(1f).scaleY(1f).alpha(1f).setDuration(140).start();
+            }
+
+            /** 只拎起没移动，或手势被打断：原样放回去 */
+            void settleBack() {
+                if (item == null) return;
+                item.animate().cancel();
+                item.animate().translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
+                        .setDuration(160)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f))
+                        .start();
+                try {
+                    android.animation.ObjectAnimator.ofFloat(item, "elevation", item.getElevation(), 0f)
+                            .setDuration(160).start();
+                } catch (Throwable ignored) {}
+                for (int i = 0; i < container.getChildCount(); i++) {
+                    View c = container.getChildAt(i);
+                    if (c == item) continue;
+                    c.animate().cancel();
+                    c.animate().translationY(0f).setDuration(160).start();
+                }
+                wantOff.clear();
+                VdService.logS("编辑任务：放回原位（顺序未改）");
+            }
+
+            void drop() {
+                Integer moving = (Integer) item.getTag();
+                java.util.List<Integer> visible = new java.util.ArrayList<>();
+                for (int i = 0; i < container.getChildCount(); i++) {
+                    Object tag = container.getChildAt(i).getTag();
+                    if (tag instanceof Integer) visible.add((Integer) tag);
+                }
+                if (moving != null && visible.contains(moving)) {
+                    int visFrom = visible.indexOf(moving);
+                    int visTo = Math.max(0, Math.min(visible.size() - 1, targetIdx - 2));
+                    visible.remove(visFrom);
+                    visible.add(visTo, moving);
+                    java.util.List<Integer> out = new java.util.ArrayList<>(visible);
+                    for (int v : cfgPages()) if (!out.contains(v)) out.add(v);
+                    saveCfgPages(out);
+                    VdService.logS("编辑任务：松手落点 第 " + visFrom + " 位 → 第 " + visTo + " 位，"
+                            + "保存顺序 " + out);
+                }
+                dragging = false;
+                sc.requestDisallowInterceptTouchEvent(false);
+                toast("顺序已保存到 " + cfgCurName());
+                /* 落下动画：被拖的卡片滑进目标格并缩回原大小，其他卡片同时归位，播完再重建 */
+                final int finalOff = (targetIdx - fromIdx) * slot;
+                item.animate().cancel();
+                item.animate().translationY(finalOff).scaleX(1f).scaleY(1f).alpha(1f)
+                        .setDuration(190)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f))
+                        .start();
+                try {
+                    android.animation.ObjectAnimator.ofFloat(item, "elevation", item.getElevation(), 0f)
+                            .setDuration(190).start();
+                } catch (Throwable ignored) {}
+                for (int i = 0; i < container.getChildCount(); i++) {
+                    View c = container.getChildAt(i);
+                    if (c == item) continue;
+                    c.animate().cancel();
+                    c.animate().translationY(0f).setDuration(190)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f))
+                            .start();
+                }
+                wantOff.clear();
+                final View dragged = item;
+                container.postDelayed(() -> {
+                    if (dragged.getParent() == container) refreshTaskPage();
+                }, 200);
+            }
+
+            public boolean onTouch(View v, android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        downY = e.getRawY();
+                        dy = 0;
+                        dragging = false;
+                        item = cardAt(downY);
+                        if (item == null) return false;
+                        sc.requestDisallowInterceptTouchEvent(true);
+                        moved = false;
+                        VdService.logS("编辑任务：按住分页「" + PAGE_NAMES[(Integer) item.getTag()] + "」");
+                        startDrag(item);      /* 手指一按住就拎起来，不等移动 */
+                        return true;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        if (item == null) return false;
+                        if (!moved && Math.abs(e.getRawY() - downY) > dp(6)) moved = true;
+                        if (moved) {
+                            moveDrag(e.getRawY());
+                            autoScroll(e.getRawY());
+                        }
+                        return true;
+                    case android.view.MotionEvent.ACTION_UP:
+                        sc.requestDisallowInterceptTouchEvent(false);
+                        if (moved && item != null) drop();
+                        else { settleBack(); VdService.logS("编辑任务：只是按住松手，未移动，顺序不变"); }
+                        item = null;
+                        dragging = false;
+                        moved = false;
+                        return true;
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        sc.requestDisallowInterceptTouchEvent(false);
+                        if (item != null) settleBack();
+                        item = null;
+                        dragging = false;
+                        moved = false;
+                        return true;
+                }
+                return false;
+            }
+        });
+        VdService.logS("编辑任务：左侧列已接管手势（容器级拖动已就绪）");
+    }
+
+    /** 左列上方的功能入口卡（编辑配置 / 编辑任务） */
+    private LinearLayout entryCard(String icon, String label) {
+        LinearLayout e = new LinearLayout(this);
+        e.setOrientation(LinearLayout.HORIZONTAL);
+        e.setGravity(Gravity.CENTER_VERTICAL);
+        e.setPadding(dp(7), dp(8), dp(6), dp(8));
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        elp.setMargins(0, 0, 0, dp(4));
+        e.setLayoutParams(elp);
+        TextView i = new TextView(this);
+        i.setText(icon);
+        i.setTextSize(13);
+        i.setTextColor(C_MAIN_D);
+        i.setTypeface(null, Typeface.BOLD);
+        i.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+        i.setGravity(Gravity.CENTER);
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(13);
+        t.setTextColor(C_MAIN_D);
+        t.setSingleLine(true);
+        t.setMaxLines(1);
+        t.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.setMargins(dp(7), 0, 0, 0);
+        t.setLayoutParams(tlp);
+        e.addView(i);
+        e.addView(t);
+        return e;
+    }
+
+    /** 编辑配置 / 编辑任务期间，其他页面操作一律先拦住，必须先「完成」 */
+    private boolean blockWhenEditing() {
+        if (editTasks) {
+            VdService.logS("操作被忽略：正在编辑任务（其他区域已变暗）");
+            return true;
+        }
+        if (cfgMgrOpen) {
+            VdService.logS("操作被忽略：正在配置管理（其他区域已变暗）");
+            return true;
+        }
+        return false;
+    }
+
+    /** 编辑配置 / 编辑任务时，把无关区域整体压暗，视线自然落到编辑面板上 */
+    private void applyFocusDim() {
+        boolean editing = editTasks || cfgMgrOpen;
+        float a = editing ? 0.32f : 1f;
+        fadeAlpha(previewBox, a);
+        if (mainTabs[0] != null) {
+            for (int i = 0; i < mainTabs.length; i++) fadeAlpha(mainTabs[i], a);
+        }
+        if (tabsLine != null && tabsLine[0] != null) {
+            for (int i = 0; i < tabsLine.length; i++) fadeAlpha(tabsLine[i], a);
+        }
+        fadeAlpha(btnStart, a);
+        fadeAlpha(btnQuickOpt, a);
+        fadeAlpha(navBarView, a);
+        /* 配置管理时左侧分页也压暗；编辑任务时左列是操作区，保持正常亮度 */
+        float leftA = cfgMgrOpen ? 0.35f : 1f;
+        for (int i = 0; i < 8; i++) fadeAlpha(subCards[i], leftA);
+    }
+
+    private void fadeAlpha(View v, float a) {
+        if (v == null) return;
+        if (Math.abs(v.getAlpha() - a) < 0.01f) return;
+        v.animate().alpha(a).setDuration(180).start();
+    }
+
+    /** 两个编辑入口互斥：编辑任务时锁「编辑配置」，配置管理时锁「编辑任务」 */
+    private void paintEntryLocks() {
+        if (cfgEntryCard != null && cfgEntryCard.getChildCount() > 1) {
+            boolean lock = editTasks;
+            ((TextView) cfgEntryCard.getChildAt(1)).setTextColor(lock ? 0xFFBCAEB4 : C_MAIN_D);
+            cfgEntryCard.setAlpha(lock ? 0.5f : 1f);
+        }
+        if (taskEditCard != null && taskEditCard.getChildCount() > 1) {
+            boolean lock = !editTasks && cfgMgrOpen;
+            ((TextView) taskEditCard.getChildAt(1)).setTextColor(lock ? 0xFFBCAEB4 : C_MAIN_D);
+            taskEditCard.setAlpha(lock ? 0.5f : 1f);
+        }
+    }
+
+    /** 右侧「编辑任务」面板：当前分页列表 + 新增 + 完成 */
+    private LinearLayout buildEditTaskPanel() {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+
+        TextView t = new TextView(this);
+        t.setText("编辑任务");
+        t.setTextSize(16);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(C_TITLE);
+        p.addView(t);
+
+        /* 第二行：只放「完成编辑」，靠右，和配置管理的「完成配置」同一位置 */
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams brlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        brlp.setMargins(0, dp(8), 0, dp(8));
+        btnRow.setLayoutParams(brlp);
+        View spacer = new View(this);
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        btnRow.addView(spacer);
+        TextView doneTop = new TextView(this);
+        doneTop.setText("完成编辑");
+        doneTop.setTextSize(13);
+        doneTop.setTextColor(C_MAIN_D);
+        doneTop.setGravity(Gravity.CENTER);
+        GradientDrawable dtg = new GradientDrawable();
+        dtg.setColor(0xFFFBEEF2);
+        dtg.setCornerRadius(dp(12));
+        dtg.setStroke(dp(1), 0xFFF0DCE3);
+        doneTop.setBackground(dtg);
+        doneTop.setPadding(dp(14), 0, dp(14), 0);
+        doneTop.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)));
+        doneTop.setOnClickListener(v -> {
+            editTasks = false;
+            VdService.logS("编辑任务：点「完成编辑」退出编辑模式");
+            toast("已完成任务编辑");
+            refreshTaskPage();
+        });
+        btnRow.addView(doneTop);
+        p.addView(btnRow);
+
+        TextView note = new TextView(this);
+        note.setText("按住左侧卡片即可拖动排序。这里可以直接新增或删除分页，"
+                + "只改当前这份配置，别的配置不受影响。");
+        note.setTextSize(12);
+        note.setTextColor(0xFF8A8189);
+        note.setPadding(0, dp(6), 0, dp(10));
+        p.addView(note);
+
+        TextView h = new TextView(this);
+        h.setText("当前分页（数字为顺序）");
+        h.setTextSize(12);
+        h.setTextColor(0xFF8A8189);
+        h.setPadding(0, 0, 0, dp(6));
+        p.addView(h);
+
+        editTaskList = new LinearLayout(this);
+        editTaskList.setOrientation(LinearLayout.VERTICAL);
+        p.addView(editTaskList);
+
+        return p;
+    }
+
+    /** 重画右侧「编辑任务」里的分页清单与可加回来的模块 */
+    private void rebuildEditTaskPanel() {
+        if (editTaskList == null) return;
+        editTaskList.removeAllViews();
+        java.util.List<Integer> pages = cfgPages();
+        for (int i = 0; i < pages.size(); i++) {
+            final int idx = pages.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(9), dp(6), dp(9));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xFFFFFFFF);
+            bg.setCornerRadius(dp(12));
+            bg.setStroke(dp(1), 0xFFEFE3E7);
+            row.setBackground(bg);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.setMargins(0, 0, 0, dp(6));
+            row.setLayoutParams(rlp);
+
+            TextView n = new TextView(this);
+            n.setText((i + 1) + ".  " + PAGE_NAMES[idx]);
+            n.setTextSize(13);
+            n.setTextColor(idx == curSub ? C_MAIN_D : 0xFF3A373B);
+            n.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView del = cfgIcon("\u2715", 0xFFB0505C);
+            del.setOnClickListener(v -> deleteTaskPage(idx));
+            row.addView(n);
+            row.addView(del);
+            editTaskList.addView(row);
+        }
+
+        java.util.List<Integer> rest = new java.util.ArrayList<>();
+        for (int i = 0; i < 8; i++) if (!pages.contains(i)) rest.add(i);
+        if (!rest.isEmpty()) {
+            TextView h = new TextView(this);
+            h.setText("未加入的模块（点一下加回来）");
+            h.setTextSize(12);
+            h.setTextColor(0xFF8A8189);
+            h.setPadding(0, dp(10), 0, dp(6));
+            editTaskList.addView(h);
+            for (final int idx : rest) {
+                TextView chip = new TextView(this);
+                chip.setText("＋ " + PAGE_NAMES[idx]);
+                chip.setTextSize(13);
+                chip.setTextColor(C_MAIN_D);
+                chip.setGravity(Gravity.CENTER);
+                GradientDrawable cg = new GradientDrawable();
+                cg.setColor(0xFFFBEEF2);
+                cg.setCornerRadius(dp(11));
+                cg.setStroke(dp(1), 0xFFF0DCE3);
+                chip.setBackground(cg);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(40));
+                clp.setMargins(0, 0, 0, dp(6));
+                chip.setLayoutParams(clp);
+                chip.setOnClickListener(v -> {
+                    java.util.List<Integer> ps = cfgPages();
+                    ps.add(idx);
+                    saveCfgPages(ps);
+                    curSub = idx;
+                    VdService.logS("编辑任务：从右侧新增「" + PAGE_NAMES[idx] + "」");
+                    toast("已新增：" + PAGE_NAMES[idx]);
+                    refreshTaskPage();
+                });
+                editTaskList.addView(chip);
+            }
+        }
+    }
+
+    /** 右侧切到「编辑任务」 */
+    private void showEditTaskPanel() {
+        if (panelEditTask == null) return;
+        for (int i = 0; i < 8; i++) if (subPanel[i] != null) subPanel[i].setVisibility(View.GONE);
+        if (panelCfgMgr != null) panelCfgMgr.setVisibility(View.GONE);
+        rebuildEditTaskPanel();
+        panelEditTask.setVisibility(View.VISIBLE);
+        panelEditTask.setAlpha(0f);
+        panelEditTask.animate().alpha(1f).setDuration(160).start();
+    }
+
+    /** 删除一个任务分页（只影响当前配置） */
+    private void deleteTaskPage(int idx) {
+        java.util.List<Integer> pages = cfgPages();
+        if (pages.size() <= 1) { toast("至少要留一个任务分页"); return; }
+        pages.remove(Integer.valueOf(idx));
+        saveCfgPages(pages);
+        VdService.logS("编辑任务：删除「" + PAGE_NAMES[idx] + "」，只影响配置「" + cfgCurName() + "」");
+        if (curSub == idx) curSub = pages.get(0);
+        refreshTaskPage();
+        toast("已删除分页：" + PAGE_NAMES[idx]);
+    }
+
+    /** 从现有任务模块里挑一个加回来 */
+    private void addTaskPage() {
+        final java.util.List<Integer> pages = cfgPages();
+        final java.util.List<Integer> rest = new java.util.ArrayList<>();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            if (!pages.contains(i)) { rest.add(i); labels.add(PAGE_NAMES[i]); }
+        }
+        if (rest.isEmpty()) { toast("8 个任务分页都已在列表里"); return; }
+        new AlertDialog.Builder(this)
+                .setTitle("新增任务分页")
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    int idx = rest.get(which);
+                    pages.add(idx);
+                    saveCfgPages(pages);
+                    curSub = idx;
+                    VdService.logS("编辑任务：新增「" + PAGE_NAMES[idx] + "」到配置「" + cfgCurName() + "」");
+                    refreshTaskPage();
+                    toast("已新增：" + PAGE_NAMES[idx]);
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 一键挂机：左列副分页 + 右侧参数 */
+    private View pageHangup() {
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.HORIZONTAL);
+
+        /* 左列：任务分页（顺序与页数按当前配置保存，可在「编辑任务」里增删拖动） */
+        ScrollView leftScroll = new ScrollView(this);
+        leftScroll.setVerticalScrollBarEnabled(false);
+        leftScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout.LayoutParams lsp = new LinearLayout.LayoutParams(dp(104),
+                LinearLayout.LayoutParams.MATCH_PARENT);
+        lsp.setMargins(0, 0, dp(8), 0);
+        leftScroll.setLayoutParams(lsp);
+
+        final LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setClipChildren(false);          /* 拖动时卡片要能浮在其他卡片上面 */
+        left.setClipToPadding(false);
+        leftScroll.setClipChildren(false);
+        left.setLayoutParams(new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+
+        /* 第 1 项：编辑配置（进配置管理） */
+        LinearLayout entry = entryCard("\u2630", "编辑配置");
+        entry.setOnClickListener(v -> {
+            if (editTasks) {
+                toast("正在编辑任务，请先点「完成编辑」");
+                VdService.logS("编辑配置：被拦截（正在编辑任务）");
+                return;
+            }
+            showCfgMgr();
+        });
+        cfgEntryCard = entry;
+        cfgEntryText = (TextView) entry.getChildAt(1);
+        left.addView(entry);
+
+        /* 第 2 项：编辑任务（进入拖动 / 删除 / 新增模式） */
+        LinearLayout entry2 = entryCard("\u270E", "编辑任务");   /* 左边固定是「编辑任务」，结束编辑在右边 */
+        entry2.setOnClickListener(v -> {
+            if (!editTasks && cfgMgrOpen) {
+                toast("正在编辑配置，请先点右上角「完成配置」");
+                VdService.logS("编辑任务：被拦截（正在编辑配置）");
+                return;
+            }
+            if (editTasks) {           /* 已经在编辑：结束入口统一放在右侧参数页 */
+                toast("点右侧「完成编辑」结束");
+                VdService.logS("编辑任务：请点右侧「完成编辑」按钮结束");
+                return;
+            }
+            editTasks = true;
+            VdService.logS(editTasks ? "编辑任务：进入编辑模式（长按拖动 · ✕ 删除 · ＋新增）"
+                    : "编辑任务：退出编辑模式，顺序与增删已保存");
+            toast(editTasks ? "编辑模式：拖动排序 · ✕ 删除 · ＋ 新增" : "已完成任务编辑");
+            refreshTaskPage();
+        });
+        taskEditCard = entry2;
+        if (editTasks) {
+            GradientDrawable eg = new GradientDrawable();
+            eg.setCornerRadius(dp(12));
+            eg.setColor(0xFFF7E3E9);
+            entry2.setBackground(eg);
+        }
+        left.addView(entry2);
+        paintEntryLocks();
+
+        /* 任务分页卡片：按当前配置的顺序与页数生成 */
+        for (int i = 0; i < 8; i++) {
+            subCards[i] = null;
+            subItems[i] = null;
+            subBoxes[i] = null;
+        }
+        String[] names = {"开始唤醒", "部队出阵", "限时活动", "战场演练",
+                "远征内番", "奖励领取", "实时状态", "本丸资产"};
+        java.util.List<Integer> pages = cfgPages();
+        for (int k = 0; k < pages.size(); k++) {
+            final int idx = pages.get(k);
+
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(9), dp(7), dp(6), dp(7));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            ilp.setMargins(0, dp(4), 0, dp(4));
+            item.setLayoutParams(ilp);
+
+            final TextView cb = new TextView(this);
+            cb.setGravity(Gravity.CENTER);
+            cb.setTextSize(12);
+            cb.setTypeface(null, Typeface.BOLD);
+            cb.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+            cb.setSelected(idx == 0 ? isWakeOn(this)
+                    : getSharedPreferences(PREF, MODE_PRIVATE).getBoolean("chk_" + idx, false));
+            cb.setOnClickListener(v -> {
+                boolean on = !cb.isSelected();
+                cb.setSelected(on);
+                paintSubItem(idx);
+                if (idx == 0) {
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                            .putBoolean(KEY_WAKE, on).apply();
+                    hotSaveCfg();
+                    VdService.logS("唤醒：" + (on ? "开（开始任务时会拉起游戏）"
+                            : "关（不拉起游戏，自己先把游戏开到本丸）") + "（已热保存）");
+                } else {
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                            .putBoolean("chk_" + idx, on).apply();
+                    hotSaveCfg();
+                    VdService.logS("分页勾选：" + names[idx] + " = " + (on ? "开" : "关") + "（已热保存）");
+                }
+            });
+
+            if (editTasks) {           /* 编辑模式下勾选框也让位给拖动，避免吃掉手势 */
+                cb.setOnClickListener(null);
+                cb.setClickable(false);
+            }
+
+            TextView t = new TextView(this);
+            t.setText(names[idx]);
+            t.setTextSize(13);
+            t.setSingleLine(true);
+            t.setMaxLines(1);
+            t.setIncludeFontPadding(false);
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            tlp.setMargins(dp(7), 0, 0, 0);
+            t.setLayoutParams(tlp);
+
+            item.addView(cb);
+            item.addView(t);
+            if (!editTasks) item.setOnClickListener(v -> {
+                if (blockWhenEditing()) return;
+                switchSub(idx);
+            });
+            item.setTag(Integer.valueOf(idx));      /* 记住代表哪个分页，拖动后依然有效 */
+
+            if (editTasks) {
+                TextView del = new TextView(this);
+                del.setText("\u2715");
+                del.setTextSize(12);
+                del.setTextColor(0xFFB0505C);
+                del.setGravity(Gravity.CENTER);
+                del.setLayoutParams(new LinearLayout.LayoutParams(dp(18), dp(18)));
+                del.setOnClickListener(v -> deleteTaskPage(idx));
+                item.addView(del);
+            }
+
+            subItems[idx] = t;
+            subCards[idx] = item;
+            subBoxes[idx] = cb;
+            left.addView(item);
+
+        }
+
+        if (editTasks) attachDragContainer(leftScroll, left);
+        leftScroll.addView(left);
+        outer.addView(leftScroll);
+
+        /* 右侧参数 */
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(C_CARD);
+        GradientDrawable cg = new GradientDrawable();
+        cg.setColor(C_CARD);
+        cg.setCornerRadius(dp(14));
+        sv.setBackground(cg);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        sv.setLayoutParams(slp);
+
+        panelHolder = new LinearLayout(this);
+        panelHolder.setOrientation(LinearLayout.VERTICAL);
+        panelHolder.setPadding(dp(14), dp(12), dp(14), dp(12));
+        sv.addView(panelHolder);
+
+        panelCfgMgr = buildCfgMgrPanel();
+        panelCfgMgr.setVisibility(View.GONE);
+        panelHolder.addView(panelCfgMgr);
+
+        /* 编辑任务：右侧整页变成「编辑任务」，新增按钮在这里，不用滚到左列底部 */
+        panelEditTask = buildEditTaskPanel();
+        panelEditTask.setVisibility(View.GONE);
+        panelHolder.addView(panelEditTask);
+
+        for (int i = 0; i < 8; i++) {
+            LinearLayout p = subPage(i);
+            p.setVisibility(View.GONE);
+            subPanel[i] = p;
+            panelHolder.addView(p);
+        }
+        outer.addView(sv);
+        switchSub(curSub);   /* 不要把分页写死成「刷图」，重建时会污染当前选中页 */
+        return outer;
+    }
+
+    /** 参数卡右上角的小按钮样式 */
+    private TextView cfgBtn(String text) {
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setTextSize(12);
+        b.setTextColor(C_MAIN_D);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(10), 0, dp(10), 0);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFBEEF2);
+        g.setCornerRadius(dp(9));
+        g.setStroke(dp(1), 0xFFF0DCE3);
+        b.setBackground(g);
+        return b;
+    }
+
+    /** 每个分页各自管的参数键：
+     *  0 开始唤醒 / 1 部队出阵 / 2 限时活动 / 3 战场演练 / 4 远征内番 / 5 奖励领取 / 6 实时状态 / 7 本丸资产 */
+    private static final String[][] PAGE_KEYS = {
+            {"wake_on"},
+            {"mode", "era", "map", "team", "form"},
+            {}, {}, {}, {}, {}, {}
+    };
+    private static final boolean[][] PAGE_BOOL = {
+            {true},
+            {false, false, false, false, false},
+            {}, {}, {}, {}, {}, {}
+    };
+    private static final String[] PAGE_NAMES = {"开始唤醒", "部队出阵", "限时活动", "战场演练",
+            "远征内番", "奖励领取", "实时状态", "本丸资产"};
+
+    /** 分页右上角的两个按钮 */
+    private LinearLayout cfgHeader(int idx) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.END);
+        row.setPadding(0, 0, 0, dp(4));
+        TextView reset = cfgBtn("重置本页");
+        reset.setOnClickListener(v -> resetPageConfig(idx));
+        reset.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)));
+        row.addView(reset);
+        return row;
+    }
+
+    private void resetPageConfig(int idx) {
+        String[] keys = PAGE_KEYS[idx];
+        if (keys.length == 0) {
+            VdService.logS("重置配置 · " + PAGE_NAMES[idx] + "：本页暂时没有可重置的参数");
+            toast(PAGE_NAMES[idx] + "：暂无可重置参数");
+            return;
+        }
+        android.content.SharedPreferences.Editor e = getSharedPreferences(PREF, MODE_PRIVATE).edit();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < keys.length; i++) {
+            if (PAGE_BOOL[idx][i]) {
+                e.putBoolean(keys[i], true);           /* 唤醒默认开 */
+                sb.append(keys[i]).append("=true;");
+            } else {
+                e.putInt(keys[i], 0);                  /* 其余默认第 1 项 */
+                sb.append(keys[i]).append("=0;");
+            }
+        }
+        /* 本页勾选也复位（唤醒=开，其它=默认） */
+        if (idx == 0) {
+            e.putBoolean(KEY_WAKE, true);
+        } else {
+            e.putBoolean("chk_" + idx, false);
+        }
+        e.apply();
+        if (idx == 1) {
+            Pilot.ERA = 0;
+            Pilot.MAP = 0;
+        }
+        VdService.logS("重置本页 · " + PAGE_NAMES[idx] + "：" + sb
+                + (idx == 0 ? "wake_on=true;" : "chk_" + idx + "=false") + "（只重置本页）");
+        toast(PAGE_NAMES[idx] + " 已恢复默认");
+        hotSaveCfg();   /* 重置结果只写进当前配置 */
+        refreshTaskPage();
+    }
+
+    /* ======================= 配置管理 ======================= */
+
+    private static final String CFG_SEP = "\u0001";
+    private static final String CFG_ALL_KEYS = "wake_on=1;mode=0;era=0;map=0;team=0;form=0";
+
+    /** 当前选中的配置名 */
+    private String cfgCurName() {
+        java.util.List<String> ns = cfgNames();
+        int cur = getSharedPreferences(PREF, MODE_PRIVATE).getInt("cfg_cur", 0);
+        return ns.get(Math.max(0, Math.min(ns.size() - 1, cur)));
+    }
+
+    /** 任务分页存储键：每个配置各存一份（顺序 + 有哪些页） */
+    private String cfgPagesKey() {
+        return "pages_" + getSharedPreferences(PREF, MODE_PRIVATE).getInt("cfg_cur", 0);
+    }
+
+    /** 当前配置的任务分页（有顺序、可增删） */
+    private java.util.List<Integer> cfgPages() {
+        android.content.SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        String raw = sp.getString(cfgPagesKey(), "");
+        if (raw == null || raw.trim().isEmpty()) raw = sp.getString("order_" + sp.getInt("cfg_cur", 0), "");
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        if (raw != null && !raw.trim().isEmpty()) {
+            for (String x : raw.split(",")) {
+                try {
+                    int v = Integer.parseInt(x.trim());
+                    if (v >= 0 && v < 8 && !out.contains(v)) out.add(v);
+                } catch (Throwable ignored) {}
+            }
+        }
+        if (out.isEmpty()) for (int i = 0; i < 8; i++) out.add(i);
+        return out;
+    }
+
+    private void saveCfgPages(java.util.List<Integer> pages) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < pages.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(pages.get(i));
+        }
+        getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                .putString(cfgPagesKey(), sb.toString()).apply();
+        VdService.logS("任务分页已保存到「" + cfgCurName() + "」：" + sb
+                + "（共 " + pages.size() + " 页）");
+    }
+
+    /** 拖动结束：按左列当前真实顺序写回 */
+    private void saveCfgOrder(android.view.ViewGroup container) {
+        java.util.List<Integer> pages = new java.util.ArrayList<>();
+        for (int i = 0; i < container.getChildCount(); i++) {
+            Object tag = container.getChildAt(i).getTag();
+            if (tag instanceof Integer) pages.add((Integer) tag);
+        }
+        if (!pages.isEmpty()) saveCfgPages(pages);
+    }
+
+    /** 参数一改就写回当前配置，做到「热保存」、配置之间互不干扰 */
+    private void hotSaveCfg() {
+        try {
+            int cur = getSharedPreferences(PREF, MODE_PRIVATE).getInt("cfg_cur", 0);
+            getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                    .putString("cfg_data_" + cur, cfgSnapshotNow()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private java.util.List<String> cfgNames() {
+        String raw = getSharedPreferences(PREF, MODE_PRIVATE).getString("cfg_names", "配置-1");
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String x : raw.split(CFG_SEP)) if (!x.trim().isEmpty()) out.add(x);
+        if (out.isEmpty()) out.add("配置-1");
+        return out;
+    }
+
+    private void cfgSaveNames(java.util.List<String> names) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < names.size(); i++) {
+            if (i > 0) sb.append(CFG_SEP);
+            sb.append(names.get(i));
+        }
+        getSharedPreferences(PREF, MODE_PRIVATE).edit().putString("cfg_names", sb.toString()).apply();
+    }
+
+    /** 当前所有参数的快照串 */
+    /** 当前所有参数的快照串：分页勾选 + 各页参数，全部热保存的现值 */
+    private String cfgSnapshotNow() {
+        android.content.SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        StringBuilder sb = new StringBuilder();
+        sb.append("wake_on=").append(sp.getBoolean(KEY_WAKE, true)).append(';');
+        for (int i = 1; i <= 7; i++) {
+            sb.append("chk_").append(i).append('=').append(sp.getBoolean("chk_" + i, false)).append(';');
+        }
+        sb.append("mode=").append(sp.getInt("mode", 0)).append(';');
+        sb.append("era=").append(sp.getInt("era", 0)).append(';');
+        sb.append("map=").append(sp.getInt("map", 0)).append(';');
+        sb.append("team=").append(sp.getInt("team", 0)).append(';');
+        sb.append("form=").append(sp.getInt("form", 0)).append(';');
+        return sb.toString();
+    }
+
+    /** 全新配置的默认快照：所有分页都不勾选，参数全为初始值 */
+    private String cfgSnapshotDefault() {
+        return "wake_on=false;chk_1=false;chk_2=false;chk_3=false;chk_4=false;"
+                + "chk_5=false;chk_6=false;chk_7=false;"
+                + "mode=0;era=0;map=0;team=0;form=0;";
+    }
+
+    private void cfgApply(String snap) {
+        android.content.SharedPreferences.Editor e = getSharedPreferences(PREF, MODE_PRIVATE).edit();
+        try {
+            for (String seg : snap.split(";")) {
+                int i = seg.indexOf('=');
+                if (i <= 0) continue;
+                String k = seg.substring(0, i).trim(), v = seg.substring(i + 1).trim();
+                if (k.isEmpty() || v.isEmpty()) continue;
+                if (v.equals("true") || v.equals("false")) e.putBoolean(k, Boolean.parseBoolean(v));
+                else e.putInt(k, Integer.parseInt(v));
+            }
+            e.apply();
+            Pilot.ERA = getSharedPreferences(PREF, MODE_PRIVATE).getInt("era", 0);
+            Pilot.MAP = getSharedPreferences(PREF, MODE_PRIVATE).getInt("map", 0);
+        } catch (Throwable ignored) {}
+    }
+
+    private LinearLayout buildCfgMgrPanel() {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = new TextView(this);
+        t.setText("配置管理");
+        t.setTextSize(16);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(C_TITLE);
+        t.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        p.addView(titleRow);           /* 第一行：只有「配置管理」标题 */
+
+        /* 第二行：新建配置 + 完成，靠右并排 */
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams brlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        brlp.setMargins(0, dp(8), 0, dp(8));
+        btnRow.setLayoutParams(brlp);
+
+        TextView add = cfgBtn("新建配置");
+        add.setTextSize(13);
+        add.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)));
+        add.setOnClickListener(v -> {
+            /* 先把当前配置的最新状态存好，保证新建不影响已有配置 */
+            hotSaveCfg();
+            String oldName = cfgCurName();
+            String oldSnap = getSharedPreferences(PREF, MODE_PRIVATE)
+                    .getString("cfg_data_" + getSharedPreferences(PREF, MODE_PRIVATE).getInt("cfg_cur", 0), "");
+            java.util.List<String> names = cfgNames();
+            names.add("配置-" + (names.size() + 1));
+            cfgSaveNames(names);
+            final int newIdx = names.size() - 1;
+            String def = cfgSnapshotDefault();
+            getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                    .putString("cfg_data_" + newIdx, def)
+                    .remove("order_" + newIdx)      /* 新配置的排序回到默认顺序 */
+                    .remove("pages_" + newIdx)      /* 新配置含全部 8 个分页 */
+                    .putInt("cfg_cur", newIdx).apply();
+            cfgApply(def);
+            curSub = 0;   /* 新配置默认停在「唤醒」分页 */
+            VdService.logS("新建配置：" + names.get(newIdx)
+                    + "（分页全不勾、参数为初始值）");
+            VdService.logS("新建配置 · 旧配置「" + oldName + "」快照保持不变：" + oldSnap);
+            VdService.logS("新建配置 · 配置-1.." + newIdx + " 的勾选与参数各自独立存储，互不覆盖");
+            refreshTaskPage();     /* 原地重建任务页 */
+            showCfgMgr();          /* 保持停在配置管理界面，不跳走 */
+        });
+        TextView done = cfgBtn("完成配置");
+        done.setTextSize(13);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(32));
+        dlp.setMargins(dp(8), 0, 0, 0);
+        done.setLayoutParams(dlp);
+        done.setOnClickListener(v -> {
+            java.util.List<Integer> ps = cfgPages();
+            int back = ps.contains(curSub) ? curSub : ps.get(0);
+            VdService.logS("配置管理：点「完成配置」退出，回到分页「" + PAGE_NAMES[back] + "」");
+            switchSub(back);
+        });
+
+        titleRow.addView(t);
+        btnRow.addView(add);                       /* 新建配置：靠左 */
+        View spacer = new View(this);              /* 中间弹开，把「完成配置」顶到右边 */
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        btnRow.addView(spacer);
+        btnRow.addView(done);                      /* 完成配置：靠右 */
+        p.addView(btnRow);
+
+        cfgListBox = new LinearLayout(this);
+        cfgListBox.setOrientation(LinearLayout.VERTICAL);
+        cfgListBox.setPadding(0, dp(10), 0, 0);
+        p.addView(cfgListBox);
+        return p;
+    }
+
+    private void rebuildCfgList() {
+        if (cfgListBox == null) return;
+        cfgListBox.removeAllViews();
+        final java.util.List<String> names = cfgNames();
+        int cur = getSharedPreferences(PREF, MODE_PRIVATE).getInt("cfg_cur", 0);
+        if (cur >= names.size()) cur = 0;
+
+        for (int i = 0; i < names.size(); i++) {
+            final int idx = i;
+            boolean on = i == cur;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(10), dp(8), dp(10));
+            GradientDrawable rg = new GradientDrawable();
+            rg.setCornerRadius(dp(12));
+            rg.setColor(on ? 0xFFF4E1E8 : Color.WHITE);
+            rg.setStroke(dp(1), on ? C_MAIN : 0xFFE6DFE1);
+            row.setBackground(rg);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.setMargins(0, 0, 0, dp(8));
+            row.setLayoutParams(rlp);
+
+            TextView radio = new TextView(this);
+            radio.setText(on ? "\u25C9" : "\u25CB");
+            radio.setTextSize(15);
+            radio.setTextColor(on ? C_MAIN : 0xFF9C969A);
+            radio.setLayoutParams(new LinearLayout.LayoutParams(dp(24), dp(24)));
+            radio.setGravity(Gravity.CENTER);
+
+            TextView name = new TextView(this);
+            name.setText(names.get(i));
+            name.setTextSize(14);
+            name.setTextColor(on ? C_MAIN_D : C_TEXT);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            nlp.setMargins(dp(6), 0, 0, 0);
+            name.setLayoutParams(nlp);
+
+            TextView edit = cfgIcon("\u270E", C_TEXT);
+            TextView copy = cfgIcon("\u29C9", C_TEXT);
+            TextView del = cfgIcon("\u2715", 0xFFB0505C);
+            edit.setOnClickListener(v -> renameCfg(idx));
+            copy.setOnClickListener(v -> {
+                java.util.List<String> ns = cfgNames();
+                ns.add(ns.get(idx) + " 副本");
+                cfgSaveNames(ns);
+                if (idx == getSharedPreferences(PREF, MODE_PRIVATE).getInt("cfg_cur", 0)) hotSaveCfg();
+                String data = getSharedPreferences(PREF, MODE_PRIVATE)
+                        .getString("cfg_data_" + idx, cfgSnapshotNow());
+                getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .putString("cfg_data_" + (ns.size() - 1), data).apply();
+                VdService.logS("复制配置：" + names.get(idx) + " → " + ns.get(ns.size() - 1));
+                rebuildCfgList();
+            });
+            del.setOnClickListener(v -> {
+                java.util.List<String> ns = cfgNames();
+                if (ns.size() <= 1) { toast("至少保留一个配置"); return; }
+                String gone = ns.remove(idx);
+                cfgSaveNames(ns);
+                android.content.SharedPreferences spD = getSharedPreferences(PREF, MODE_PRIVATE);
+                int curD = spD.getInt("cfg_cur", 0);
+                android.content.SharedPreferences.Editor eD = spD.edit();
+                for (int ddi = idx; ddi < ns.size(); ddi++) {
+                    String mv = spD.getString("cfg_data_" + (ddi + 1), null);
+                    if (mv != null) eD.putString("cfg_data_" + ddi, mv);
+                    else eD.remove("cfg_data_" + ddi);
+                }
+                eD.remove("cfg_data_" + ns.size());
+                for (int ddo = idx; ddo < ns.size(); ddo++) {
+                    String mo = spD.getString("order_" + (ddo + 1), null);
+                    if (mo != null) eD.putString("order_" + ddo, mo);
+                    else eD.remove("order_" + ddo);
+                    String mp = spD.getString("pages_" + (ddo + 1), null);
+                    if (mp != null) eD.putString("pages_" + ddo, mp);
+                    else eD.remove("pages_" + ddo);
+                }
+                eD.remove("order_" + ns.size());
+                eD.remove("pages_" + ns.size());
+                int newCur = curD;
+                if (curD == idx) newCur = Math.min(idx, ns.size() - 1);
+                else if (curD > idx) newCur = curD - 1;
+                eD.putInt("cfg_cur", newCur).apply();
+                VdService.logS("删除配置：" + gone + "；其余配置数据已前移，当前 = " + cfgCurName());
+                if (curD == idx) {
+                    String nd = spD.getString("cfg_data_" + newCur, cfgSnapshotDefault());
+                    cfgApply(nd);
+                    curSub = 0;
+                    refreshTaskPage();
+                    showCfgMgr();   /* 删完仍停在配置管理界面 */
+                } else {
+                    rebuildCfgList();
+                }
+            });
+
+            row.addView(radio);
+            row.addView(name);
+            row.addView(edit);
+            row.addView(copy);
+            row.addView(del);
+            row.setOnClickListener(v -> {
+                hotSaveCfg();   /* 切走前先把当前配置存好，互不干扰 */
+                getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .putInt("cfg_cur", idx).apply();
+                String data = getSharedPreferences(PREF, MODE_PRIVATE)
+                        .getString("cfg_data_" + idx, "");
+                if (!data.isEmpty()) cfgApply(data);
+                VdService.logS("切换配置：" + names.get(idx)
+                        + (data.isEmpty() ? "（没有存参数，按当前界面）" : "，参数已套用，留在当前页"));
+                toast("已切换到 " + names.get(idx));
+                curSub = 0;
+                refreshTaskPage();
+                showCfgMgr();   /* 原地刷新，仍停在配置管理界面 */
+            });
+            cfgListBox.addView(row);
+        }
+    }
+
+    private TextView cfgIcon(String glyph, int color) {
+        TextView v = new TextView(this);
+        v.setText(glyph);
+        v.setTextSize(15);
+        v.setTextColor(color);
+        v.setGravity(Gravity.CENTER);
+        v.setPadding(dp(8), dp(4), dp(8), dp(4));
+        return v;
+    }
+
+    private void renameCfg(final int idx) {
+        final java.util.List<String> names = cfgNames();
+        final android.widget.EditText et = new android.widget.EditText(this);
+        et.setText(names.get(idx));
+        et.setSelection(et.getText().length());
+        new AlertDialog.Builder(this)
+                .setTitle("重命名配置")
+                .setView(et)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定", (d, w) -> {
+                    String n = et.getText().toString().trim();
+                    if (n.isEmpty()) return;
+                    names.set(idx, n);
+                    cfgSaveNames(names);
+                    VdService.logS("重命名配置：第 " + (idx + 1) + " 个 → " + n);
+                    rebuildCfgList();
+                })
+                .show();
+    }
+
+    /** 就地重建任务页（保持当前导航页和分页），避免 recreate 跳回首页 */
+    private void refreshTaskPage() {
+        final int keepSub = curSub;   /* 重建过程可能改动 curSub，这里先记下来 */
+        try {
+            View old = navPages.get(1);
+            View parent = (View) old.getParent();
+            if (!(parent instanceof android.view.ViewGroup)) {
+                VdService.logS("刷新任务页：找不到容器，跳过");
+                return;
+            }
+            android.view.ViewGroup g = (android.view.ViewGroup) parent;
+            int index = g.indexOfChild(old);
+            boolean visible = old.getVisibility() == View.VISIBLE;
+            View fresh = pageTask();
+            g.removeView(old);
+            g.addView(fresh, index, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            fresh.setVisibility(visible ? View.VISIBLE : View.GONE);
+            navPages.set(1, fresh);
+            switchMain(curMain);
+            curSub = keepSub;
+            switchSub(keepSub);
+            if (editTasks) showEditTaskPanel();   /* 编辑模式：右侧固定是编辑任务页 */
+            applyFocusDim();
+            paintStartBtn();
+            refreshRuntime();
+        } catch (Throwable t) {
+            VdService.logS("刷新任务页失败：" + t);
+        }
+    }
+
+    private void showCfgMgr() {
+        cfgMgrOpen = true;
+        for (int i = 0; i < 8; i++) subPanel[i].setVisibility(View.GONE);
+        if (panelEditTask != null) panelEditTask.setVisibility(View.GONE);
+        panelCfgMgr.setVisibility(View.VISIBLE);
+        paintEntryLocks();
+        applyFocusDim();
+        panelCfgMgr.setAlpha(0f);
+        panelCfgMgr.animate().alpha(1f).setDuration(160).start();
+        if (cfgEntryCard != null) {
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(12));
+            g.setColor(0xFFF7E3E9);
+            cfgEntryCard.setBackground(g);
+        }
+        for (int i = 0; i < 8; i++) paintSubItem(i);
+        rebuildCfgList();
+    }
+
+    private void switchSub(int idx) {
+        curSub = idx;
+        cfgMgrOpen = false;
+        if (panelCfgMgr != null) panelCfgMgr.setVisibility(View.GONE);
+        if (panelEditTask != null) panelEditTask.setVisibility(View.GONE);
+        paintEntryLocks();
+        if (cfgEntryCard != null) cfgEntryCard.setBackground(null);
+        for (int i = 0; i < 8; i++) {
+            subPanel[i].setVisibility(i == idx ? View.VISIBLE : View.GONE);
+            paintSubItem(i);
+        }
+        applyFocusDim();   /* 退出编辑态时把变暗的区域还原 */
+    }
+
+    /** 画左列分页卡片：选中页整张玫粉 + 白字 + 白底玫勾；未选中白底卡片 */
+    private void paintSubItem(int i) {
+        if (subCards[i] == null || subBoxes[i] == null || subItems[i] == null) return;
+        boolean sel = (i == curSub);
+        boolean on = subBoxes[i].isSelected();
+
+        GradientDrawable card = new GradientDrawable();
+        card.setCornerRadius(dp(14));
+        if (sel) {
+            card.setColor(C_MAIN);
+        } else {
+            card.setColor(C_CARD);
+            card.setStroke(dp(1), 0xFFEFE3E7);
+        }
+        subCards[i].setBackground(card);
+
+        subItems[i].setTextColor(sel ? Color.WHITE : 0xFF3A373B);
+        subItems[i].setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
+
+        GradientDrawable box = new GradientDrawable();
+        box.setCornerRadius(dp(5));
+        TextView b = subBoxes[i];
+        if (sel) {
+            box.setColor(Color.WHITE);
+            b.setTextColor(C_MAIN);
+        } else if (on) {
+            box.setColor(C_MAIN);
+            b.setTextColor(Color.WHITE);
+        } else {
+            box.setColor(0x00000000);
+            box.setStroke(dp(2), 0xFFD8C8CE);
+            b.setTextColor(Color.WHITE);
+        }
+        b.setText(on ? "\u2713" : "");
+        b.setBackground(box);
+    }
+
+    private LinearLayout subPage(int idx) {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+
+        /* 每个分页各自的「保存配置 / 重置配置」，只作用本页，互不影响 */
+        p.addView(cfgHeader(idx));
+
+        switch (idx) {
+            case 0: p.addView(subTitle("开始唤醒"));
+                    p.addView(subNote("启动游戏、等本丸出来、认「本丸」按钮。这块通常会勾上，不勾就得自己先把游戏开到本丸。"));
+                    break;
+            case 1: buildSortiePanel(p);
+                    break;
+            case 2: p.addView(subTitle("限时活动"));
+                    p.addView(subNote("活动图、连队战这类限时玩法。等做到的时候再定参数。"));
+                    break;
+            case 3: p.addView(subTitle("战场演练"));
+                    p.addView(subNote("演练场对局：出击、选对手、打完回本丸。参数（对手选择、是否连胜循环）等你定。"));
+                    break;
+            case 4: p.addView(subTitle("远征内番"));
+                    p.addView(subNote("派遣远征、安排内番、到点收回与再派。参数（队伍、目的地、时长）等你定。"));
+                    break;
+            case 5: p.addView(subTitle("奖励领取"));
+                    p.addView(subNote("任務报酬、日课奖励、远征与内番结算的领取。参数（领哪些、多久领一次）等你定。"));
+                    break;
+            case 6: p.addView(subTitle("实时状态"));
+                    p.addView(subNote("这里以后显示实时状态：当前在跑哪一步、识别到的页面与匹配度、循环进度、剩余次数。"));
+                    break;
+            default: p.addView(subTitle("本丸资产"));
+                    p.addView(subNote("这里以后显示本丸资产：小判、四种锻造材、依頼札、刀剑与刀装一览，方便一眼看家底。"));
+                    break;
+        }
+        return p;
+    }
+
+    private void buildSortiePanel(LinearLayout p) {
+        p.addView(subTitle("出阵目标"));
+
+        p.addView(subLabel("模式"));
+        LinearLayout r1 = new LinearLayout(this);
+        r1.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] modeB = new TextView[2];
+        String[] modes = {"過去", "異去"};
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            TextView b = chip(modes[i]);
+            b.setOnClickListener(v -> {
+                for (int k = 0; k < 2; k++) paintChipBtn(modeB[k], k == idx);
+                getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("mode", idx).apply();
+                hotSaveCfg();
+            });
+            modeB[i] = b;
+            r1.addView(b);
+        }
+        paintChipBtn(modeB[0], true);
+        p.addView(r1);
+
+        p.addView(subLabel("时代"));
+        final String[] eras = {"一 維新", "二 江戸", "三 織豊", "四 戦国",
+                "五 武家", "六 池田屋", "七 延享", "八 青野原"};
+        final TextView[] eraB = new TextView[8];
+        for (int row = 0; row < 2; row++) {
+            LinearLayout rr = new LinearLayout(this);
+            rr.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 4; col++) {
+                final int i = row * 4 + col;
+                TextView b = chip(eras[i]);
+                b.setTextSize(11);
+                b.setOnClickListener(v -> {
+                    for (int k = 0; k < 8; k++) paintChipBtn(eraB[k], k == i);
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("era", i).apply();
+                    Pilot.ERA = i;
+                    hotSaveCfg();
+                    VdService.logS("刷图目标：时代 = " + eras[i] + "（已热保存到「" + cfgCurName() + "」）");
+                });
+                eraB[i] = b;
+                rr.addView(b);
+            }
+            p.addView(rr);
+        }
+        int era = getSharedPreferences(PREF, MODE_PRIVATE).getInt("era", 0);
+        for (int k = 0; k < 8; k++) paintChipBtn(eraB[k], k == era);
+
+        p.addView(subLabel("地图"));
+        final String[][] maps = {
+                {"函館", "会津", "宇都宮", "鳥羽"},
+                {"鳥羽", "江戸", "江戸元禄", "大阪"},
+                {"関ヶ原", "本能寺", "越前", "安土"},
+                {"長篠", "三方ヶ原", "桶狭間", "京都西陣"},
+                {"鎌倉", "博多湾", "墨俣", "厚樫山"},
+                {"市中", "三条大橋", "池田屋二階", "池田屋一階"},
+                {"江戸新橋", "江戸白金台", "江戸城下", "江戸城内"},
+                {"阿弥陀ヶ峰", "上田城", "青野原", "五条"}};
+        LinearLayout mr = new LinearLayout(this);
+        mr.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] mapB = new TextView[4];
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            TextView b = chip(maps[era][i]);
+            b.setTextSize(11);
+            b.setOnClickListener(v -> {
+                for (int k = 0; k < 4; k++) paintChipBtn(mapB[k], k == idx);
+                getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("map", idx).apply();
+                Pilot.MAP = idx;
+                hotSaveCfg();
+                VdService.logS("刷图目标：地图 = " + maps[era][idx] + "（已热保存）");
+            });
+            mapB[i] = b;
+            mr.addView(b);
+        }
+        int mp = getSharedPreferences(PREF, MODE_PRIVATE).getInt("map", 0);
+        for (int k = 0; k < 4; k++) paintChipBtn(mapB[k], k == mp);
+        p.addView(mr);
+
+        p.addView(subLabel("部队"));
+        LinearLayout tr = new LinearLayout(this);
+        tr.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] teamB = new TextView[5];
+        for (int i = 0; i < 5; i++) {
+            final int idx = i;
+            TextView b = chip("第" + (i + 1) + "队");
+            b.setTextSize(11);
+            b.setOnClickListener(v -> {
+                for (int k = 0; k < 5; k++) paintChipBtn(teamB[k], k == idx);
+                getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("team", idx).apply();
+                hotSaveCfg();
+            });
+            teamB[i] = b;
+            tr.addView(b);
+        }
+        paintChipBtn(teamB[0], true);
+        p.addView(tr);
+
+        p.addView(subLabel("阵形"));
+        LinearLayout fr = new LinearLayout(this);
+        fr.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] formB = new TextView[6];
+        String[] forms = {"方陣", "鶴翼", "魚鱗", "雁行", "横隊", "逆行"};
+        for (int i = 0; i < 6; i++) {
+            final int idx = i;
+            TextView b = chip(forms[i]);
+            b.setTextSize(10);
+            b.setOnClickListener(v -> {
+                for (int k = 0; k < 6; k++) paintChipBtn(formB[k], k == idx);
+                getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("form", idx).apply();
+                hotSaveCfg();
+            });
+            formB[i] = b;
+            fr.addView(b);
+        }
+        paintChipBtn(formB[0], true);
+        p.addView(fr);
+
+        p.addView(subLabel("循环"));
+        LinearLayout cr = new LinearLayout(this);
+        cr.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] loopB = new TextView[2];
+        TextView b1 = chip("无限");
+        TextView b2 = chip("指定次数");
+        b1.setOnClickListener(v -> { paintChipBtn(loopB[0], true); paintChipBtn(loopB[1], false); });
+        b2.setOnClickListener(v -> { paintChipBtn(loopB[0], false); paintChipBtn(loopB[1], true); });
+        loopB[0] = b1;
+        loopB[1] = b2;
+        paintChipBtn(b1, true);
+        cr.addView(b1);
+        cr.addView(b2);
+        p.addView(cr);
+
+        TextView warn = new TextView(this);
+        warn.setText("重傷 一律停手，绝不点「いざ出陣」");
+        warn.setTextSize(11);
+        warn.setTextColor(0xFFB0606E);
+        warn.setPadding(dp(10), dp(9), dp(10), dp(9));
+        GradientDrawable wg = new GradientDrawable();
+        wg.setColor(0xFFFDF6F7);
+        wg.setCornerRadius(dp(10));
+        warn.setBackground(wg);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        wlp.setMargins(0, dp(12), 0, 0);
+        warn.setLayoutParams(wlp);
+        p.addView(warn);
+    }
+
+    private TextView chip(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(12);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(8), 0, dp(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(dp(2), dp(3), dp(2), dp(3));
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private void paintChipBtn(TextView t, boolean on) {
+        if (t == null) return;
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(9));
+        g.setColor(on ? C_MAIN : 0xFFF2EEEF);
+        t.setBackground(g);
+        t.setTextColor(on ? Color.WHITE : 0xFF686266);
+        t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+    }
+
+    private TextView subTitle(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(16);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(0xFF27272A);
+        t.setPadding(0, 0, 0, dp(4));
+        return t;
+    }
+
+    private TextView subLabel(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(11);
+        t.setTextColor(C_SUB);
+        t.setPadding(0, dp(12), 0, dp(2));
+        return t;
+    }
+
+    private TextView subNote(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(12);
+        t.setTextColor(C_SUB);
+        t.setLineSpacing(dp(3), 1f);
+        t.setPadding(0, dp(6), 0, 0);
+        return t;
+    }
+
+    /* ======================= 日志页 ======================= */
+
+    private View pageLog() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(C_CARD);
+        g.setCornerRadius(dp(14));
+        c.setBackground(g);
+        c.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView t = new TextView(this);
+        t.setText("运行日志");
+        t.setTextSize(15);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(C_TITLE);
+        head.addView(t, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView copy = miniBtn("复制日志", false);
+        copy.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("运行日志", VdService.dump()));
+            toast("已复制");
+        });
+        head.addView(copy);
+
+        TextView clear = miniBtn("清除所有日志", true);
+        clear.setOnClickListener(v -> confirmClear());
+        head.addView(clear);
+        c.addView(head);
+
+        tvLog = new TextView(this);
+        tvLog.setTextSize(10);
+        tvLog.setTextColor(0xFF2A2A2E);
+        tvLog.setLineSpacing(dp(2), 1f);
+        tvLog.setPadding(dp(2), dp(10), dp(2), dp(2));
+
+        logScroll = new ScrollView(this);
+        logScroll.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        logScroll.addView(tvLog);
+        c.addView(logScroll);
+        logCard = c;
+        return c;
+    }
+
+    private TextView miniBtn(String s, boolean danger) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(11);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(10), dp(6), dp(10), dp(6));
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(9));
+        g.setColor(danger ? 0xFFFDF1F3 : 0xFFF4F0F2);
+        t.setBackground(g);
+        t.setTextColor(danger ? 0xFFB24854 : 0xFF5C565A);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(6), 0, 0, 0);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private void confirmClear() {
+        String stat = "读取中…";
+        try { stat = core == null ? "读取中…" : core.cacheStat(); } catch (Throwable ignored) {}
+        new AlertDialog.Builder(this)
+                .setTitle("清除所有日志？")
+                .setMessage("将删除 log/ 下当前的运行日志和全部历史日志，\n"
+                        + "连同 shot/ 里所有截图。\n\n当前：" + stat
+                        + "\n\nAutoTR 目录、模板和配置都会保留。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认清除", (d, w) -> {
+                    runBg(() -> {
+                        VdService.logS(core == null ? "清除失败：服务没起来" : core.cleanOutput());
+                        ui.post(() -> {
+                            if (tvLog != null) tvLog.setText("");
+                            refreshSettings();
+                            toast("已清除");
+                        });
+                    });
+                })
+                .show();
+    }
+
+    private void refreshLogText() {
+        if (tvLog == null) return;
+        tvLog.setText(VdService.dump());
+        if (logScroll != null) logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private long lastLogAt = 0;
+
+    private void appendLog(String line) {
+        if (tvLog == null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastLogAt < 400) return;
+        lastLogAt = now;
+        refreshLogText();
+    }
+
+    /* ======================= 页三：设置 ======================= */
+
+    private View pageSettings() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(C_BG);
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(14), dp(14), dp(14), dp(18));
+        sv.addView(c);
+
+        TextView t = new TextView(this);
+        t.setText("设置");
+        t.setTextSize(24);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(C_TITLE);
+        c.addView(t);
+
+        TextView g1 = new TextView(this);
+        g1.setText("存储");
+        g1.setTextSize(11);
+        g1.setTextColor(C_SUB);
+        g1.setPadding(dp(4), dp(16), 0, dp(6));
+        c.addView(g1);
+
+        LinearLayout card1 = card();
+
+        TextView lt = rowTitle("存储目录");
+        card1.addView(lt);
+        tvOutDir = new TextView(this);
+        tvOutDir.setTextSize(11);
+        tvOutDir.setTextColor(0xFF787276);
+        tvOutDir.setText(VdCore.OUT_DIR);
+        card1.addView(tvOutDir);
+
+        LinearLayout acts = new LinearLayout(this);
+        acts.setOrientation(LinearLayout.HORIZONTAL);
+        acts.setPadding(0, dp(8), 0, 0);
+        TextView change = miniBtn("更改", false);
+        change.setOnClickListener(v -> toast("目录选择器等设置页细化时一起做"));
+        TextView reset = miniBtn("恢复默认", false);
+        reset.setOnClickListener(v -> {
+            getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                    .putString(KEY_OUT_DIR, "/storage/emulated/0/AutoTR").apply();
+            VdCore.initOutDir(this);
+            tvOutDir.setText(VdCore.OUT_DIR);
+            toast("已恢复默认目录");
+        });
+        acts.addView(change);
+        acts.addView(reset);
+        card1.addView(acts);
+
+        card1.addView(divider());
+
+        LinearLayout clearRow = new LinearLayout(this);
+        clearRow.setOrientation(LinearLayout.HORIZONTAL);
+        clearRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout cl = new LinearLayout(this);
+        cl.setOrientation(LinearLayout.VERTICAL);
+        TextView ct = new TextView(this);
+        ct.setText("清除缓存");
+        ct.setTextSize(14);
+        ct.setTextColor(C_TEXT);
+        tvCache = new TextView(this);
+        tvCache.setTextSize(11);
+        tvCache.setTextColor(C_SUB);
+        tvCache.setText("日志与截图");
+        tvCache.setPadding(0, dp(3), 0, 0);
+        cl.addView(ct);
+        cl.addView(tvCache);
+        clearRow.addView(cl, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView cbtn = miniBtn("清除", false);
+        cbtn.setOnClickListener(v -> confirmClear());
+        clearRow.addView(cbtn);
+        card1.addView(clearRow);
+
+        card1.addView(divider());
+
+        LinearLayout autoRow = new LinearLayout(this);
+        autoRow.setOrientation(LinearLayout.HORIZONTAL);
+        autoRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout al = new LinearLayout(this);
+        al.setOrientation(LinearLayout.VERTICAL);
+        TextView at = new TextView(this);
+        at.setText("自动清理");
+        at.setTextSize(14);
+        at.setTextColor(C_TEXT);
+        tvAutoCleanSub = new TextView(this);
+        tvAutoCleanSub.setTextSize(11);
+        tvAutoCleanSub.setTextColor(C_SUB);
+        tvAutoCleanSub.setPadding(0, dp(3), 0, 0);
+        al.addView(at);
+        al.addView(tvAutoCleanSub);
+        autoRow.addView(al, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        swAutoClean = new Switch(this);
+        swAutoClean.setChecked(getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_AUTO_CLEAN, true));
+        swAutoClean.setOnCheckedChangeListener((v, on) -> {
+            getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(KEY_AUTO_CLEAN, on).apply();
+            refreshAutoCleanSub();
+        });
+        autoRow.addView(swAutoClean);
+        card1.addView(autoRow);
+        c.addView(card1);
+
+        TextView g2 = new TextView(this);
+        g2.setText("关于");
+        g2.setTextSize(11);
+        g2.setTextColor(C_SUB);
+        g2.setPadding(dp(4), dp(16), 0, dp(6));
+        c.addView(g2);
+
+        LinearLayout card2 = card();
+        String ver = "?";
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable ignored) {}
+        kvRow(card2, "App 版本", ver);
+        card2.addView(divider());
+        kvRow(card2, "识图资源库", "17 个模板");
+        card2.addView(divider());
+        TextView go = new TextView(this);
+        go.setText("查看运行日志　›");
+        go.setTextSize(14);
+        go.setTextColor(C_TEXT);
+        go.setPadding(0, dp(10), 0, dp(10));
+        go.setOnClickListener(v -> { switchNav(1); switchMain(3); });
+        card2.addView(go);
+        c.addView(card2);
+
+        return sv;
+    }
+
+    private void refreshSettings() {
+        if (tvOutDir != null) tvOutDir.setText(VdCore.OUT_DIR);
+        refreshAutoCleanSub();
+        if (tvCache == null) return;
+        tvCache.setText("日志与截图");
+        if (core == null) return;
+        new Thread(() -> {
+            String s;
+            try { s = core.cacheStat(); } catch (Throwable t) { s = ""; }
+            final String fs = s;
+            ui.post(() -> { if (tvCache != null && fs != null && !fs.isEmpty()) tvCache.setText(fs); });
+        }, "cache-stat").start();
+    }
+
+    private void refreshAutoCleanSub() {
+        if (tvAutoCleanSub == null) return;
+        long last = getSharedPreferences(PREF, MODE_PRIVATE).getLong(KEY_LAST_CLEAN, 0);
+        String days = last <= 0 ? "还没清过" :
+                ("上次清理 " + ((System.currentTimeMillis() - last) / (24L * 3600 * 1000)) + " 天前");
+        tvAutoCleanSub.setText("每 7 天清一次 · " + days);
+    }
+
+    /* ======================= 开始 / 停止 ======================= */
+
+    private void togglePilot() {
+        /* 运行中、或还在启动过程中，都算「可以停」：点一下立刻停 */
+        if (Pilot.running || starting) {
+            boolean wasRunning = Pilot.running;
+            Pilot.stop();
+            starting = false;
+            VdService.logS(wasRunning ? "已点停止：驾驶循环停止中" : "已取消启动：启动过程作废");
+            paintChip("已停止", C_BAD);
+            paintStartBtn();
+            pulseStartButton();
+            if (wasRunning && getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(Q_KILL_ON_END, true)) {
+                runBg(() -> {
+                    try {
+                        if (core == null) core = VdService.init(this);
+                        VdService.logS("任务结束：按设置关闭游戏 → "
+                                + VdCore.oneLine(core.sh("am force-stop " + VdCore.GAME_PKG)));
+                    } catch (Throwable t) {
+                        VdService.logS("关闭游戏失败：" + t);
+                    }
+                });
+            }
+            return;
+        }
+
+        /* 点开始：立刻把按钮切成「停止任务」，不等游戏拉起和模板加载 */
+        starting = true;
+        everStarted = true;
+        paintChip("启动中", C_WARN);
+        paintStartBtn();
+        pulseStartButton();
+        ui.post(() -> switchMain(3));   /* 自动跳到日志页，能直接看运行情况 */
+        VdService.logS("开始任务：按钮已切到「停止任务」（加载中也能点它取消）");
+
+        runBg(() -> {
+            try {
+                if (core == null) core = VdService.init(this);
+                if (!starting) { VdService.logS("启动被取消，退出"); return; }
+                if (!core.shizukuReady()) {
+                    VdService.logS("开始任务失败：Shizuku 没授权 → 首页「Shizuku」那行去授权");
+                    starting = false;
+                    ui.post(() -> { paintChip("已停止", C_BAD); paintStartBtn(); });
+                    return;
+                }
+                if (core.getDisplayId() < 0) {
+                    VdService.logS("开始任务：先建虚拟屏");
+                    if (!core.createDisplay()) {
+                        starting = false;
+                        ui.post(() -> { paintChip("已停止", C_BAD); paintStartBtn(); });
+                        return;
+                    }
+                }
+                if (!starting) { VdService.logS("启动被取消（建屏后），退出"); return; }
+                if (isWakeOn(this)) {
+                    if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(Q_MUTE_LAUNCH, true)) {
+                        ui.post(() -> muteMusic("任务启动"));
+                    } else {
+                        VdService.logS("任务启动：「游戏启动时关闭游戏声音」未勾选 → 不静音");
+                    }
+                    core.launchGame();
+                } else {
+                    VdService.logS("唤醒未勾选：不拉起游戏，按当前虚拟屏画面直接开始");
+                }
+                List<Matcher.Tpl> ts = Matcher.loadAll(this, core.syncTemplates(), VdService::logS);
+                if (!starting) { VdService.logS("启动被取消（模板加载后），退出"); return; }
+                Pilot.start(core, getApplicationContext(), ts, VdService::logS);
+                starting = false;
+                ui.post(() -> { paintStartBtn(); refreshRuntime(); });
+            } catch (Throwable t) {
+                VdService.logS("开始任务出错：" + t);
+                starting = false;
+                ui.post(() -> { paintChip("已停止", C_BAD); paintStartBtn(); });
+            }
+        });
+    }
+
+    /** 按钮外观：运行中或正在启动显示「停止任务」（灰底红字），否则「开始任务」（粉底白字） */
+    private void paintStartBtn() {
+        if (btnStart == null) return;
+        boolean active = Pilot.running || starting;
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(16));
+        if (active) {
+            btnStart.setText("停止任务");
+            btnStart.setTextColor(C_BAD);
+            g.setColor(0xFFE7E1E3);
+        } else {
+            btnStart.setText("开始任务");
+            btnStart.setTextColor(Color.WHITE);
+            g.setColor(C_MAIN);
+        }
+        btnStart.setBackground(g);
+        btnStart.setEnabled(true);
+    }
+
+    private void paintChip(String text, int color) {
+        if (tvChip == null) return;
+        tvChip.setText(text);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xCC000000);
+        g.setCornerRadius(dp(14));
+        tvChip.setBackground(g);
+        tvChip.setCompoundDrawablesWithIntrinsicBounds(dot(color), null, null, null);
+        tvChip.setCompoundDrawablePadding(dp(6));
+    }
+
+    private android.graphics.drawable.Drawable dot(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(color);
+        g.setSize(dp(8), dp(8));
+        return g;
+    }
+
+    /* ======================= 刷新循环 ======================= */
+
+    private void tick() {
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                try { refreshRuntime(); } catch (Throwable ignored) {}
+                ui.postDelayed(this, 800);
+            }
+        }, 300);
+    }
+
+    /** 任意控件的短促回弹：缩一下再弹回，用于按钮点击反馈 */
+    private void pulseView(View v) {
+        if (v == null) return;
+        v.animate().cancel();
+        v.setScaleX(0.94f);
+        v.setScaleY(0.94f);
+        v.setAlpha(0.7f);
+        v.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                .setDuration(160)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
+    }
+
+    /** 开始/停止切换时的短动画：轻微缩一下再弹回，配合淡入 */
+    private void pulseStartButton() {
+        if (btnStart == null) return;
+        btnStart.animate().cancel();
+        btnStart.setScaleX(0.93f);
+        btnStart.setScaleY(0.93f);
+        btnStart.setAlpha(0.55f);
+        btnStart.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                .setDuration(190)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
+    }
+
+    /** 本次打开 App 后是否真正点过「开始任务」，没点过就显示「待机中」而不是「已停止」 */
+    private boolean everStarted = false;
+
+    private void refreshRuntime() {
+        boolean active = Pilot.running || starting;
+        if (active != lastRunning) {
+            lastRunning = active;
+            pulseStartButton();
+        }
+        if (Pilot.running) paintChip("运行中", C_OK);
+        else if (starting) paintChip("启动中", C_WARN);
+        else if (everStarted) paintChip("已停止", C_BAD);
+        else paintChip("待机中", C_IDLE);   /* 还没开始过任务，不该说已停止 */
+        paintStartBtn();
+        refreshHome();
+    }
+
+    /* ======================= 小工具 ======================= */
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(14);
+        c.setPadding(p, p, p, p);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(C_CARD);
+        g.setCornerRadius(dp(14));
+        c.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(10));
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    private TextView rowTitle(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(15);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(C_TITLE);
+        t.setPadding(0, 0, 0, dp(2));
+        return t;
+    }
+
+    private TextView kvRow(LinearLayout parent, String k, String v) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(8), 0, dp(8));
+
+        TextView kl = new TextView(this);
+        kl.setText(k);
+        kl.setTextSize(13);
+        kl.setTextColor(C_TEXT);
+        r.addView(kl, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView vl = new TextView(this);
+        vl.setText(v);
+        vl.setTextSize(12);
+        vl.setTextColor(C_SUB);
+        r.addView(vl);
+        parent.addView(r);
+        return vl;
+    }
+
+    private View divider() {
+        View v = new View(this);
+        v.setBackgroundColor(C_LINE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        lp.setMargins(0, dp(2), 0, dp(2));
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    private View pagePlaceholder(String title, String note) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(C_CARD);
+        g.setCornerRadius(dp(14));
+        c.setBackground(g);
+        c.setPadding(dp(16), dp(16), dp(16), dp(16));
+        c.addView(subTitle(title));
+        c.addView(subNote(note));
+        return c;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private void runBg(Runnable r) {
+        new Thread(() -> {
+            try { r.run(); } catch (Throwable t) { VdService.logS("出错：" + t); }
+        }, "ui-task").start();
+    }
+
+    private void toast(String s) {
+        ui.post(() -> android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show());
+    }
+
+    /** 预览：高度按画面真实比例算，不出黑边 */
+    private void attachPreview() {
+        if (core == null || ivPreview == null) return;
+        core.setPreviewDiv(3);
+        core.setPreview(bmp -> ui.post(() -> {
+            if (prevBmp != null && prevBmp != bmp && !prevBmp.isRecycled()) prevBmp.recycle();
+            prevBmp = bmp;
+            ivPreview.setImageBitmap(bmp);
+            int w = ivPreview.getWidth();
+            if (w > 0 && bmp.getWidth() > 0) {
+                int h = Math.round((float) w * bmp.getHeight() / bmp.getWidth());
+                if (previewBox != null) {
+                    ViewGroup.LayoutParams blp = previewBox.getLayoutParams();
+                    if (blp.height != h) { blp.height = h; previewBox.setLayoutParams(blp); }
+                }
+            }
+        }), this);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (remoteOpening) return;   /* 去全屏页不算切后台 */
+        if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_BG_MODE, true)) return;
+        if (Pilot.running) {
+            Pilot.stop();
+            VdService.logS("后台模式关闭：App 切到后台，已停止任务");
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        remoteOpening = false;
+        attachPreview();
+        refreshHome();
+        refreshSettings();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        try { if (screenOffRx != null) unregisterReceiver(screenOffRx); } catch (Throwable ignored) {}
+        VdService.SINK = null;
+    }
+}

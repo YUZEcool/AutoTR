@@ -1,0 +1,678 @@
+package com.touken.vdtest;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * 自动驾驶：看画面 → 判页面 → 按「流程」表执行动作 → 等到下一页 → 继续。
+ *
+ * 一个页面可以配多个动作，用分号隔开，按顺序点。比如出陣要「先选时代、再点決定」：
+ *   合戦場=ratio 0.248 0.531; ratio 0.8615 0.8922
+ *
+ * 流程写在 刀剑新版脚本/流程.txt（APK 内的打底，外置可覆盖/追加），改文件不用重装。
+ */
+public class Pilot {
+
+    public static volatile boolean running = false;
+    private static final int S = 4;
+    private static final double TH = 0.80;
+    public static final String FLOW_DIR = "/storage/emulated/0/刀剑新版脚本";
+    public static final String FLOW_FILE = FLOW_DIR + "/流程.txt";
+    /** 时代选择页的页面名（用右下「決定」按钮认）。到这一页要先校正「合戦場/催物」和「過去/異去」两个开关 */
+    public static final String ERA_PAGE = "決定";
+    /** 伤情标签（不是页面，是队伍状态）。看到「重傷」一律停：绝不点いざ出陣、绝不让战斗继续 */
+    public static final String INJ_HEAVY = "重傷", INJ_MID = "中傷", INJ_LIGHT = "軽傷";
+    /** 重傷判定的保守阈值：比页面阈值 0.80 更低，宁可错停不可错放 */
+    private static final double TH_HEAVY = 0.70;
+    /** 軽傷/中傷 只做日志参考的“算数线”：真标签实测 0.89~0.96，低过这条就是背景蹭到的分数 */
+    private static final double TH_INJ = 0.85;
+    /** 启动阶段最多跑几轮（一轮 = 抓帧判断 + 点一下），超了就停下存图。60 轮 ≈ 1 分钟 */
+    private static final int BOOT_MAX = 60;
+    /** 认不出按钮时，点完等多久再看（毫秒）。要让按钮来得及显出来，又不能等到它又淡出 */
+    private static final long BOOT_WAKE_GAP = 600;
+    /**
+     * 从黑屏一路推到本丸主界面。每轮只匹配「本丸」「标题」两个模板（约 160ms，比全扫快得多），
+     * 先看按钮在不在再决定点哪 —— 这样既有 0.5 秒级的节奏，又不是闭着眼连点。
+     *
+     * @return true=已经在本丸主界面；false=点完 BOOT_MAX 轮还没进去（已存图，调用方应该停）
+     */
+    private static boolean bootPush(VdCore core, List<Matcher.Tpl> tpls, Cb cb) {
+        List<Matcher.Tpl> bt = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) {
+            if ("本丸".equals(t.name) || "标题".equals(t.name)) bt.add(t);
+        }
+        int bx = (int) Math.round(0.496 * core.curWidth());
+        int by = (int) Math.round(0.723 * core.curHeight());
+        if (bt.size() < 2) {
+            cb.log("启动阶段：「本丸」/「标题」模板缺失（只剩 " + bt.size() + " 个），只能盲点按钮位置");
+        }
+        for (int round = 1; round <= BOOT_MAX; round++) {
+            if (!running) return false;
+            Bitmap f = core.snapshot();
+            if (f == null) {
+                cb.log("启动阶段第 " + round + " 轮：抓帧失败 → 点按钮位置 (" + bx + "," + by + ")");
+                core.tapAt(bx, by);
+                sleep(BOOT_WAKE_GAP);
+                continue;
+            }
+            List<Matcher.Hit> hits = bt.isEmpty() ? new ArrayList<>() : Matcher.all(f, bt, 4);
+            Matcher.Hit oni = pick(hits, "本丸"), ttl = pick(hits, "标题");
+            f.recycle();
+
+            if (oni != null && oni.score >= TH) {
+                cb.log(String.format(Locale.US, "启动阶段第 %d 轮：认出「本丸」%.3f → 已经进主界面", round, oni.score));
+                return true;
+            }
+            if (ttl != null && ttl.score >= TH) {
+                cb.log(String.format(Locale.US,
+                        "启动阶段第 %d 轮：本丸大按钮可见（标题 %.3f @%d,%d）→ 点按钮中心 (%d,%d)",
+                        round, ttl.score, ttl.x, ttl.y, ttl.cx(), ttl.cy()));
+                core.tapAt(ttl.cx(), ttl.cy());
+                sleep(1200);
+                continue;
+            }
+            cb.log(String.format(Locale.US,
+                    "启动阶段第 %d 轮：按钮不在（标题 %s，本丸 %s）→ 点按钮位置 (%d,%d) 把它叫出来",
+                    round, ttl == null ? "-" : String.format(Locale.US, "%.3f", ttl.score),
+                    oni == null ? "-" : String.format(Locale.US, "%.3f", oni.score), bx, by));
+            core.tapAt(bx, by);
+            sleep(BOOT_WAKE_GAP);
+        }
+        cb.log("启动阶段跑了 " + BOOT_MAX + " 轮还没进本丸 → 停下，把画面存下来");
+        Bitmap k = core.snapshot();
+        if (k != null) cb.log("  ↳ 已存图：" + core.saveFrame(k, "启动失败_"
+                + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
+        return false;
+    }
+
+    /** “画面连续在动”多久算异常（毫秒）。正常战斗/行军动画 10~20 秒，40 秒还在动就是 PV 循环或动画卡死 */
+    private static final long MOVING_LIMIT = 40_000;
+    /** 连续认不出这么多次就停机存图，不再乱点（10 次 ≈ 20 秒，正常切页不会撑这么久） */
+    private static final int MAX_UNKNOWN = 10;
+
+    public interface Cb {
+        void log(String s);
+    }
+
+    /* ===== 作战目标：时代 8 张卡 / 地图 4 张卡（坐标来自 2772x1280 实测，与 JS6 v3.219 一致） ===== */
+    static final double[][] ERA_CARDS = {
+            {0.248, 0.531}, {0.312, 0.706}, {0.378, 0.531}, {0.442, 0.706},
+            {0.508, 0.531}, {0.571, 0.706}, {0.638, 0.531}, {0.701, 0.706}};
+    static final double[][] MAP_CARDS = {
+            {0.236, 0.493}, {0.427, 0.493}, {0.617, 0.493}, {0.808, 0.493}};
+    /** 当前选中的时代（0~7）/ 地图（0~3）；start() 时从 vd_pref 读一次，改了设置要重开自动驾驶 */
+    public static int ERA = 0, MAP = 0;
+
+    /* 给主界面状态卡看的实时字段（只读，不改任何流程逻辑） */
+    public static volatile String LAST_PAGE = "-";
+    public static volatile double LAST_SCORE = 0;
+    public static volatile int LAST_STEP = 0;
+
+    /** 一个动作 */
+    static class Act {
+        String kind;     /* tapc / ratio / tap / blind / stop / sleep / era / map */
+        int x, y, ms;
+    }
+
+    public static void start(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb) {
+        if (running) { cb.log("自动驾驶已经在跑了"); return; }
+        if (core == null || core.getDisplayId() < 0) { cb.log("先建屏再开自动驾驶"); return; }
+        try {
+            android.content.SharedPreferences sp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
+            ERA = Math.max(0, Math.min(ERA_CARDS.length - 1, sp.getInt("era", 0)));
+            MAP = Math.max(0, Math.min(MAP_CARDS.length - 1, sp.getInt("map", 0)));
+        } catch (Throwable t) {
+            ERA = 0; MAP = 0;
+        }
+        cb.log("作战目标：时代第 " + (ERA + 1) + " 张卡 / 地图第 " + (MAP + 1) + " 张卡"
+                + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
+        cb.log("伤害规则：普通图（含過去 / 異去）一律按真伤害处理 —— 出现重傷立刻停机，绝不点いざ出陣"
+                + "（连队战那种回城全恢复的虚拟伤害图不在这条线上，要跑请提前说，单独接）");
+        running = true;
+        new Thread(() -> loop(core, ctx, tpls, cb), "pilot").start();
+    }
+
+    public static void stop() { running = false; }
+
+    /** 读流程配置：APK 内置打底，外置 流程.txt 再覆盖（同名覆盖、新页追加） */
+    static Map<String, List<Act>> loadFlow(Context ctx, Cb cb) {
+        Map<String, List<Act>> m = new LinkedHashMap<>();
+        String src = "无";
+        int builtin = 0, ext = 0, added = 0;
+
+        if (ctx != null) {
+            try (InputStream in = ctx.getAssets().open("flow.txt")) {
+                BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String l;
+                while ((l = r.readLine()) != null) sb.append(l).append('\n');
+                parse(sb.toString(), m);
+                builtin = m.size();
+                if (builtin > 0) src = "APK 内置";
+            } catch (Throwable t) {
+                if (cb != null) cb.log("内置流程读失败：" + t);
+            }
+        }
+
+        try {
+            VdCore c = VdService.core;
+            String script = c == null ? "" : c.sh("cat '" + FLOW_FILE + "' 2>/dev/null");
+            script = script == null ? "" : script.replace("[0]", "");
+            if (script.trim().length() > 3 && !script.contains("No such")) {
+                Map<String, List<Act>> extMap = new LinkedHashMap<>();
+                parse(script, extMap);
+                for (Map.Entry<String, List<Act>> e : extMap.entrySet()) {
+                    if (!m.containsKey(e.getKey())) added++;
+                    m.put(e.getKey(), e.getValue());
+                }
+                ext = extMap.size();
+                src = (src.equals("无") ? "" : src + " + ") + FLOW_FILE;
+            }
+        } catch (Throwable ignored) {}
+
+        if (cb != null) {
+            cb.log("流程表：内置 " + builtin + " 条 + 外置 " + ext + " 条（新增 " + added + " 条）"
+                    + " = 共 " + m.size() + " 条 ← " + src);
+        }
+        return m;
+    }
+
+    private static void parse(String text, Map<String, List<Act>> out) {
+        for (String raw : text.split("\n")) {
+            String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            String page = line.substring(0, eq).trim();
+            String body = line.substring(eq + 1).trim();
+            if (body.isEmpty()) continue;
+
+            List<Act> acts = new ArrayList<>();
+            for (String seg : body.split(";")) {
+                Act a = one(seg.trim());
+                if (a != null) acts.add(a);
+            }
+            if (!acts.isEmpty()) out.put(page, acts);
+        }
+    }
+
+    /** 解析单个动作 */
+    private static Act one(String s) {
+        if (s.isEmpty()) return null;
+        String[] v = s.split("\\s+");
+        Act a = new Act();
+        String k = v[0].toLowerCase(Locale.US);
+        try {
+            if (k.startsWith("tapc")) {
+                a.kind = "tapc";
+            } else if (k.startsWith("ratio") && v.length >= 3) {
+                a.kind = "ratio";
+                a.x = (int) Math.round(Double.parseDouble(v[1]) * 10000);
+                a.y = (int) Math.round(Double.parseDouble(v[2]) * 10000);
+            } else if (k.startsWith("tap") && v.length >= 3) {
+                a.kind = "tap";
+                a.x = Integer.parseInt(v[1]);
+                a.y = Integer.parseInt(v[2]);
+            } else if (k.startsWith("blind") && v.length >= 3) {
+                /* 这页没有模板可用，等 ms 毫秒后按比例盲点一下（部队编成页就是这么点「いざ出陣」的） */
+                a.kind = "blind";
+                a.x = (int) Math.round(Double.parseDouble(v[1]) * 10000);
+                a.y = (int) Math.round(Double.parseDouble(v[2]) * 10000);
+                a.ms = v.length >= 4 ? Integer.parseInt(v[3]) : 3000;
+            } else if (k.startsWith("sleep")) {
+                a.kind = "sleep";
+                a.ms = v.length >= 2 ? Integer.parseInt(v[1]) : 1000;
+            } else if (k.startsWith("stop")) {
+                a.kind = "stop";
+            } else if (k.equals("era") || k.startsWith("era")) {
+                /* 点「设置里选中的那张时代卡」——具体坐标执行时按 ERA 取，这里只记意图 */
+                a.kind = "era";
+            } else if (k.equals("map") || k.startsWith("map")) {
+                a.kind = "map";
+            } else {
+                return null;
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+        return a;
+    }
+
+    /* ===== 画面是否在动：32x18 个采样点的灰度平均差 =====
+       用来区分“过场动画（小旗子沿行军路线走、战斗动作、转场特效）”和“真卡住（画面一动不动）”。
+       过场动画本来就不该点，等它演完就行；真卡住才要停。 */
+    private static final int[] SAMPLE = new int[32 * 18];
+    private static boolean hasSample = false;
+
+    private static double sampleDiff(Bitmap f) {
+        int w = f.getWidth(), h = f.getHeight();
+        if (w <= 0 || h <= 0) return 1.0;
+        int[] cur = new int[32 * 18];
+        int changed = 0;
+        for (int j = 0; j < 18; j++) {
+            int y = Math.min(h - 1, j * h / 18);
+            for (int i = 0; i < 32; i++) {
+                int x = Math.min(w - 1, i * w / 32);
+                int p = f.getPixel(x, y);
+                int g = (((p >> 16) & 255) * 77 + ((p >> 8) & 255) * 150 + (p & 255) * 29) >> 8;
+                cur[j * 32 + i] = g;
+                /* 单个采样点灰度变化超过 8 才算“变了”，滤掉压缩噪点；
+                   用“变化点的比例”而不是平均差 —— 小旗子在整屏地图上只占几个点，
+                   平均差会被稀释到接近 0，但变化点的存在已经足以证明画面在动 */
+                if (hasSample && Math.abs(g - SAMPLE[j * 32 + i]) > 8) changed++;
+            }
+        }
+        System.arraycopy(cur, 0, SAMPLE, 0, cur.length);
+        boolean had = hasSample;
+        hasSample = true;
+        /* 第一帧没有参照物，算“在动”，宁可多等一拍也不要乱点 */
+        return had ? (double) changed / (32 * 18) : 1.0;
+    }
+
+    private static String desc(List<Act> acts) {
+        StringBuilder sb = new StringBuilder();
+        for (Act a : acts) {
+            if (sb.length() > 0) sb.append(" → ");
+            sb.append(a.kind);
+        }
+        return sb.toString();
+    }
+
+    private static void loop(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb) {
+        long t0 = System.currentTimeMillis();
+        long lastCapture = 0;
+        int step = 0, fails = 0;
+        String lastPage = "";
+        int pageHits = 0;
+        long lastHitAt = 0;
+        long movingSince = 0;    /* “画面在动”是从什么时候开始的：用来掐死循环播放的 PV / 卡住的动画 */
+        /* 启动阶段标记：从开跑一直到第一次认出已入库的页面为止。
+           这段时间里的画面（黑屏、全体刀剑男士立绘墙、开场 PV、各种过渡）都不靠模板认——
+           立绘墙每个版本人员会变，模板早晚失配；只认“能认出来就转入正常流程”，认不出就直接点屏幕往前推。 */
+        boolean booting = true;
+        Map<String, List<Act>> flow = loadFlow(ctx, cb);
+        cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH + "，最长 240 秒");
+        try {
+            while (running && System.currentTimeMillis() - t0 < 240_000) {
+                step++;
+                Bitmap f = core.snapshot();
+                if (f == null) { sleep(800); continue; }
+                List<Matcher.Hit> all = Matcher.all(f, tpls, S);
+                if (all.isEmpty()) { f.recycle(); cb.log("没有模板可用"); break; }
+
+                /* 多命中时按流程表顺序优先：目録面板打开后「本丸」和「出陣」都命中，出陣排前面才对 */
+                Matcher.Hit hit = null, top = null;
+                for (Matcher.Hit h : all) if (top == null || h.score > top.score) top = h;
+                for (String page : flow.keySet()) {
+                    for (Matcher.Hit h : all) {
+                        if (h.name.equals(page) && h.score >= TH) { hit = h; break; }
+                    }
+                    if (hit != null) break;
+                }
+                if (hit == null) hit = top;
+                LAST_PAGE = hit.name;
+                LAST_SCORE = hit.score;
+                LAST_STEP = step;
+
+                /* ===== 伤情检查：每一帧都看，任何页面都生效 ===== */
+                Matcher.Hit hHeavy = pick(all, INJ_HEAVY);
+                if (hHeavy != null && hHeavy.score >= TH_HEAVY) {
+                    cb.log(String.format(Locale.US,
+                            "!!!! 第 %d 步：检出「%s」%.3f @(%d,%d)（阈值 %.2f）→ 立即停止，绝不点いざ出陣、绝不继续",
+                            step, INJ_HEAVY, hHeavy.score, hHeavy.x, hHeavy.y, TH_HEAVY));
+                    String nm = "重伤停止_"
+                            + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
+                    cb.log("  ↳ 已存图：" + core.saveFrame(f, nm));
+                    f.recycle();
+                    break;
+                }
+                Matcher.Hit hMid = pick(all, INJ_MID), hLight = pick(all, INJ_LIGHT);
+                String injLine = String.format(Locale.US, "伤情：軽傷 %s，中傷 %s，重傷 无",
+                        injTxt(hLight), injTxt(hMid));
+
+                if (booting) {
+                    /* 启动链：黑屏 / 开场 PV / 立绘墙 / 公告页 / 登录页，一路推到本丸主界面。
+                       这一段不认全屏模板，只盯两个东西：
+                         「本丸」——认出就说明已经进主界面，启动结束
+                         「标题」——登录页那个本丸大按钮
+                       那个按钮是"点一下隐藏、刚点完又会淡出"的切换式：
+                         隔好几秒才点一次，按钮早淡出了 → 永远认不到（v0.051 就是这么卡的）
+                         闭着眼连点，又会把按钮一路点成隐藏态 → 也认不到
+                       所以每一轮都先抓帧看按钮在不在，再决定点哪：
+                         在  → 点按钮中心，这一下就是"进入本丸"
+                         不在 → 点按钮所在的位置把它叫出来，0.6 秒后立刻再看 */
+                    boolean ok = bootPush(core, tpls, cb);
+                    if (!ok) break;
+                    booting = false;
+                    cb.log("启动阶段结束 → 已进入游戏主界面，转入正常流程");
+                    f.recycle();
+                    continue;
+                }
+
+                if (hit.score < TH) {
+                    /* 先看画面是不是在动：行军动画（全屏地图 + 小旗子走点）、战斗动画、各种过场，
+                       这些页面本来就不需要点，等它自己演完。画面在动就一直等，不算“卡住”，
+                       绝对不会因为它没模板就点屏幕中央把行军路线点歪。 */
+                    double diff = sampleDiff(f);
+                    boolean moving = diff >= 0.01;
+                    if (moving) {
+                        /* 关键：画面动过 = 已经离开过刚才那一页。
+                           行军页 / 本丸 / 编成页在一轮刷图里会反复出现，中间隔着一整段战斗动画，
+                           如果不清零，“行軍”第二次出现就会被当成“点了没反应”而停机 —— v0.042 就是这么停的。 */
+                        if (pageHits > 0 || !lastPage.isEmpty()) {
+                            cb.log("  ↳ 画面动过，清掉「" + lastPage + "」的连续命中计数（" + pageHits + " → 0）");
+                            pageHits = 0;
+                            lastPage = "";
+                        }
+                        if (movingSince == 0) movingSince = System.currentTimeMillis();
+                        long movingMs = System.currentTimeMillis() - movingSince;
+                        cb.log(String.format(Locale.US,
+                                "第 %d 步：认不出（最高 %s %.3f），但画面在动（变化点 %.1f%%，已连动 %d 秒）→ 判定为过场动画，只等不点",
+                                step, hit.name, hit.score, diff * 100, movingMs / 1000));
+                        /* 兜底：真正的战斗/行军动画都是十几秒的事。连续动过 MOVING_LIMIT 还认不出，
+                           多半是开场 PV 在循环播、或者动画卡住了 —— 这时候干等就永远等下去，
+                           必须点一下把它推过去（点本丸按钮的位置：PV 上点了就是跳过，没有副作用） */
+                        if (movingMs > MOVING_LIMIT) {
+                            int bx = (int) Math.round(0.496 * core.curWidth());
+                            int by = (int) Math.round(0.723 * core.curHeight());
+                            cb.log("  ↳ 连动超过 " + (MOVING_LIMIT / 1000) + " 秒还认不出：正常动画没这么长，"
+                                    + "判断是循环播放的 PV 或卡住的动画 → 点 (" + bx + "," + by + ") 把它推过去");
+                            byte[] keep = null;
+                            String nm = "长动画_"
+                                    + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
+                            cb.log("  ↳ 已存图：" + core.saveFrame(f, nm));
+                            core.tapAt(bx, by);
+                            movingSince = System.currentTimeMillis();
+                            f.recycle();
+                            sleep(2000);
+                            continue;
+                        }
+                        f.recycle();
+                        sleep(1200);
+                        continue;
+                    }
+                    movingSince = 0;   /* 画面停下来了，重新开始计时 */
+
+                    fails++;
+                    /* 认不出的页面：第一次马上存（带毫秒），之后 30 秒最多一张，免得把存储刷爆 */
+                    if (fails == 1 || System.currentTimeMillis() - lastCapture > 30_000) {
+                        lastCapture = System.currentTimeMillis();
+                        String name = "未认出_"
+                                + new SimpleDateFormat("HHmmss_SSS", Locale.US).format(new Date()) + ".png";
+                        cb.log("  ↳ 认不出第 " + fails + " 次，画面静止（变化点 "
+                                + String.format(Locale.US, "%.1f%%", diff * 100) + "），存图：" + core.saveFrame(f, name));
+                    }
+                    /* 连续认不出太多次：按约定停在当前画面，存图等人确认，不再乱点
+                       （标题页本丸按钮被隐藏、或真碰上没做模板的新页面时，就是靠这条兜住） */
+                    if (fails >= MAX_UNKNOWN) {
+                        String nm = "认不出停机_"
+                                + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
+                        cb.log("连续 " + fails + " 次认不出（最高 " + hit.name + " "
+                                + String.format(Locale.US, "%.3f", hit.score) + "，阈值 " + String.format(Locale.US, "%.2f", TH)
+                                + "）→ 停在当前画面，不再乱点");
+                        cb.log("  ↳ 已存图：" + core.saveFrame(f, nm) + "（把这张发我，我裁模板接上）");
+                        f.recycle();
+                        break;
+                    }
+                    /* 流程表里配了「陌生=…」就给个兜底点（第 1 次和之后每 3 次点一下），没配就还是点中央 */
+                    List<Act> unk = flow.get("陌生");
+                    Act a0 = (unk == null || unk.isEmpty()) ? null : unk.get(0);
+                    boolean useUnk = a0 != null && (fails == 1 || fails % 3 == 0);
+                    cb.log(String.format(Locale.US, "第 %d 步：不认识（最高 %s %.3f，连续 %d 次）→ %s",
+                            step, hit.name, hit.score, fails,
+                            useUnk ? "走「陌生」兜底" : "点中央继续"));
+                    if (fails % 3 == 0) core.verifyDisplay();
+                    f.recycle();
+                    if (useUnk) {
+                        int ux = "tap".equals(a0.kind) ? a0.x : (int) Math.round(a0.x / 10000.0 * core.curWidth());
+                        int uy = "tap".equals(a0.kind) ? a0.y : (int) Math.round(a0.y / 10000.0 * core.curHeight());
+                        cb.log("  ↳ 兜底点击 (" + ux + "," + uy + ")");
+                        core.tapAt(ux, uy);
+                    } else {
+                        core.tapAt(core.curWidth() / 2, core.curHeight() / 2);
+                    }
+                    sleep(2000);
+                    continue;
+                }
+
+                fails = 0;
+                String page = hit.name;
+                String prevPage = lastPage;
+                /* “连续命中”必须带时间窗：行军页一场战斗后（30 秒以上）会再出现一次，
+                   那是正常循环，不是“点了没反应”。8 秒内重复出现才算真卡住。 */
+                long nowMs = System.currentTimeMillis();
+                if (page.equals(lastPage) && nowMs - lastHitAt < 8000) pageHits++;
+                else { pageHits = 1; lastPage = page; }
+                lastHitAt = nowMs;
+
+                /* 游戏机制：队长在战斗中被判重傷，会直接强制撤退回本丸，不经过帰城结算页。
+                   所以“战斗链上的页 → 本丸”既可能是刷完一轮正常回城，也可能是被踢回来，两者目前分不开，
+                   先只记一行日志解释现象；真正的安全网在编队页的伤情检查（那里一定会看到重傷标签）。 */
+                if ("本丸".equals(page) && inBattleChain(prevPage)) {
+                    cb.log("  ↳ 从「" + prevPage + "」直接回到本丸：可能队长重傷被游戏强制撤退，也可能刷完一轮正常回城"
+                            + "（队伍若仍有重傷，下次到编队页会被伤情检查拦住）");
+                }
+
+                /* 有些页面本来就会连续出现好几次：掉刀对话可能连着三段、结算页一场一张、行军页每场都来。
+                   这些页面给更高的停机门槛，别把“正常的连续出现”当成“点了没反应” */
+                int hitLimit = 3;
+                if ("会話".equals(page) || "戦闘結果".equals(page) || "行軍".equals(page)) hitLimit = 8;
+                if (pageHits >= hitLimit) {
+                    cb.log("「" + page + "」连续 " + pageHits + " 次没变化（" + String.format(Locale.US, "%.3f", hit.score)
+                            + "）→ 不再重复点，可能是弹了面板/子菜单，先存图停下");
+                    String nm = "面板_"
+                            + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
+                    cb.log("  ↳ 已存图：" + core.saveFrame(f, nm) + "（把这张发我，我裁模板接下一步）");
+                    f.recycle();
+                    break;
+                }
+                /* 结算页特殊：点最下方是常规推进方式，但它偶尔会“吃”第一下（动画没走完 / 点击被吞）。
+                   同一页第 2 次还停着就换位置试 —— 先右下角（那里的“继续”提示），再正中。 */
+                if ("戦闘結果".equals(page) && pageHits >= 2) {
+                    int w = core.curWidth(), h = core.curHeight();
+                    int tx, ty;
+                    String where;
+                    if (pageHits == 2) { tx = (int) (0.90 * w); ty = (int) (0.93 * h); where = "右下角"; }
+                    else { tx = w / 2; ty = h / 2; where = "屏幕正中"; }
+                    cb.log(String.format(Locale.US,
+                            "结算页第 %d 次命中还没推进（%.3f）→ 点最下方这次没吃住，改点%s (%d,%d)",
+                            pageHits, hit.score, where, tx, ty));
+                    core.tapAt(tx, ty);
+                    sleep(1500);
+                    f.recycle();
+                    continue;
+                }
+                if (pageHits == 2) {
+                    /* 刀装警告有“能出阵”和“不让出阵”两种结果：第一次点右边「はい」，画面没走
+                       说明这次游戏不放行（或按钮文字/位置不同），改点左边「いいえ」退出并停下，
+                       绝不在这上面反复点右边，免得哪一下蒙对了就带着没刀的队伍出阵。 */
+                    if ("警告_刀装".equals(page)) {
+                        int bx = (int) Math.round(0.407 * core.curWidth());
+                        int by = (int) Math.round(0.713 * core.curHeight());
+                        cb.log("  ↳ 刀装警告第 2 次出现：上次点「はい」没能出阵（游戏这次不放行）"
+                                + " → 改点左边「いいえ」(" + bx + "," + by + ") 退出出陣，自动驾驶停下");
+                        core.tapAt(bx, by);
+                        sleep(1200);
+                        String nm = "刀装未放行_" + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
+                        Bitmap keep2 = core.snapshot();
+                        if (keep2 != null) cb.log("  ↳ 已存图：" + core.saveFrame(keep2, nm));
+                        f.recycle();
+                        break;
+                    }
+                    /* 第 2 次命中同一页、画面又一直没动：说明上一次点没被游戏接住
+                       （点太早，页面还在淡入；或按钮正在淡出）。
+                       不再干等，直接照流程表再点一遍 —— 还不走第 3 次就停。
+                       本丸页点目録 8 次里有 1 次落空，就是这么自愈的。 */
+                    cb.log("第 " + step + " 步：还停在「" + page + "」（" + String.format(Locale.US, "%.3f", hit.score)
+                            + "），上一次点完画面没变 → 照流程表再点一遍，还不走就停");
+                }
+
+                List<Act> acts = flow.get(page);
+                int cx = hit.cx(), cy = hit.cy();
+                if ("編成".equals(page)) cb.log("  ↳ 出陣前检查 " + injLine.replace("，", "，") + " → 无重傷才点いざ出陣");
+                cb.log(String.format(Locale.US, "第 %d 步：识别到「%s」%.3f @(%d,%d) %dms → 动作 %s",
+                        step, page, hit.score, hit.x, hit.y, hit.ms,
+                        acts == null ? "未配置" : desc(acts)));
+                f.recycle();
+
+                /* 时代选择页：先看分类开关和過去/異去 是不是我要的，不对就先切过来，再走流程动作 */
+                if (ERA_PAGE.equals(page)) ensureEra(core, cb);
+
+                if (acts == null || acts.isEmpty()) {
+                    String nm = "未配置_" + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
+                    Bitmap keep = core.snapshot();
+                    if (keep != null) cb.log("  ↳ 已存图：" + core.saveFrame(keep, nm));
+                    cb.log("  ↳ 「" + page + "」在流程表里没有动作，先停下并把画面存下来");
+                    break;
+                }
+
+                boolean quit = false;
+                for (int i = 0; i < acts.size(); i++) {
+                    Act act = acts.get(i);
+                    if (!running) break;
+                    if ("stop".equals(act.kind)) {
+                        if ("警告_重傷".equals(page))
+                            cb.log("  ↳ 出陣被拦下：队伍里有「重傷」刀剑，已点「戻る」退回，自动驾驶在这里停下"
+                                    + "（下次进编队页还会再做一次伤情检查）");
+                        else cb.log("  ↳ 「" + page + "」配置了 stop，自动驾驶在这里停下");
+                        quit = true;
+                        break;
+                    } else if ("sleep".equals(act.kind)) {
+                        sleep(act.ms);
+                        continue;
+                    } else if ("tapc".equals(act.kind)) {
+                        core.tapAt(cx, cy);
+                        cb.log("  ↳ 第 " + (i + 1) + " 下：点模板中心 (" + cx + "," + cy + ")");
+                    } else if ("blind".equals(act.kind)) {
+                        int x = (int) Math.round(act.x / 10000.0 * core.curWidth());
+                        int y = (int) Math.round(act.y / 10000.0 * core.curHeight());
+                        cb.log("  ↳ 第 " + (i + 1) + " 下：先等 " + act.ms + "ms，再盲点 (" + x + "," + y + ")"
+                                + "（这页没模板，按 JS6 的 sortieGo 坐标点「いざ出陣」）");
+                        sleep(act.ms);
+                        core.tapAt(x, y);
+                    } else if ("era".equals(act.kind)) {
+                        tapTarget(core, cb, true);
+                    } else if ("map".equals(act.kind)) {
+                        tapTarget(core, cb, false);
+                    } else if ("ratio".equals(act.kind)) {
+                        int x = (int) Math.round(act.x / 10000.0 * core.curWidth());
+                        int y = (int) Math.round(act.y / 10000.0 * core.curHeight());
+                        core.tapAt(x, y);
+                        cb.log("  ↳ 第 " + (i + 1) + " 下：按比例点 (" + x + "," + y + ")");
+                    } else {
+                        core.tapAt(act.x, act.y);
+                        cb.log("  ↳ 第 " + (i + 1) + " 下：点 (" + act.x + "," + act.y + ")");
+                    }
+                    sleep(i == acts.size() - 1 ? 2500 : 1200);
+                }
+                if (quit) break;
+            }
+        } catch (Throwable t) {
+            cb.log("自动驾驶出错：" + t);
+        } finally {
+            running = false;
+        }
+    }
+
+    /** 出陣之后的页面（用于识别“突然回到本丸”这种现象） */
+    private static boolean inBattleChain(String page) {
+        return "編成".equals(page) || "行軍".equals(page)
+                || "陣形選択".equals(page) || "戦闘結果".equals(page) || "会話".equals(page);
+    }
+
+    /** 从全部命中里挑某个模板的最高分 */
+    /**
+     * 傷情日志文字。軽傷/中傷 从来不触发任何动作（只有重傷停），
+     * 所以低过 TH_INJ 的分数要明确标成“忽略”，免得 0.77 这种背景蹭分看着像真检出了。
+     */
+    private static String injTxt(Matcher.Hit h) {
+        if (h == null) return "无";
+        if (h.score >= TH_INJ) return String.format(Locale.US, "%.3f ✔", h.score);
+        return String.format(Locale.US, "%.3f（未达 %.2f，忽略）", h.score, TH_INJ);
+    }
+
+    private static Matcher.Hit pick(List<Matcher.Hit> all, String name) {
+        Matcher.Hit best = null;
+        for (Matcher.Hit h : all) {
+            if (h.name.equals(name) && (best == null || h.score > best.score)) best = h;
+        }
+        return best;
+    }
+
+    /** 按基准 2772x1280 的坐标点一下 */
+    private static void tapB(VdCore core, int bx, int by) {
+        core.tapAt((int) Math.round(bx * core.curWidth() / 2772.0),
+                (int) Math.round(by * core.curHeight() / 1280.0));
+    }
+
+    /**
+     * 点「设置里选中的那张卡」。era=true 走时代页 8 张卡，false 走地域页 4 张卡。
+     * 日志把选的是第几张、点到哪、以及卡片坐标一起打出来，方便对着游戏核对。
+     */
+    private static void tapTarget(VdCore core, Cb cb, boolean isEra) {
+        double[][] cards = isEra ? ERA_CARDS : MAP_CARDS;
+        int idx = isEra ? ERA : MAP;
+        idx = Math.max(0, Math.min(cards.length - 1, idx));
+        double[] p = cards[idx];
+        int x = (int) Math.round(p[0] * core.curWidth());
+        int y = (int) Math.round(p[1] * core.curHeight());
+        cb.log(String.format(Locale.US, "  ↳ %s目标 = 第 %d 张（共 %d 张，比例 %.3f/%.3f）→ 点 (%d,%d)",
+                isEra ? "时代" : "地图", idx + 1, cards.length, p[0], p[1], x, y));
+        core.tapAt(x, y);
+    }
+
+    /**
+     * 时代选择页归位：目标固定为「合戦場 + 過去」（普通图、过去时代）。
+     * 这两个开关是互斥状态而不是页面，所以每帧采样像素判颜色；判不准就只记日志、不乱点。
+     */
+    private static void ensureEra(VdCore core, Cb cb) {
+        Bitmap f = core.snapshot();
+        if (f == null) { cb.log("  ↳ 时代页归位：抓帧失败，跳过"); return; }
+        int c = State.cat(f);
+        f.recycle();
+
+        if (c == State.CAT_EVENT) {
+            cb.log("  ↳ 归位①：当前分类是「催物(活动)」→ 点「合戦場」切回普通图 (" + State.P_CAT_BATTLE[0] + "," + State.P_CAT_BATTLE[1] + ")");
+            tapB(core, State.P_CAT_BATTLE[0], State.P_CAT_BATTLE[1]);
+            sleep(1800);
+        } else if (c == State.CAT_BATTLE) {
+            cb.log("  ↳ 归位①：分类已是「合戦場」，不用切");
+        } else {
+            cb.log("  ↳ 归位①：分类看不准（既不像灰也不像红）→ 不动它");
+        }
+
+        Bitmap g = core.snapshot();
+        if (g == null) { cb.log("  ↳ 时代页归位：第二次抓帧失败，跳过"); return; }
+        int m = State.mode(g);
+        g.recycle();
+
+        if (m == State.MODE_IKO) {
+            cb.log("  ↳ 归位②：当前是「異去」→ 点「過去」切到过去 (" + State.P_PAST[0] + "," + State.P_PAST[1] + ")");
+            tapB(core, State.P_PAST[0], State.P_PAST[1]);
+            sleep(1800);
+        } else if (m == State.MODE_PAST) {
+            cb.log("  ↳ 归位②：模式已是「過去」，不用切");
+        } else {
+            cb.log("  ↳ 归位②：「過去/異去」看不准（两边亮度差不够）→ 不动它");
+        }
+    }
+
+    /** 可中断的等待：点「停止」后最多 100ms 就退出 */
+    private static void sleep(long ms) {
+        long end = System.currentTimeMillis() + ms;
+        while (running && System.currentTimeMillis() < end) {
+            try { Thread.sleep(100); } catch (Throwable ignored) {}
+        }
+    }
+}
