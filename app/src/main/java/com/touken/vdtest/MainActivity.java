@@ -2826,12 +2826,8 @@ public class MainActivity extends Activity {
     /** 唤醒方式 = 二选一。0=启动软件（只把游戏拉起来），1=登录本丸（拉起来并进到本丸） */
     public static final String KEY_WAKE_MODE = "wake_mode";
     private static final String[] WAKE_MODE_NAME = {"启动软件", "登录本丸"};
-    private static final String[] WAKE_MODE_DESC = {
-            "把游戏打开就停手，停在哪个画面就是哪个画面，不做任何点击",
-            "打开游戏后继续点过标题、公告，一直进到本丸主界面"
-    };
 
-    private void paintChoice(TextView dot, TextView name, TextView desc, int myMode, int curMode) {
+    private void paintChoice(TextView dot, TextView name, int myMode, int curMode) {
         boolean on = myMode == curMode;
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
@@ -2845,7 +2841,6 @@ public class MainActivity extends Activity {
         dot.setBackground(d);
         name.setTextColor(on ? C_MAIN_D : 0xFF3A373B);
         name.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
-        desc.setTextColor(on ? 0xFF8A5566 : C_SUB);
     }
 
     /** 分页①：开始唤醒 —— 唤醒方式二选一 + 启动耐心 + 静音 + 就地试一次 */
@@ -2860,7 +2855,6 @@ public class MainActivity extends Activity {
         final int[] cur = {wakeModeOf(this)};
         final TextView[] dots = new TextView[2];
         final TextView[] names = new TextView[2];
-        final TextView[] descs = new TextView[2];
         final java.util.List<Runnable> repaints = new java.util.ArrayList<>();
         for (int i = 0; i < 2; i++) {
             final int mode = i;
@@ -2883,16 +2877,9 @@ public class MainActivity extends Activity {
             TextView name = new TextView(this);
             name.setText(WAKE_MODE_NAME[i]);
             name.setTextSize(13);
+            name.setPadding(0, 0, 0, dp(2));
             names[i] = name;
             col.addView(name);
-
-            TextView desc = new TextView(this);
-            desc.setText(WAKE_MODE_DESC[i]);
-            desc.setTextSize(11);
-            desc.setLineSpacing(dp(2), 1f);
-            desc.setPadding(0, dp(2), 0, 0);
-            descs[i] = desc;
-            col.addView(desc);
 
             row.addView(dot);
             row.addView(col);
@@ -2908,9 +2895,19 @@ public class MainActivity extends Activity {
         }
         for (int i = 0; i < 2; i++) {
             final int mode = i;
-            repaints.add(() -> paintChoice(dots[mode], names[mode], descs[mode], mode, cur[0]));
+            repaints.add(() -> paintChoice(dots[mode], names[mode], mode, cur[0]));
             repaints.get(i).run();
         }
+
+        /* 两个选项下方统一说明各自的作用（不再逐行挂说明） */
+        TextView wakeHelp = new TextView(this);
+        wakeHelp.setText("启动软件 ＝ 把游戏打开就停手，停在哪个画面就是哪个画面，不做任何点击。\n"
+                + "登录本丸 ＝ 打开游戏后继续点过标题、公告，一直进到本丸主界面。");
+        wakeHelp.setTextSize(11);
+        wakeHelp.setTextColor(C_SUB);
+        wakeHelp.setLineSpacing(dp(4), 1f);
+        wakeHelp.setPadding(0, dp(8), 0, 0);
+        c1.addView(wakeHelp);
 
         p.addView(c1);
 
