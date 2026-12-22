@@ -71,6 +71,26 @@ public class MainActivity extends Activity {
         return c.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
                 .getBoolean(KEY_WAKE, true);
     }
+
+    /** 「启动软件」：只把游戏拉到虚拟屏，不做任何页面操作 */
+    public static final String KEY_WAKE_LAUNCH = "wake_launch";
+    /** 「登录本丸」：一路推到本丸主界面（含启动） */
+    public static final String KEY_WAKE_LOGIN = "wake_boot";
+
+    public static boolean isWakeLaunch(android.content.Context c) {
+        return c.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                .getBoolean(KEY_WAKE_LAUNCH, true);
+    }
+
+    public static boolean isWakeLogin(android.content.Context c) {
+        return c.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                .getBoolean(KEY_WAKE_LOGIN, true);
+    }
+
+    /** 要不要拉起游戏：唤醒总开关开着，并且「启动软件」「登录本丸」至少勾了一个 */
+    private boolean wakeNeedsLaunch() {
+        return isWakeOn(this) && (isWakeLaunch(this) || isWakeLogin(this));
+    }
     public static final String KEY_OUT_DIR = "out_dir";
     public static final String KEY_LAST_CLEAN = "last_clean_ms";
     /** 后台模式：true=允许切后台/息屏继续跑；false=只允许前台，切走或熄屏即停任务 */
@@ -2212,12 +2232,12 @@ public class MainActivity extends Activity {
     /** 每个分页各自管的参数键：
      *  0 开始唤醒 / 1 部队出阵 / 2 限时活动 / 3 战场演练 / 4 远征内番 / 5 奖励领取 / 6 实时状态 / 7 本丸资产 */
     private static final String[][] PAGE_KEYS = {
-            {"wake_on"},
+            {"wake_on", "wake_launch", "wake_boot", "wake_timeout"},
             {"mode", "era", "map", "team", "form"},
             {}, {}, {}, {}, {}, {}
     };
     private static final boolean[][] PAGE_BOOL = {
-            {true},
+            {true, true, true, false},
             {false, false, false, false, false},
             {}, {}, {}, {}, {}, {}
     };
@@ -2740,8 +2760,7 @@ public class MainActivity extends Activity {
         p.addView(cfgHeader(idx));
 
         switch (idx) {
-            case 0: p.addView(subTitle("开始唤醒"));
-                    p.addView(subNote("启动游戏、等本丸出来、认「本丸」按钮。这块通常会勾上，不勾就得自己先把游戏开到本丸。"));
+            case 0: buildWakePanel(p);
                     break;
             case 1: buildSortiePanel(p);
                     break;
@@ -2765,6 +2784,206 @@ public class MainActivity extends Activity {
                     break;
         }
         return p;
+    }
+
+    /** 「开始唤醒」页里的勾选项：整行可点，勾上/取消都写进当前配置并热保存 */
+    private LinearLayout wakeCheckRow(String name, String key, boolean def, String onMsg, String offMsg) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(0, dp(8), 0, dp(2));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView l = new TextView(this);
+        l.setText(name);
+        l.setTextSize(13);
+        l.setTypeface(null, Typeface.BOLD);
+        l.setTextColor(C_TEXT);
+        head.addView(l, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView box = new TextView(this);
+        box.setGravity(Gravity.CENTER);
+        box.setTextSize(12);
+        box.setTypeface(null, Typeface.BOLD);
+        box.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+        boolean on = getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(key, def);
+        box.setSelected(on);
+        paintToggleBox(box, on);
+        head.addView(box);
+        r.addView(head);
+
+        TextView desc = new TextView(this);
+        desc.setTextSize(11);
+        desc.setTextColor(C_SUB);
+        desc.setLineSpacing(dp(2), 1f);
+        desc.setText(on ? onMsg : offMsg);
+        desc.setPadding(0, dp(3), 0, 0);
+        r.addView(desc);
+
+        r.setOnClickListener(v -> {
+            boolean n = !box.isSelected();
+            box.setSelected(n);
+            paintToggleBox(box, n);
+            desc.setText(n ? onMsg : offMsg);
+            getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(key, n).apply();
+            hotSaveCfg();
+            VdService.logS("开始唤醒 · " + name + "：" + (n ? "勾上" : "取消")
+                    + "（已热保存到「" + cfgCurName() + "」）");
+        });
+        return r;
+    }
+
+    /** 分页①：开始唤醒 —— 启动阶段能等多久、要不要静音，以及就地试一次（不进入刷图循环） */
+    private void buildWakePanel(LinearLayout p) {
+        p.addView(subTitle("开始唤醒"));
+        p.addView(subNote("左侧「开始唤醒」的勾选是总开关：勾上=开始任务时由本 App 去碰游戏；"
+                + "不勾=游戏由你自己开好，App 只按当前画面接着干。下面两个是「碰游戏碰多深」。"));
+
+        p.addView(subLabel("启动时做到哪一步"));
+        final LinearLayout[] rows = new LinearLayout[2];
+        rows[0] = wakeCheckRow("启动软件", KEY_WAKE_LAUNCH, true,
+                "把游戏拉起来、灌到虚拟屏上，然后就不管了 —— 不做任何点击，停在什么画面就是什么画面",
+                "开始任务时不去启动游戏");
+        p.addView(rows[0]);
+        rows[1] = wakeCheckRow("登录本丸", KEY_WAKE_LOGIN, true,
+                "从黑屏一路点过标题、公告、立绘墙，认到本丸主界面为止（这一项本身就包含启动，单独勾它也照样会先启动）",
+                "不推进启动链，游戏停在哪个画面就从哪个画面开始");
+        p.addView(rows[1]);
+        p.addView(subNote("两个都勾 = 启动并推进到本丸（默认，最省事）；只勾「启动软件」= 拉起来就停手，你自己点进本丸；"
+                + "两个都不勾 = App 完全不碰游戏，按当前画面直接开始。"));
+
+        /* 账号安全声明：本 App 不碰账号密码、不代替登录 */
+        LinearLayout safe = new LinearLayout(this);
+        safe.setOrientation(LinearLayout.VERTICAL);
+        safe.setPadding(dp(11), dp(9), dp(11), dp(9));
+        GradientDrawable sg = new GradientDrawable();
+        sg.setColor(0xFFFDF3F6);
+        sg.setCornerRadius(dp(10));
+        sg.setStroke(dp(1), 0xFFF0DCE3);
+        safe.setBackground(sg);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.setMargins(0, dp(10), 0, 0);
+        safe.setLayoutParams(slp);
+
+        TextView st = new TextView(this);
+        st.setText("关于账号：本软件不接触、不保存、不代填任何账号密码，也不提供登录功能。"
+                + "为了保证你的账号安全，请先在本机把游戏账号自己登录好、进到游戏里，再回到这里开始任务。");
+        st.setTextSize(11);
+        st.setTextColor(0xFF8A5566);
+        st.setLineSpacing(dp(3), 1f);
+        safe.addView(st);
+        p.addView(safe);
+
+        p.addView(subLabel("启动等待上限（黑屏 → 本丸主界面）"));
+        final String[] opts = {"45 秒", "60 秒", "90 秒", "2 分钟"};
+        final int[] secs = {45, 60, 90, 120};
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] btns = new TextView[opts.length];
+        int cur = Math.max(0, Math.min(opts.length - 1,
+                getSharedPreferences(PREF, MODE_PRIVATE).getInt("wake_timeout", 0)));
+        Pilot.BOOT_TIMEOUT_SEC = secs[cur];
+        for (int i = 0; i < opts.length; i++) {
+            final int k = i;
+            TextView b = chip(opts[i]);
+            b.setOnClickListener(v -> {
+                for (int j = 0; j < opts.length; j++) paintChipBtn(btns[j], j == k);
+                getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("wake_timeout", k).apply();
+                Pilot.BOOT_TIMEOUT_SEC = secs[k];
+                hotSaveCfg();
+                VdService.logS("开始唤醒：启动等待上限 = " + opts[k]
+                        + "（已热保存到「" + cfgCurName() + "」）");
+            });
+            btns[i] = b;
+            row.addView(b);
+        }
+        paintChipBtn(btns[cur], true);
+        p.addView(row);
+        p.addView(subNote("只在勾了「登录本丸」时生效：超过这个时间还没认出本丸，就停下、存图、不乱点。"
+                + "游戏冷启动慢、或者正卡在公告页，就往大了调；一般冷启动 15~25 秒就够了。"));
+
+        p.addView(subLabel("声音"));
+        p.addView(quickToggleRow("启动时关闭游戏声音", Q_MUTE_LAUNCH, true));
+        p.addView(subNote("只动媒体音量，不动闹钟和通话。任务结束或手动恢复时再调回原来的音量。"));
+
+        p.addView(subLabel("就地试一次"));
+        TextView test = new TextView(this);
+        test.setText("现在试一次唤醒（只跑启动段）");
+        test.setTextSize(14);
+        test.setTypeface(null, Typeface.BOLD);
+        test.setTextColor(Color.WHITE);
+        test.setGravity(Gravity.CENTER);
+        test.setPadding(0, dp(13), 0, dp(13));
+        GradientDrawable tg = new GradientDrawable();
+        tg.setColor(C_MAIN);
+        tg.setCornerRadius(dp(12));
+        test.setBackground(tg);
+        LinearLayout.LayoutParams tlp2 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp2.setMargins(0, dp(8), 0, 0);
+        test.setLayoutParams(tlp2);
+        test.setOnClickListener(v -> startWakeTest());
+        p.addView(test);
+        p.addView(subNote("按一下就当场上拉游戏、盯着本丸按钮一路推过去，过程全打在「日志」页。"
+                + "这一步不刷图，推进本丸就停，专门用来调启动。"));
+    }
+
+    /** 「现在试一次唤醒」：建屏 → 静音 → 拉起游戏 → 只跑启动段，不进刷图循环 */
+    private void startWakeTest() {
+        if (Pilot.running) {
+            toast("自动驾驶在跑，先点「停止任务」再试唤醒");
+            VdService.logS("试唤醒被忽略：自动驾驶正在运行");
+            return;
+        }
+        if (starting) {
+            toast("正在启动，稍等");
+            VdService.logS("试唤醒被忽略：上一次启动还没结束");
+            return;
+        }
+        starting = true;
+        toast("试唤醒：拉起游戏推本丸，过程看「日志」页");
+        runBg(() -> {
+            try {
+                if (core == null) core = VdService.init(this);
+                if (!core.shizukuReady()) {
+                    VdService.logS("试唤醒失败：Shizuku 没授权 → 首页「Shizuku」那行去授权");
+                    return;
+                }
+                if (core.getDisplayId() < 0) {
+                    VdService.logS("试唤醒：先建虚拟屏");
+                    if (!core.createDisplay()) {
+                        VdService.logS("试唤醒失败：虚拟屏没建成功");
+                        return;
+                    }
+                }
+                if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(Q_MUTE_LAUNCH, true)) {
+                    ui.post(() -> muteMusic("试唤醒"));
+                } else {
+                    VdService.logS("试唤醒：「启动时关闭游戏声音」未勾选 → 不动系统音量");
+                }
+                /* 试唤醒只跑启动段：勾了「启动软件」就拉起来，勾了「登录本丸」再推到本丸 */
+                boolean doLogin = isWakeLogin(this);
+                Pilot.BOOT_PUSH = doLogin;
+                if (isWakeLaunch(this) || doLogin) {
+                    VdService.logS("试唤醒：拉起游戏" + (doLogin ? "，然后推启动链（等待上限 "
+                            + Pilot.BOOT_TIMEOUT_SEC + " 秒）" : "，之后不做任何点击"));
+                    core.launchGame();
+                } else {
+                    VdService.logS("试唤醒：两个勾选都没开 → 不碰游戏，只看当前画面；"
+                            + "要试启动请先勾「启动软件」");
+                    return;
+                }
+                java.util.List<Matcher.Tpl> ts = Matcher.loadAll(this, core.syncTemplates(), VdService::logS);
+                Pilot.testBoot(core, ts, VdService::logS);
+            } catch (Throwable t) {
+                VdService.logS("试唤醒出错：" + t);
+            } finally {
+                starting = false;
+            }
+        });
     }
 
     private void buildSortiePanel(LinearLayout p) {
@@ -3282,15 +3501,22 @@ public class MainActivity extends Activity {
                     }
                 }
                 if (!starting) { VdService.logS("启动被取消（建屏后），退出"); return; }
-                if (isWakeOn(this)) {
+                /* 唤醒按「启动软件」「登录本丸」两个勾选执行：
+                   启动 = 把游戏拉起来；登录 = 再一路推到本丸。两个都不勾就完全不动游戏。 */
+                boolean doLaunch = wakeNeedsLaunch();
+                boolean doLogin = isWakeOn(this) && isWakeLogin(this);
+                Pilot.BOOT_PUSH = doLogin;
+                if (doLaunch) {
                     if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(Q_MUTE_LAUNCH, true)) {
                         ui.post(() -> muteMusic("任务启动"));
                     } else {
-                        VdService.logS("任务启动：「游戏启动时关闭游戏声音」未勾选 → 不静音");
+                        VdService.logS("任务启动：「启动时关闭游戏声音」未勾选 → 不静音");
                     }
+                    VdService.logS("唤醒：「启动软件」已勾 → 拉起游戏"
+                            + (doLogin ? "，随后「登录本丸」推进到本丸主界面" : "，之后不做任何点击"));
                     core.launchGame();
                 } else {
-                    VdService.logS("唤醒未勾选：不拉起游戏，按当前虚拟屏画面直接开始");
+                    VdService.logS("唤醒：两个勾选都没开 → 不碰游戏，按当前虚拟屏画面直接开始");
                 }
                 List<Matcher.Tpl> ts = Matcher.loadAll(this, core.syncTemplates(), VdService::logS);
                 if (!starting) { VdService.logS("启动被取消（模板加载后），退出"); return; }

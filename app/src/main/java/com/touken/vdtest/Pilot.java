@@ -37,8 +37,10 @@ public class Pilot {
     private static final double TH_HEAVY = 0.70;
     /** 軽傷/中傷 只做日志参考的“算数线”：真标签实测 0.89~0.96，低过这条就是背景蹭到的分数 */
     private static final double TH_INJ = 0.85;
-    /** 启动阶段最多跑几轮（一轮 = 抓帧判断 + 点一下），超了就停下存图。60 轮 ≈ 1 分钟 */
-    private static final int BOOT_MAX = 60;
+    /** 启动阶段最多等多久（秒）：界面「开始唤醒」里可调，默认 45 秒 */
+    public static volatile int BOOT_TIMEOUT_SEC = 45;
+    /** 要不要推启动链（界面「登录本丸」）：false 时只按当前画面开始，不点任何启动按钮 */
+    public static volatile boolean BOOT_PUSH = true;
     /** 认不出按钮时，点完等多久再看（毫秒）。要让按钮来得及显出来，又不能等到它又淡出 */
     private static final long BOOT_WAKE_GAP = 600;
     /**
@@ -57,8 +59,10 @@ public class Pilot {
         if (bt.size() < 2) {
             cb.log("启动阶段：「本丸」/「标题」模板缺失（只剩 " + bt.size() + " 个），只能盲点按钮位置");
         }
-        for (int round = 1; round <= BOOT_MAX; round++) {
-            if (!running) return false;
+        long deadline = System.currentTimeMillis() + Math.max(15, BOOT_TIMEOUT_SEC) * 1000L;
+        int round = 0;
+        while (running && System.currentTimeMillis() < deadline) {
+            round++;
             Bitmap f = core.snapshot();
             if (f == null) {
                 cb.log("启动阶段第 " + round + " 轮：抓帧失败 → 点按钮位置 (" + bx + "," + by + ")");
@@ -89,7 +93,7 @@ public class Pilot {
             core.tapAt(bx, by);
             sleep(BOOT_WAKE_GAP);
         }
-        cb.log("启动阶段跑了 " + BOOT_MAX + " 轮还没进本丸 → 停下，把画面存下来");
+        cb.log("启动阶段等满 " + BOOT_TIMEOUT_SEC + " 秒（" + round + " 轮）还没进本丸 → 停下，把画面存下来");
         Bitmap k = core.snapshot();
         if (k != null) cb.log("  ↳ 已存图：" + core.saveFrame(k, "启动失败_"
                 + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
@@ -132,6 +136,9 @@ public class Pilot {
             android.content.SharedPreferences sp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
             ERA = Math.max(0, Math.min(ERA_CARDS.length - 1, sp.getInt("era", 0)));
             MAP = Math.max(0, Math.min(MAP_CARDS.length - 1, sp.getInt("map", 0)));
+            int[] WTS = {45, 60, 90, 120};
+            BOOT_TIMEOUT_SEC = WTS[Math.max(0, Math.min(WTS.length - 1, sp.getInt("wake_timeout", 0)))];
+            BOOT_PUSH = sp.getBoolean("wake_on", true) && sp.getBoolean("wake_boot", true);
         } catch (Throwable t) {
             ERA = 0; MAP = 0;
         }
@@ -144,6 +151,31 @@ public class Pilot {
     }
 
     public static void stop() { running = false; }
+
+    /**
+     * 「现在试一次唤醒」：只跑启动段，推进本丸就结束，不进刷图循环。
+     * BOOT_PUSH=false（只勾了「启动软件」）时只把游戏拉起来，什么都不点。
+     */
+    public static void testBoot(VdCore core, List<Matcher.Tpl> tpls, Cb cb) {
+        if (running) { cb.log("自动驾驶在跑，先停下再试唤醒"); return; }
+        running = true;
+        new Thread(() -> {
+            try {
+                if (!BOOT_PUSH) {
+                    cb.log("试唤醒：只勾了「启动软件」→ 游戏已拉起，不做任何点击，停在当前画面");
+                    return;
+                }
+                cb.log("试唤醒：开始推启动链，等待上限 " + BOOT_TIMEOUT_SEC + " 秒");
+                boolean ok = bootPush(core, tpls, cb);
+                cb.log(ok ? "试唤醒：成功进入本丸主界面"
+                        : "试唤醒：没进本丸，已停下并存图（把日志里的文件名那张发我）");
+            } catch (Throwable t) {
+                cb.log("试唤醒出错：" + t);
+            } finally {
+                running = false;
+            }
+        }, "testboot").start();
+    }
 
     /** 读流程配置：APK 内置打底，外置 流程.txt 再覆盖（同名覆盖、新页追加） */
     static Map<String, List<Act>> loadFlow(Context ctx, Cb cb) {
@@ -300,7 +332,11 @@ public class Pilot {
         /* 启动阶段标记：从开跑一直到第一次认出已入库的页面为止。
            这段时间里的画面（黑屏、全体刀剑男士立绘墙、开场 PV、各种过渡）都不靠模板认——
            立绘墙每个版本人员会变，模板早晚失配；只认“能认出来就转入正常流程”，认不出就直接点屏幕往前推。 */
-        boolean booting = true;
+        boolean booting = BOOT_PUSH;
+        if (!booting) {
+            cb.log("未勾选「登录本丸」→ 不推启动链，按当前画面直接开始"
+                    + (LAST_PAGE.isEmpty() ? "" : "（当前看向：" + LAST_PAGE + "）"));
+        }
         Map<String, List<Act>> flow = loadFlow(ctx, cb);
         cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH + "，最长 240 秒");
         try {
