@@ -153,6 +153,13 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         Crash.install(this);
         VdCore.initOutDir(this);
+
+        /* 第一次使用：唤醒方式默认选中「登录本丸」（1），写进配置里以后就不用再猜默认值 */
+        SharedPreferences sp0 = getSharedPreferences(PREF, MODE_PRIVATE);
+        if (!sp0.contains(KEY_WAKE_MODE)) {
+            sp0.edit().putInt(KEY_WAKE_MODE, 1).apply();
+            VdService.logS("首次使用：唤醒方式默认选中「登录本丸」");
+        }
         setContentView(buildUi());
         Crash.reportLast(this);
 
@@ -3026,12 +3033,31 @@ public class MainActivity extends Activity {
         p.addView(safe);
     }
 
-    private void buildSortiePanel(LinearLayout p) {
-        p.addView(subTitle("出阵目标"));
+    /* ================= 部队出阵：参数页（全部装在卡片里） ================= */
 
-        p.addView(subLabel("模式"));
-        LinearLayout r1 = new LinearLayout(this);
-        r1.setOrientation(LinearLayout.HORIZONTAL);
+    private static final String[] ERA_NAMES = {"時代一 維新の記憶", "時代二 江戸の記憶", "時代三 織豊の記憶",
+            "時代四 戦国の記憶", "時代五 武家の記憶", "時代六 池田屋の記憶", "時代七 延享の記憶",
+            "時代八 青野原の記憶"};
+    private static final String[][] ERA_MAPS = {
+            {"函館", "会津", "宇都宮", "鳥羽"},
+            {"鳥羽", "江戸", "江戸元禄", "大阪"},
+            {"関ヶ原", "本能寺", "越前", "安土"},
+            {"長篠", "三方ヶ原", "桶狭間", "京都西陣"},
+            {"鎌倉", "博多湾", "墨俣", "厚樫山"},
+            {"市中", "三条大橋", "池田屋二階", "池田屋一階"},
+            {"江戸新橋", "江戸白金台", "江戸城下", "江戸城内"},
+            {"阿弥陀ヶ峰", "上田城", "青野原", "五条"}};
+    private static final String[] FORM_NAMES = {"鱼鳞", "横队", "雁行", "鹤翼", "方阵", "逆行"};
+
+    /** 「部队出阵」页：出阵目标 / 部队 / 出阵前手入 / 流程 / 战斗，五张卡片 */
+    private void buildSortiePanel(LinearLayout p) {
+        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+
+        /* ---------- 卡片一：出阵目标 ---------- */
+        LinearLayout c1 = subCard();
+        c1.addView(cardTitle("出阵区域"));
+        LinearLayout mrow = new LinearLayout(this);
+        mrow.setOrientation(LinearLayout.HORIZONTAL);
         final TextView[] modeB = new TextView[2];
         String[] modes = {"過去", "異去"};
         for (int i = 0; i < 2; i++) {
@@ -3039,125 +3065,215 @@ public class MainActivity extends Activity {
             TextView b = chip(modes[i]);
             b.setOnClickListener(v -> {
                 for (int k = 0; k < 2; k++) paintChipBtn(modeB[k], k == idx);
-                getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("mode", idx).apply();
-                hotSaveCfg();
+                sp.edit().putInt("mode", idx).apply();
+                saveSortie("出阵区域", modes[idx]);
             });
             modeB[i] = b;
-            r1.addView(b);
+            mrow.addView(b);
         }
-        paintChipBtn(modeB[0], true);
-        p.addView(r1);
+        int curMode = sp.getInt("mode", 0);
+        for (int k = 0; k < 2; k++) paintChipBtn(modeB[k], k == curMode);
+        c1.addView(mrow);
 
-        p.addView(subLabel("时代"));
-        final String[] eras = {"一 維新", "二 江戸", "三 織豊", "四 戦国",
-                "五 武家", "六 池田屋", "七 延享", "八 青野原"};
+        c1.addView(cardTitle("选择时代"));
+        final MapHolder[] holderRef = new MapHolder[1];
         final TextView[] eraB = new TextView[8];
         for (int row = 0; row < 2; row++) {
             LinearLayout rr = new LinearLayout(this);
             rr.setOrientation(LinearLayout.HORIZONTAL);
             for (int col = 0; col < 4; col++) {
                 final int i = row * 4 + col;
-                TextView b = chip(eras[i]);
+                TextView b = chip("时代" + "一二三四五六七八".charAt(i) + "\n" + ERA_NAMES[i].substring(4, 6));
                 b.setTextSize(11);
                 b.setOnClickListener(v -> {
                     for (int k = 0; k < 8; k++) paintChipBtn(eraB[k], k == i);
-                    getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("era", i).apply();
+                    sp.edit().putInt("era", i).apply();
                     Pilot.ERA = i;
-                    hotSaveCfg();
-                    VdService.logS("刷图目标：时代 = " + eras[i] + "（已热保存到「" + cfgCurName() + "」）");
+                    saveSortie("时代", ERA_NAMES[i]);
+                    if (holderRef[0] != null) holderRef[0].fill(i);   /* 地图跟着时代换一整套 */
                 });
                 eraB[i] = b;
                 rr.addView(b);
             }
-            p.addView(rr);
+            c1.addView(rr);
         }
-        int era = getSharedPreferences(PREF, MODE_PRIVATE).getInt("era", 0);
-        for (int k = 0; k < 8; k++) paintChipBtn(eraB[k], k == era);
+        int curEra = sp.getInt("era", 0);
+        for (int k = 0; k < 8; k++) paintChipBtn(eraB[k], k == curEra);
 
-        p.addView(subLabel("地图"));
-        final String[][] maps = {
-                {"函館", "会津", "宇都宮", "鳥羽"},
-                {"鳥羽", "江戸", "江戸元禄", "大阪"},
-                {"関ヶ原", "本能寺", "越前", "安土"},
-                {"長篠", "三方ヶ原", "桶狭間", "京都西陣"},
-                {"鎌倉", "博多湾", "墨俣", "厚樫山"},
-                {"市中", "三条大橋", "池田屋二階", "池田屋一階"},
-                {"江戸新橋", "江戸白金台", "江戸城下", "江戸城内"},
-                {"阿弥陀ヶ峰", "上田城", "青野原", "五条"}};
-        LinearLayout mr = new LinearLayout(this);
-        mr.setOrientation(LinearLayout.HORIZONTAL);
-        final TextView[] mapB = new TextView[4];
-        for (int i = 0; i < 4; i++) {
-            final int idx = i;
-            TextView b = chip(maps[era][i]);
-            b.setTextSize(11);
-            b.setOnClickListener(v -> {
-                for (int k = 0; k < 4; k++) paintChipBtn(mapB[k], k == idx);
-                getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("map", idx).apply();
-                Pilot.MAP = idx;
-                hotSaveCfg();
-                VdService.logS("刷图目标：地图 = " + maps[era][idx] + "（已热保存）");
-            });
-            mapB[i] = b;
-            mr.addView(b);
-        }
-        int mp = getSharedPreferences(PREF, MODE_PRIVATE).getInt("map", 0);
-        for (int k = 0; k < 4; k++) paintChipBtn(mapB[k], k == mp);
-        p.addView(mr);
+        c1.addView(cardTitle("选择地图"));
+        LinearLayout mapBox = new LinearLayout(this);
+        mapBox.setOrientation(LinearLayout.VERTICAL);
+        holderRef[0] = new MapHolder(mapBox);
+        holderRef[0].fill(curEra);
+        c1.addView(mapBox);
+        p.addView(c1);
 
-        p.addView(subLabel("部队"));
+        /* ---------- 卡片二：部队 ---------- */
+        LinearLayout c2 = subCard();
+        c2.addView(cardTitle("选择部队"));
         LinearLayout tr = new LinearLayout(this);
         tr.setOrientation(LinearLayout.HORIZONTAL);
         final TextView[] teamB = new TextView[5];
+        String[] teamNames = {"一", "二", "三", "四", "五"};
         for (int i = 0; i < 5; i++) {
             final int idx = i;
-            TextView b = chip("第" + (i + 1) + "队");
-            b.setTextSize(11);
+            TextView b = chip(teamNames[i]);
             b.setOnClickListener(v -> {
                 for (int k = 0; k < 5; k++) paintChipBtn(teamB[k], k == idx);
-                getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("team", idx).apply();
-                hotSaveCfg();
+                sp.edit().putInt("team", idx).apply();
+                saveSortie("部队", "部队" + teamNames[idx]);
             });
             teamB[i] = b;
             tr.addView(b);
         }
-        paintChipBtn(teamB[0], true);
-        p.addView(tr);
+        int curTeam = sp.getInt("team", 0);
+        for (int k = 0; k < 5; k++) paintChipBtn(teamB[k], k == curTeam);
+        c2.addView(tr);
 
-        p.addView(subLabel("阵形"));
-        LinearLayout fr = new LinearLayout(this);
-        fr.setOrientation(LinearLayout.HORIZONTAL);
-        final TextView[] formB = new TextView[6];
-        String[] forms = {"方陣", "鶴翼", "魚鱗", "雁行", "横隊", "逆行"};
-        for (int i = 0; i < 6; i++) {
-            final int idx = i;
-            TextView b = chip(forms[i]);
-            b.setTextSize(10);
-            b.setOnClickListener(v -> {
-                for (int k = 0; k < 6; k++) paintChipBtn(formB[k], k == idx);
-                getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("form", idx).apply();
-                hotSaveCfg();
+        c2.addView(settingToggle("自动更换队长", "cap_auto", true,
+                "到部隊選択界面时，把疲劳值最低的那把刀换到队长位"));
+
+        c2.addView(numRow("每刷几次图换一次", "cap_every", 1, 1, 99, 1, true));
+
+        LinearLayout capRow = new LinearLayout(this);
+        capRow.setOrientation(LinearLayout.HORIZONTAL);
+        capRow.setGravity(Gravity.CENTER_VERTICAL);
+        capRow.setPadding(0, dp(8), 0, dp(2));
+        TextView capNote = new TextView(this);
+        capNote.setText("* 疲劳值检测 / 更换队长\n（在游戏里面切换到配队界面再检测）");
+        capNote.setTextSize(11);
+        capNote.setTextColor(0xFFD08A2A);
+        capNote.setLineSpacing(dp(2), 1f);
+        capNote.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        capRow.addView(capNote);
+        TextView btnCheck = new TextView(this);
+        btnCheck.setText("检测");
+        btnCheck.setTextSize(13);
+        btnCheck.setTextColor(Color.WHITE);
+        btnCheck.setGravity(Gravity.CENTER);
+        btnCheck.setPadding(dp(16), dp(9), dp(16), dp(9));
+        GradientDrawable cg = new GradientDrawable();
+        cg.setColor(C_OK);
+        cg.setCornerRadius(dp(9));
+        btnCheck.setBackground(cg);
+        btnCheck.setOnClickListener(v -> doFatigueCheck());
+        capRow.addView(btnCheck);
+        c2.addView(capRow);
+        p.addView(c2);
+
+        /* ---------- 卡片三：出阵前手入 ---------- */
+        LinearLayout c3 = subCard();
+        c3.addView(cardTitle("出阵前先手入"));
+        c3.addView(settingToggle("出阵前先手入", "rep_on", false,
+                "时机：回到本丸后、下一次出阵前执行；关掉就直接出阵"));
+        c3.addView(numRow("手入几把刀", "rep_count", 1, 1, 6, 1, true));
+        c3.addView(cardNote("对哪些状态的手入（可多选）"));
+        final int[] states = {sp.getInt("rep_states", 4)};
+        LinearLayout stRow = new LinearLayout(this);
+        stRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] stNames = {"軽傷", "中傷", "重傷"};
+        final int[] stBits = {1, 2, 4};
+        final TextView[] stBox = new TextView[3];
+        for (int i = 0; i < 3; i++) {
+            final int bit = stBits[i];
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(0, dp(4), dp(12), dp(4));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            item.setLayoutParams(ilp);
+
+            final TextView box = new TextView(this);
+            box.setGravity(Gravity.CENTER);
+            box.setTextSize(12);
+            box.setTypeface(null, Typeface.BOLD);
+            box.setLayoutParams(new LinearLayout.LayoutParams(dp(19), dp(19)));
+            box.setSelected((states[0] & bit) != 0);
+            paintToggleBox(box, box.isSelected());
+            stBox[i] = box;
+
+            TextView nm = new TextView(this);
+            nm.setText(stNames[i]);
+            nm.setTextSize(12);
+            nm.setTextColor(C_TEXT);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            nlp.setMargins(dp(7), 0, 0, 0);
+            nm.setLayoutParams(nlp);
+
+            item.addView(box);
+            item.addView(nm);
+            item.setOnClickListener(v -> {
+                boolean on = !box.isSelected();
+                box.setSelected(on);
+                paintToggleBox(box, on);
+                states[0] = on ? (states[0] | bit) : (states[0] & ~bit);
+                sp.edit().putInt("rep_states", states[0]).apply();
+                saveSortie("手入状态", descStates(states[0]));
             });
-            formB[i] = b;
-            fr.addView(b);
+            stRow.addView(item);
         }
-        paintChipBtn(formB[0], true);
-        p.addView(fr);
+        c3.addView(stRow);
+        p.addView(c3);
 
-        p.addView(subLabel("循环"));
-        LinearLayout cr = new LinearLayout(this);
-        cr.setOrientation(LinearLayout.HORIZONTAL);
-        final TextView[] loopB = new TextView[2];
-        TextView b1 = chip("无限");
-        TextView b2 = chip("指定次数");
-        b1.setOnClickListener(v -> { paintChipBtn(loopB[0], true); paintChipBtn(loopB[1], false); });
-        b2.setOnClickListener(v -> { paintChipBtn(loopB[0], false); paintChipBtn(loopB[1], true); });
-        loopB[0] = b1;
-        loopB[1] = b2;
-        paintChipBtn(b1, true);
-        cr.addView(b1);
-        cr.addView(b2);
-        p.addView(cr);
+        /* ---------- 卡片四：流程 ---------- */
+        LinearLayout c4 = subCard();
+        c4.addView(cardTitle("流程"));
+        c4.addView(numRow("经过战斗点次数（走完就回城）", "battle_points", 20, 1, 200, 1, true));
+        c4.addView(numRow("轮与轮之间休息（秒）", "round_rest", 1, 0, 60, 1, true));
+        c4.addView(numRow("整套流程循环几次（0 = 一直刷到点停止）", "loop_times", 2, 0, 999, 1, true));
+        c4.addView(cardNote("0 表示一直刷，直到你点「停止任务」。存图与日志会照常记录，方便回看每一轮。"));
+        p.addView(c4);
+
+        /* ---------- 卡片五：战斗 ---------- */
+        LinearLayout c5 = subCard();
+        c5.addView(cardTitle("刀装不全弹警告时"));
+        LinearLayout wr = new LinearLayout(this);
+        wr.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] warnB = new TextView[2];
+        String[] warnNames = {"照常出阵", "取消并暂停"};
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            TextView b = chip(warnNames[i]);
+            b.setOnClickListener(v -> {
+                for (int k = 0; k < 2; k++) paintChipBtn(warnB[k], k == idx);
+                sp.edit().putInt("kasou_policy", idx).apply();
+                saveSortie("刀装警告", warnNames[idx]);
+            });
+            warnB[i] = b;
+            wr.addView(b);
+        }
+        int curWarn = sp.getInt("kasou_policy", 0);
+        for (int k = 0; k < 2; k++) paintChipBtn(warnB[k], k == curWarn);
+        c5.addView(wr);
+
+        c5.addView(cardTitle("弹阵型选择时的默认阵型"));
+        final TextView[] formB = new TextView[6];
+        for (int row = 0; row < 2; row++) {
+            LinearLayout fr = new LinearLayout(this);
+            fr.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 3; col++) {
+                final int i = row * 3 + col;
+                TextView b = chip(FORM_NAMES[i]);
+                b.setOnClickListener(v -> {
+                    for (int k = 0; k < 6; k++) paintChipBtn(formB[k], k == i);
+                    sp.edit().putInt("form", i).apply();
+                    saveSortie("默认阵型", FORM_NAMES[i]);
+                });
+                formB[i] = b;
+                fr.addView(b);
+            }
+            c5.addView(fr);
+        }
+        int curForm = sp.getInt("form", 0);
+        for (int k = 0; k < 6; k++) paintChipBtn(formB[k], k == curForm);
+
+        c5.addView(settingToggle("战斗时自动连点屏幕底部", "tap_auto", true,
+                "战斗动画里连点底部把演出推过去，不点任何按钮"));
+        c5.addView(numRow("连点间隔（秒，可填小数）", "tap_gap", 0.5f, 0.1f, 5f, 0.1f, false));
+        p.addView(c5);
 
         TextView warn = new TextView(this);
         warn.setText("重傷 一律停手，绝不点「いざ出陣」");
@@ -3173,6 +3289,220 @@ public class MainActivity extends Activity {
         wlp.setMargins(0, dp(12), 0, 0);
         warn.setLayoutParams(wlp);
         p.addView(warn);
+    }
+
+    /** 地图按钮会随时代变，所以单独抽出来，换时代时整行重画 */
+    private class MapHolder {
+        private final LinearLayout box;
+
+        MapHolder(LinearLayout box) {
+            this.box = box;
+        }
+
+        void fill(final int era) {
+            box.removeAllViews();
+            final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+            int cur = sp.getInt("map", 0);
+            final TextView[] bs = new TextView[4];
+            LinearLayout rr = new LinearLayout(MainActivity.this);
+            rr.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = 0; i < 4; i++) {   /* 从左到右就是第 1~4 图 */
+                TextView b = chip(ERA_MAPS[era][i]);
+                b.setTextSize(10);
+                final int idx = i;
+                b.setOnClickListener(v -> {
+                    for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == idx);
+                    sp.edit().putInt("map", idx).apply();
+                    Pilot.MAP = idx;
+                    saveSortie("地图", "第" + (idx + 1) + "图 " + ERA_MAPS[era][idx]);
+                });
+                bs[i] = b;
+                rr.addView(b);
+            }
+            box.addView(rr);
+            for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == cur);
+        }
+    }
+
+    /** 出阵页改了参数：热保存 + 打日志（统一格式，方便回看） */
+    private void saveSortie(String what, String value) {
+        hotSaveCfg();
+        VdService.logS("部队出阵 · " + what + " = " + value
+                + "（已热保存到「" + cfgCurName() + "」）");
+    }
+
+    private String descStates(int bits) {
+        StringBuilder sb = new StringBuilder();
+        if ((bits & 1) != 0) sb.append("軽傷 ");
+        if ((bits & 2) != 0) sb.append("中傷 ");
+        if ((bits & 4) != 0) sb.append("重傷 ");
+        return sb.length() == 0 ? "都不手入" : sb.toString().trim();
+    }
+
+    /** 出阵页里的开关行：标题 + 说明 + 右侧勾选框 */
+    private LinearLayout settingToggle(final String label, final String key, boolean def, final String desc) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(0, dp(9), 0, dp(3));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextSize(13);
+        l.setTypeface(null, Typeface.BOLD);
+        l.setTextColor(C_TEXT);
+        head.addView(l, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView box = new TextView(this);
+        box.setGravity(Gravity.CENTER);
+        box.setTextSize(12);
+        box.setTypeface(null, Typeface.BOLD);
+        box.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+        boolean on = getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(key, def);
+        box.setSelected(on);
+        paintToggleBox(box, on);
+        head.addView(box);
+        r.addView(head);
+
+        TextView d = new TextView(this);
+        d.setText(desc);
+        d.setTextSize(11);
+        d.setTextColor(C_SUB);
+        d.setLineSpacing(dp(2), 1f);
+        d.setPadding(0, dp(3), 0, 0);
+        r.addView(d);
+
+        r.setOnClickListener(v -> {
+            boolean n = !box.isSelected();
+            box.setSelected(n);
+            paintToggleBox(box, n);
+            getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(key, n).apply();
+            saveSortie(label, n ? "开" : "关");
+        });
+        return r;
+    }
+
+    /** 数字行：说明 + 减 + 数值 + 加；点数值弹输入框，可直接填（连点间隔这种小数就这样填） */
+    private LinearLayout numRow(final String label, final String key, final float def,
+                                final float min, final float max, final float step,
+                                final boolean integer) {
+        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(10), 0, dp(4));
+
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextSize(12);
+        l.setTextColor(C_TEXT);
+        l.setLineSpacing(dp(2), 1f);
+        l.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        r.addView(l);
+
+        final TextView minus = numBtn("−");
+        final TextView plus = numBtn("+");
+        final TextView val = new TextView(this);
+        val.setTextSize(14);
+        val.setTypeface(null, Typeface.BOLD);
+        val.setTextColor(0xFF27272A);
+        val.setGravity(Gravity.CENTER);
+        GradientDrawable vg = new GradientDrawable();
+        vg.setColor(0xFFF6F2F3);
+        vg.setCornerRadius(dp(7));
+        vg.setStroke(dp(1), 0xFFEDE3E6);
+        val.setBackground(vg);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(dp(58), dp(36));
+        vlp.setMargins(dp(6), 0, dp(6), 0);
+        val.setLayoutParams(vlp);
+
+        final java.util.function.Consumer<Float> commit = v -> {
+            float c = Math.max(min, Math.min(max, v == null ? def : v));
+            sp.edit().putFloat(key, c).apply();
+            val.setText(fmt(c, integer));
+            saveSortie(label, fmt(c, integer));
+        };
+        val.setText(fmt(sp.getFloat(key, def), integer));
+
+        minus.setOnClickListener(v -> commit.accept(sp.getFloat(key, def) - step));
+        plus.setOnClickListener(v -> commit.accept(sp.getFloat(key, def) + step));
+        val.setOnClickListener(v -> {
+            final android.widget.EditText et = new android.widget.EditText(this);
+            et.setInputType(integer ? android.text.InputType.TYPE_CLASS_NUMBER
+                    : android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            et.setText(fmt(sp.getFloat(key, def), integer));
+            et.setSelection(et.getText().length());
+            new AlertDialog.Builder(this)
+                    .setTitle(label)
+                    .setView(et)
+                    .setPositiveButton("确定", (d2, w) -> {
+                        try {
+                            commit.accept(Float.parseFloat(et.getText().toString().trim()));
+                        } catch (Throwable t) {
+                            toast("请填数字");
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        });
+
+        r.addView(minus);
+        r.addView(val);
+        r.addView(plus);
+        return r;
+    }
+
+    private TextView numBtn(String s) {
+        TextView b = new TextView(this);
+        b.setText(s);
+        b.setTextSize(15);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setTextColor(0xFF4A4548);
+        b.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFF1ECEE);
+        g.setCornerRadius(dp(7));
+        b.setBackground(g);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
+        return b;
+    }
+
+    private String fmt(float v, boolean integer) {
+        if (integer) return String.valueOf(Math.round(v));
+        String t = String.format(Locale.US, "%.1f", v);
+        return t;
+    }
+
+    /** 疲劳值检测：先把当前虚拟屏画面存下来，识别阈值随后接入 */
+    private void doFatigueCheck() {
+        if (core == null) core = VdService.init(this);
+        if (core.getDisplayId() < 0) {
+            toast("还没有虚拟屏，先启动游戏");
+            VdService.logS("疲劳检测：虚拟屏没建，先启动游戏再来");
+            return;
+        }
+        runBg(() -> {
+            try {
+                Bitmap f = core.snapshot();
+                if (f == null) {
+                    VdService.logS("疲劳检测：抓帧失败（虚拟屏可能没在跑）");
+                    return;
+                }
+                String nm = "疲劳检测_" + new java.text.SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US)
+                        .format(new java.util.Date()) + ".png";
+                String saved = core.saveFrame(f, nm);
+                f.recycle();
+                VdService.logS("疲劳检测：已存当前画面 → " + saved);
+                VdService.logS("疲劳检测：数值识别还没接入，先把这张发我，我按它裁模板/定阈值");
+            } catch (Throwable t) {
+                VdService.logS("疲劳检测出错：" + t);
+            }
+        });
     }
 
     private TextView chip(String s) {
