@@ -3326,40 +3326,37 @@ public class MainActivity extends Activity {
             int curMap = Math.max(0, Math.min(3, sp.getInt(mapKey, 0)));
 
             mapBox.removeAllViews();
-            /* 一行四格、从左到右第 1~4 图：字号用页面统一字号，
-               每格宽度按名字字数分配（字多的格子更宽），这样长地名也能一行放下 */
-            LinearLayout row = new LinearLayout(MainActivity.this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            /* 四格等宽，整行收在卡片内，不再外扩（外扩会顶出卡片边框） */
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rlp.setMargins(0, dp(1), 0, 0);
-            row.setLayoutParams(rlp);
             final TextView[] bs = new TextView[4];
-            for (int i = 0; i < 4; i++) {
-                final int idx = i;
-                /* 一行的宽度是固定的：卡片内宽 - 卡片内边距 - 四格间距，四格各占 1/4。
-                   这块可用宽度 ≈ 70dp，五个汉字按 9dp 算约 45dp，留足余量，
-                   所以字号直接固定 9dp（dp 单位不受系统字体放大影响），不再做自适应 */
-                TextView b = chip(names[i]);
-                b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 9f);
-                b.setSingleLine(true);
-                b.setIncludeFontPadding(false);
-                b.setPadding(0, dp(8), 0, dp(8));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lp.setMargins(dp(2), dp(4), dp(2), dp(4));
-                b.setLayoutParams(lp);
-                b.setOnClickListener(v -> {
-                    for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == idx);
-                    sp.edit().putInt(mapKey, idx).apply();
-                    if (mode == 0) Pilot.MAP = idx;
-                    saveSortie("地图", "第" + (idx + 1) + "图 " + names[idx]);
-                });
-                bs[idx] = b;
-                row.addView(b);
+            /* 一行两格、共两行：字号和「出阵区域」的胶囊一致（默认 12sp），
+               顺序仍是先左后右、先上后下 = 第 1~4 图 */
+            final int perRow = 2;
+            for (int r = 0; r * perRow < 4; r++) {
+                LinearLayout row = new LinearLayout(MainActivity.this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                rlp.setMargins(0, dp(1), 0, 0);
+                row.setLayoutParams(rlp);
+                for (int cIdx = 0; cIdx < perRow; cIdx++) {
+                    final int idx = r * perRow + cIdx;
+                    TextView b = chip(names[idx]);
+                    b.setSingleLine(true);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                    lp.setMargins(dp(2), dp(4), dp(2), dp(4));
+                    b.setLayoutParams(lp);
+                    b.setOnClickListener(v -> {
+                        for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == idx);
+                        sp.edit().putInt(mapKey, idx).apply();
+                        if (mode == 0) Pilot.MAP = idx;
+                        saveSortie("地图", "第" + (idx + 1) + "图 " + names[idx]);
+                    });
+                    bs[idx] = b;
+                    row.addView(b);
+                }
+                mapBox.addView(row);
             }
-            mapBox.addView(row);
             for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == curMap);
         }
     }
