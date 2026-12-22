@@ -3200,9 +3200,9 @@ public class MainActivity extends Activity {
         /* 卡片：流程 */
         LinearLayout cFlow = subCard();
         cFlow.addView(cardTitle("流程"));
-        cFlow.addView(numRowInlineBare("经过战斗点次数（走完就回城）", "battle_points", 20, 1, 200, true));
+        cFlow.addView(numRowInlineBare("经过战斗点次数", "battle_points", 20, 1, 200, true));
         cFlow.addView(numRowInlineBare("轮与轮之间休息（秒）", "round_rest", 1, 0, 60, true));
-        cFlow.addView(numRowBare("整套流程循环几次（0 = 一直刷到点停止）", "loop_times", 2, 0, 999, true));
+        cFlow.addView(numRowInlineBare("整套流程循环几次", "loop_times", 2, 0, 999, true));
         cFlow.addView(cardNote("0 表示一直刷，直到你点「停止任务」。存图与日志会照常记录，方便回看每一轮。"));
         p.addView(cFlow);
 
