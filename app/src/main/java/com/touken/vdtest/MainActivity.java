@@ -2911,12 +2911,13 @@ public class MainActivity extends Activity {
             final int mode = i;
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.TOP);
-            row.setPadding(dp(2), dp(9), dp(2), dp(9));
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(2), dp(11), dp(2), dp(11));
 
             final WakeDot dot = new WakeDot();
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(21), dp(21));
-            dlp.setMargins(0, dp(1), 0, 0);
+            dlp.setMargins(0, 0, 0, 0);
+            dlp.gravity = Gravity.CENTER_VERTICAL;
             dot.setLayoutParams(dlp);
             dot.setClickable(false);   /* 点击交给整行处理，点圆点本身也算点这一行 */
             dots[i] = dot;
@@ -2931,7 +2932,8 @@ public class MainActivity extends Activity {
             TextView name = new TextView(this);
             name.setText(WAKE_MODE_NAME[i]);
             name.setTextSize(13);
-            name.setPadding(0, 0, 0, dp(2));
+            name.setPadding(0, 0, 0, 0);
+            name.setIncludeFontPadding(false);
             names[i] = name;
             col.addView(name);
 
