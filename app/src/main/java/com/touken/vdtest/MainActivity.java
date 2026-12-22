@@ -3341,14 +3341,19 @@ public class MainActivity extends Activity {
                每格宽度按名字字数分配（字多的格子更宽），这样长地名也能一行放下 */
             LinearLayout row = new LinearLayout(MainActivity.this);
             row.setOrientation(LinearLayout.HORIZONTAL);
+            /* 四格等宽；把这一行左右各外扩 10dp，用卡片内边距的位置换宽度，
+               统一字号下最长的「阿弥陀ヶ峰」也放得下 */
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.setMargins(dp(-10), 0, dp(-10), 0);
+            row.setLayoutParams(rlp);
             final TextView[] bs = new TextView[4];
             for (int i = 0; i < 4; i++) {
                 final int idx = i;
                 TextView b = chip(names[i]);
                 b.setSingleLine(true);
-                float w = Math.max(2f, names[i].length());
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, w);
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                 lp.setMargins(dp(2), dp(4), dp(2), dp(4));
                 b.setLayoutParams(lp);
                 b.setOnClickListener(v -> {
