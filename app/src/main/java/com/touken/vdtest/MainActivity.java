@@ -2865,18 +2865,23 @@ public class MainActivity extends Activity {
             pt.setColor(0x1A000000);
             c.drawCircle(cx, cy + r * 0.09f, base, pt);
 
-            /* 键身：左上亮、右下暗的球面渐变 */
+            /* 键身：选中就是实心玫粉，未选中是浅灰白 —— 一眼就能看出选的是哪个 */
+            pt.setStyle(android.graphics.Paint.Style.FILL);
+            pt.setShader(null);
+            pt.setColor(on ? C_MAIN : 0xFFF1ECEE);
+            c.drawCircle(cx, cy, base, pt);
+
+            /* 左上角一小块高光，做出球面凸起的感觉（不改主色） */
             pt.setShader(new android.graphics.RadialGradient(
-                    cx - base * 0.42f, cy - base * 0.46f, base * 1.8f,
-                    on ? 0xFFFFD4DF : 0xFFFFFFFF,
-                    on ? 0xFFC9788E : 0xFFE4DDE0,
+                    cx - base * 0.38f, cy - base * 0.42f, base * 1.05f,
+                    on ? 0x66FFFFFF : 0xAAFFFFFF, 0x00FFFFFF,
                     android.graphics.Shader.TileMode.CLAMP));
             c.drawCircle(cx, cy, base, pt);
             pt.setShader(null);
 
-            /* 外圈描边：选中玫粉深色，未选中浅灰 */
+            /* 外圈描边：选中用更深的玫粉，未选中浅灰 */
             pt.setStyle(android.graphics.Paint.Style.STROKE);
-            pt.setStrokeWidth(r * 0.11f);
+            pt.setStrokeWidth(r * 0.10f);
             pt.setColor(on ? 0xFFB04A63 : 0xFFCFC4C8);
             c.drawCircle(cx, cy, base, pt);
         }
