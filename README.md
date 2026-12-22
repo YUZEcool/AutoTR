@@ -114,5 +114,9 @@ takes no responsibility for any loss of account, data or device.
 
 ## License
 
-No license has been declared yet, which means all rights are reserved by the author.
-A license may be added in a future commit.
+Licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
+
+You may use, study, modify and redistribute this project. If you distribute a modified
+build, you must also publish its source under the same license and keep the original
+copyright notice. Builds published under a different name are not produced or endorsed by
+the original author.
