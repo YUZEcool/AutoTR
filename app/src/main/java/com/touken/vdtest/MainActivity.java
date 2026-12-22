@@ -3351,6 +3351,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < 4; i++) {
                 final int idx = i;
                 TextView b = chip(names[i]);
+                b.setTextSize(10);
                 b.setSingleLine(true);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                         LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
