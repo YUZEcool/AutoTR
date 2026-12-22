@@ -3343,7 +3343,12 @@ public class MainActivity extends Activity {
             for (int i = 0; i < 4; i++) {   /* 从左到右就是第 1~4 图 */
                 final int idx = i;
                 TextView b = chip(names[i]);
-                b.setTextSize(10);
+                /* 地名一律一行显示：不换行、字号压到 9，最长的「阿弥陀ヶ峰」「大阪冬の陣」也放得下 */
+                b.setTextSize(9);
+                b.setSingleLine(true);
+                b.setMaxLines(1);
+                b.setIncludeFontPadding(false);
+                b.setPadding(0, dp(9), 0, dp(9));
                 b.setOnClickListener(v -> {
                     for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == idx);
                     sp.edit().putInt(mapKey, idx).apply();
