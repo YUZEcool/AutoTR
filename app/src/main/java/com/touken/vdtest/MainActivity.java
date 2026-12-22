@@ -2956,7 +2956,7 @@ public class MainActivity extends Activity {
             btns[i] = b;
             row.addView(b);
         }
-        paintChipBtn(btns[at], true);
+        for (int k = 0; k < opts.length; k++) paintChipBtn(btns[k], k == at);
         c2.addView(row);
         c2.addView(cardNote("只在「登录本丸」时生效：超过这个时间还没进本丸，就停下、存图、不乱点。"
                 + "游戏冷启动慢、或者正卡在公告页，就往大了调；一般冷启动 15~25 秒就够。"));
@@ -3782,26 +3782,14 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    private void paintChipBtn(final TextView t, final boolean on) {
+    private void paintChipBtn(TextView t, boolean on) {
         if (t == null) return;
-        /* 冷启动时页面是"建好再挂到窗口上"的，挂上之前设的背景可能不跟着画出来
-           （现象：选中的那颗没粉色底、字是白的）。挂上窗口后再补画一次。 */
-        if (!t.isAttachedToWindow()) {
-            t.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                @Override public void onViewAttachedToWindow(View v) {
-                    v.removeOnAttachStateChangeListener(this);
-                    paintChipBtn(t, on);
-                }
-                @Override public void onViewDetachedFromWindow(View v) { }
-            });
-        }
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(9));
         g.setColor(on ? C_MAIN : 0xFFF2EEEF);
         t.setBackground(g);
         t.setTextColor(on ? Color.WHITE : 0xFF686266);
         t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
-        t.postInvalidateOnAnimation();
     }
 
     private TextView subTitle(String s) {
