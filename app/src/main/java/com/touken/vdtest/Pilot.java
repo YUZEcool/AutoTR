@@ -708,25 +708,34 @@ public class Pilot {
 
     /**
      * 时代选择页的两个页签。
-     * ① 合戦場：先判断当前选的是合戦場还是催物（灰底=合戦場已选），不是合戦場才点它。
-     * ② 過去 / 異去：按「出阵区域」参数点对应那颗，不管当前停在哪。
+     * ① 合戦場：先判断当前是合戦場还是催物(活动)，然后把「合戦場」点一次 —— 因为画面可能是活动页，
+     *    判错就会一直停在活动页，所以判断只用来记日志，落点一定要点到合戦場；点完复测一次。
+     * ② 過去 / 異去：按「出阵区域」参数点对应那颗。
      */
     private static void ensureEra(VdCore core, Cb cb) {
         Bitmap f = core.snapshot();
-        if (f == null) {
-            cb.log("  ↳ 页签①：抓帧失败，直接点「合戦場」");
-            tapB(core, State.P_CAT_BATTLE[0], State.P_CAT_BATTLE[1]);
-            sleep(1200);
-        } else {
+        if (f != null) {
             int c = State.cat(f);
             f.recycle();
-            if (c == State.CAT_BATTLE) {
-                cb.log("  ↳ 页签①：判断当前已是「合戦場」，不用切");
-            } else {
-                cb.log("  ↳ 页签①：判断当前是" + (c == State.CAT_EVENT ? "「催物(活动)」" : "看不准")
-                        + " → 点「合戦場」(" + State.P_CAT_BATTLE[0] + "," + State.P_CAT_BATTLE[1] + ")");
+            cb.log("  ↳ 页签①：判断当前是" + State.catText(c) + " → 点一次「合戦場」保证在普通图 ("
+                    + State.P_CAT_BATTLE[0] + "," + State.P_CAT_BATTLE[1] + ")");
+        } else {
+            cb.log("  ↳ 页签①：抓帧失败 → 直接点「合戦場」(" + State.P_CAT_BATTLE[0] + "," + State.P_CAT_BATTLE[1] + ")");
+        }
+        tapB(core, State.P_CAT_BATTLE[0], State.P_CAT_BATTLE[1]);
+        sleep(1500);
+
+        /* 复测：还在活动页就再点一次，避免卡在催物页往前走 */
+        Bitmap g = core.snapshot();
+        if (g != null) {
+            int c2 = State.cat(g);
+            g.recycle();
+            if (c2 != State.CAT_BATTLE) {
+                cb.log("  ↳ 页签①复测：" + State.catText(c2) + " → 再点一次「合戦場」");
                 tapB(core, State.P_CAT_BATTLE[0], State.P_CAT_BATTLE[1]);
                 sleep(1500);
+            } else {
+                cb.log("  ↳ 页签①复测：已在「合戦場」✔");
             }
         }
 
