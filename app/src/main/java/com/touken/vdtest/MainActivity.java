@@ -3321,8 +3321,10 @@ public class MainActivity extends Activity {
         });
         testRow.addView(btnChg);
         cCap.addView(testRow);
-        cCap.addView(cardNote("用法：游戏先停在「部隊選択」页、中间那块是「装备/刀装列」显示模式，再点上面的测试按钮。"
-                + "它会读六行気力 → 把気力最低（最累）那把拖到队长位 → 再读一遍确认；全过程写进运行日志，前后各存一张图在 shot 里。"));
+        cCap.addView(cardNote("用法：游戏先停在「部隊選択」页，再点上面的测试按钮。"
+                + "它会读六行気力 → 把気力最低（最累）那把拖到队长位 → 再读一遍确认。"
+                + "気力数字只在「装备/刀装列」和「数值表」两种显示模式里有，停在「部隊総合力」雷达页时它会自己点右上 ⇄ 切过去。"
+                + "全过程写进运行日志，前后各存一张图在 shot 里。"));
         p.addView(cCap);
 
         /* 卡片：出阵前先手入 */

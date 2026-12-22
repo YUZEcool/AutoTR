@@ -641,26 +641,35 @@ public class Pilot {
     /**
      * 测试用（不动主流程）：读当前部隊選択页六行的気力，
      * 按「気力最低 = 最累，并列取最上面」的规则，把那把刀拖到队长位，再复读一遍验证。
-     * 需要：游戏已经停在「部隊選択」页，且中间那块是「装备/刀装列」显示模式。
+     * 需要：游戏停在「部隊選択」页。显示模式若停在「部隊総合力」雷达页（那页没有気力数字），
+     * 会自动点右上 ⇄ 切到能读的模式再继续。
      */
     public static void testFatigue(VdCore core, Cb cb) {
         if (core == null || core.getDisplayId() < 0) { cb.log("测试换队长：虚拟屏还没起来，先建屏"); return; }
         cb.log("===== 测试：读気力 + 换队长 =====");
         core.capture("chg_before.png");
 
-        Bitmap b = core.snapshot();
-        if (b == null) { cb.log("抓帧失败：这块屏上没有画面"); return; }
+        int[] v = null;
         StringBuilder dbg = new StringBuilder();
-        int[] v = Fatigue.read(b, dbg);
-        b.recycle();
-        cb.log("  六行気力：" + Fatigue.show(v));
-        cb.log("  原始字形识别：" + dbg);
-
-        int unknown = 0;
-        for (int x : v) if (x < 0) unknown++;
-        if (unknown >= 3) {
-            cb.log("  ↳ 一半以上读不出 → 多半不在「装备/刀装列」模式，或没停在部隊選択页。停手，不拖拽。");
-            return;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            Bitmap b = core.snapshot();
+            if (b == null) { cb.log("抓帧失败：这块屏上没有画面"); return; }
+            dbg = new StringBuilder();
+            v = Fatigue.read(b, dbg);
+            b.recycle();
+            cb.log("  第 " + attempt + " 次读 · 六行気力：" + Fatigue.show(v));
+            cb.log("  原始字形识别：" + dbg);
+            int unknown = 0;
+            for (int x : v) if (x < 0) unknown++;
+            if (unknown < 3) break;
+            if (attempt == 3) {
+                cb.log("  ↳ 切了 3 次显示模式还是读不出 → 多半没停在部隊選択页。停手，不拖拽。");
+                return;
+            }
+            cb.log("  ↳ 读不出（気力数字只出现在「装备/刀装列」和「数值表」，雷达页没有）→ 点右上 ⇄ 换一个模式");
+            core.tapAt((int) Math.round(0.7707 * core.curWidth()), (int) Math.round(0.133 * core.curHeight()));
+            sleep(1200);
+            core.capture("chg_mode" + attempt + ".png");
         }
 
         int best = -1, bv = Integer.MAX_VALUE;
