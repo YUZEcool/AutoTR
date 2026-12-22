@@ -707,18 +707,32 @@ public class Pilot {
     }
 
     /**
-     * 时代选择页的两个页签：合戦場 是默认页，每次都点一下把它选回来；
-     * 過去 / 異去 按「出阵区域」参数点对应那颗。不再靠猜颜色判断有没有选中 —— 直接点，点完再走。
+     * 时代选择页的两个页签。
+     * ① 合戦場：先判断当前选的是合戦場还是催物（灰底=合戦場已选），不是合戦場才点它。
+     * ② 過去 / 異去：按「出阵区域」参数点对应那颗，不管当前停在哪。
      */
     private static void ensureEra(VdCore core, Cb cb) {
-        int[] cb0 = State.P_CAT_BATTLE;
-        cb.log("  ↳ 页签①：点「合戦場」（默认普通图）(" + cb0[0] + "," + cb0[1] + ")");
-        tapB(core, cb0[0], cb0[1]);
-        sleep(1200);
+        Bitmap f = core.snapshot();
+        if (f == null) {
+            cb.log("  ↳ 页签①：抓帧失败，直接点「合戦場」");
+            tapB(core, State.P_CAT_BATTLE[0], State.P_CAT_BATTLE[1]);
+            sleep(1200);
+        } else {
+            int c = State.cat(f);
+            f.recycle();
+            if (c == State.CAT_BATTLE) {
+                cb.log("  ↳ 页签①：判断当前已是「合戦場」，不用切");
+            } else {
+                cb.log("  ↳ 页签①：判断当前是" + (c == State.CAT_EVENT ? "「催物(活动)」" : "看不准")
+                        + " → 点「合戦場」(" + State.P_CAT_BATTLE[0] + "," + State.P_CAT_BATTLE[1] + ")");
+                tapB(core, State.P_CAT_BATTLE[0], State.P_CAT_BATTLE[1]);
+                sleep(1500);
+            }
+        }
 
         boolean iko = MODE == 1;
         int[] p = iko ? State.P_IKO : State.P_PAST;
-        cb.log("  ↳ 页签②：按出阵区域点「" + (iko ? "異去" : "過去") + "」(" + p[0] + "," + p[1] + ")");
+        cb.log("  ↳ 页签②：出阵区域=" + (iko ? "異去" : "過去") + " → 点对应按钮 (" + p[0] + "," + p[1] + ")");
         tapB(core, p[0], p[1]);
         sleep(1500);
     }
