@@ -124,9 +124,15 @@ public class Pilot {
             {0.248, 0.531}, {0.312, 0.706}, {0.378, 0.531}, {0.442, 0.706},
             {0.508, 0.531}, {0.571, 0.706}, {0.638, 0.531}, {0.701, 0.706}};
     static final double[][] MAP_CARDS = {
-            {0.236, 0.493}, {0.427, 0.493}, {0.617, 0.493}, {0.808, 0.493}};
+            {0.236, 0.402}, {0.427, 0.402}, {0.617, 0.402}, {0.808, 0.402}};
+    /* 異去：时代只有 維新 / 江戸 两格；地图页顶部多一行帰り提灯，整排卡往下挪，y 用 0.512 */
+    static final double[][] ERA_CARDS_IKYO = {{0.248, 0.531}, {0.316, 0.714}};
+    static final double[][] MAP_CARDS_IKYO = {
+            {0.236, 0.512}, {0.427, 0.512}, {0.617, 0.512}, {0.808, 0.512}};
     /** 当前选中的时代（0~7）/ 地图（0~3）；start() 时从 vd_pref 读一次，改了设置要重开自动驾驶 */
     public static int ERA = 0, MAP = 0;
+    /** 出阵区域：0=過去（默认，点 過去 页签）、1=異去（点 異去 页签） */
+    public static int MODE = 0;
 
     /* 给主界面状态卡看的实时字段（只读，不改任何流程逻辑） */
     public static volatile String LAST_PAGE = "-";
@@ -154,8 +160,10 @@ public class Pilot {
         if (core == null || core.getDisplayId() < 0) { cb.log("先建屏再开自动驾驶"); return; }
         try {
             android.content.SharedPreferences sp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
-            ERA = Math.max(0, Math.min(ERA_CARDS.length - 1, sp.getInt("era", 0)));
-            MAP = Math.max(0, Math.min(MAP_CARDS.length - 1, sp.getInt("map", 0)));
+            /* 出阵区域决定点 過去 还是 異去 页签，也决定时代/地图用哪一套卡坐标 */
+            MODE = sp.getInt("mode", 0) == 1 ? 1 : 0;
+            ERA = Math.max(0, Math.min(eraCards().length - 1, sp.getInt(MODE == 1 ? "era_ikyo" : "era", 0)));
+            MAP = Math.max(0, Math.min(mapCards().length - 1, sp.getInt(MODE == 1 ? "map_ikyo" : "map", 0)));
             int[] WTS = {45, 60, 90, 120};
             BOOT_TIMEOUT_SEC = WTS[Math.max(0, Math.min(WTS.length - 1, sp.getInt("wake_timeout", 0)))];
             /* 唤醒方式：0=启动游戏（只打开），1=登录本丸（打开并推到本丸） */
@@ -168,7 +176,7 @@ public class Pilot {
             CHG_ON = sp.getBoolean("chg_cap", true);
             CHG_EVERY = Math.max(1, Math.min(99, sp.getInt("chg_every", 1)));
         } catch (Throwable t) {
-            ERA = 0; MAP = 0;
+            MODE = 0; ERA = 0; MAP = 0;
         }
         SORTIE_CNT = 0;
         String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "奖励领取", "实时状态", "本丸资产"};
@@ -204,7 +212,8 @@ public class Pilot {
                 + (skip.length() == 0 ? "" : "　｜　勾了但还没做执行器、本次跳过：" + skip));
         cb.log("本次流程顺序：归位（目録 → 本丸 → 出陣）→ 合戦場 → 過去/異去 → 时代卡 → 決定 → 地域卡"
                 + " → 部隊選択 → 编成（换队长）→ いざ出陣 → 行軍 → 陣形選択 → 战斗 → 回城 → 轮间休息");
-        cb.log("作战目标：时代第 " + (ERA + 1) + " 张卡 / 地图第 " + (MAP + 1) + " 张卡"
+        cb.log("作战目标：出阵区域「" + (MODE == 1 ? "異去" : "過去") + "」／时代第 " + (ERA + 1)
+                + " 张卡 / 地图第 " + (MAP + 1) + " 张卡"
                 + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
         cb.log(CHG_ON
                 ? "换队长：出阵前按気力换（每 " + CHG_EVERY + " 次出阵换一次，第 1 次出阵必换）"
@@ -681,8 +690,12 @@ public class Pilot {
      * 点「设置里选中的那张卡」。era=true 走时代页 8 张卡，false 走地域页 4 张卡。
      * 日志把选的是第几张、点到哪、以及卡片坐标一起打出来，方便对着游戏核对。
      */
+    private static double[][] eraCards() { return MODE == 1 ? ERA_CARDS_IKYO : ERA_CARDS; }
+
+    private static double[][] mapCards() { return MODE == 1 ? MAP_CARDS_IKYO : MAP_CARDS; }
+
     private static void tapTarget(VdCore core, Cb cb, boolean isEra) {
-        double[][] cards = isEra ? ERA_CARDS : MAP_CARDS;
+        double[][] cards = isEra ? eraCards() : mapCards();
         int idx = isEra ? ERA : MAP;
         idx = Math.max(0, Math.min(cards.length - 1, idx));
         double[] p = cards[idx];
@@ -694,39 +707,20 @@ public class Pilot {
     }
 
     /**
-     * 时代选择页归位：目标固定为「合戦場 + 過去」（普通图、过去时代）。
-     * 这两个开关是互斥状态而不是页面，所以每帧采样像素判颜色；判不准就只记日志、不乱点。
+     * 时代选择页的两个页签：合戦場 是默认页，每次都点一下把它选回来；
+     * 過去 / 異去 按「出阵区域」参数点对应那颗。不再靠猜颜色判断有没有选中 —— 直接点，点完再走。
      */
     private static void ensureEra(VdCore core, Cb cb) {
-        Bitmap f = core.snapshot();
-        if (f == null) { cb.log("  ↳ 时代页归位：抓帧失败，跳过"); return; }
-        int c = State.cat(f);
-        f.recycle();
+        int[] cb0 = State.P_CAT_BATTLE;
+        cb.log("  ↳ 页签①：点「合戦場」（默认普通图）(" + cb0[0] + "," + cb0[1] + ")");
+        tapB(core, cb0[0], cb0[1]);
+        sleep(1200);
 
-        if (c == State.CAT_EVENT) {
-            cb.log("  ↳ 归位①：当前分类是「催物(活动)」→ 点「合戦場」切回普通图 (" + State.P_CAT_BATTLE[0] + "," + State.P_CAT_BATTLE[1] + ")");
-            tapB(core, State.P_CAT_BATTLE[0], State.P_CAT_BATTLE[1]);
-            sleep(1800);
-        } else if (c == State.CAT_BATTLE) {
-            cb.log("  ↳ 归位①：分类已是「合戦場」，不用切");
-        } else {
-            cb.log("  ↳ 归位①：分类看不准（既不像灰也不像红）→ 不动它");
-        }
-
-        Bitmap g = core.snapshot();
-        if (g == null) { cb.log("  ↳ 时代页归位：第二次抓帧失败，跳过"); return; }
-        int m = State.mode(g);
-        g.recycle();
-
-        if (m == State.MODE_IKO) {
-            cb.log("  ↳ 归位②：当前是「異去」→ 点「過去」切到过去 (" + State.P_PAST[0] + "," + State.P_PAST[1] + ")");
-            tapB(core, State.P_PAST[0], State.P_PAST[1]);
-            sleep(1800);
-        } else if (m == State.MODE_PAST) {
-            cb.log("  ↳ 归位②：模式已是「過去」，不用切");
-        } else {
-            cb.log("  ↳ 归位②：「過去/異去」看不准（两边亮度差不够）→ 不动它");
-        }
+        boolean iko = MODE == 1;
+        int[] p = iko ? State.P_IKO : State.P_PAST;
+        cb.log("  ↳ 页签②：按出阵区域点「" + (iko ? "異去" : "過去") + "」(" + p[0] + "," + p[1] + ")");
+        tapB(core, p[0], p[1]);
+        sleep(1500);
     }
 
     /* ===== 出阵前按気力换队长 ===== */
