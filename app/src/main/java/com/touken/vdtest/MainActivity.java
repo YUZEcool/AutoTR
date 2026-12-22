@@ -3973,25 +3973,66 @@ public class MainActivity extends Activity {
 
     /* ============ 存储目录：选择器 + 生效 ============ */
 
-    /** 选定并立即生效：写配置 → 建 log/ shot/ → 刷新界面 → 打日志 */
-    private void applyOutDir(String path, String why) {
-        if (path == null) return;
-        String p = path.trim();
+    /**
+     * 选好一层目录后的入口：在它下面建「AutoTR」子目录当根，
+     * 先弹窗说清「会删掉旧目录里的缓存」，确认了才动。
+     */
+    private void requestOutDir(String picked, String why) {
+        if (picked == null) return;
+        String p = picked.trim();
         if (!p.startsWith("/")) { toast("要用绝对路径（以 / 开头）"); return; }
         while (p.length() > 1 && p.endsWith("/")) p = p.substring(0, p.length() - 1);
+        final String root = ("/".equals(p) ? "" : p) + "/AutoTR";
+        final String old = VdCore.OUT_DIR;
+        if (root.equals(old)) { toast("已经就是这个目录了\n" + old); return; }
+        new AlertDialog.Builder(this)
+                .setTitle("恢复默认".equals(why) ? "恢复默认存储目录？" : "更改存储目录？")
+                .setMessage("新目录：\n" + root
+                        + "\n\n会自动在里面建好 AutoTR 文件夹，日志和截图都存进去。"
+                        + "\n\n同时会删掉旧目录：\n" + old
+                        + "\n里面的全部日志和截图（缓存文件）。"
+                        + "\n\n模板、配置、识别资源、流程文件都不在旧目录里，不受影响。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认更改", (d, w) -> applyOutDir(root, why, old))
+                .show();
+    }
+
+    /** 真正生效：建新根 → 删旧根里的缓存 → 写配置 → 建 log/ shot/ → 刷新界面 → 打日志 */
+    private void applyOutDir(String root, String why, String oldDir) {
         String err = null;
         try {
-            java.io.File d = new java.io.File(p);
-            if (!d.isDirectory() && !d.mkdirs()) err = "目录建不出来";
+            java.io.File d = new java.io.File(root);
+            if (!d.isDirectory() && !d.mkdirs()) err = "新目录建不出来";
         } catch (Throwable t) {
-            err = "目录用不了：" + t;
+            err = "新目录用不了：" + t;
         }
         if (err != null) {
-            VdService.logS("存储目录 · " + why + " 失败：" + p + " → " + err);
-            toast(err + "\n" + p);
+            VdService.logS("存储目录 · " + why + " 失败：" + root + " → " + err);
+            toast(err + "\n" + root);
             return;
         }
-        getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KEY_OUT_DIR, p).apply();
+
+        /* 删旧根：只在「/storage/emulated/0/」下面、且不是新目录的上级时才删 */
+        String del;
+        boolean safe = oldDir != null
+                && oldDir.startsWith("/storage/emulated/0/")
+                && oldDir.length() > "/storage/emulated/0/".length()
+                && !oldDir.equals(root) && !root.startsWith(oldDir + "/");
+        if (!safe) {
+            del = "旧目录不在可删范围，已跳过";
+        } else if (core != null) {
+            try {
+                String r = core.sh("rm -rf \"" + oldDir + "\" && echo DEL_OK");
+                del = r.contains("DEL_OK") ? "已删除" : ("删除失败：" + r);
+            } catch (Throwable t) {
+                del = "删除失败：" + t;
+            }
+        } else {
+            deleteTree(new java.io.File(oldDir));
+            del = "已删除";
+        }
+
+        getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KEY_OUT_DIR, root).apply();
         VdCore.initOutDir(this);
         String r = "";
         try {
@@ -4003,8 +4044,21 @@ public class MainActivity extends Activity {
         if (tvOutDir != null) tvOutDir.setText(VdCore.OUT_DIR);
         refreshSettings();
         VdService.logS("存储目录 · " + why + " → " + VdCore.OUT_DIR
-                + (r.contains("OK") ? "（log/ 与 shot/ 已就绪）" : "（建目录结果：" + r + "）"));
+                + "（旧目录 " + oldDir + " " + del + "；"
+                + (r.contains("OK") ? "log/ 与 shot/ 已就绪" : "建目录结果：" + r) + "）");
         toast("存储目录已改为\n" + VdCore.OUT_DIR);
+    }
+
+    /** 没有 shell 权限时用的递归删除 */
+    private void deleteTree(java.io.File f) {
+        if (f == null || !f.exists()) return;
+        try {
+            if (f.isDirectory()) {
+                java.io.File[] fs = f.listFiles();
+                if (fs != null) for (java.io.File c : fs) deleteTree(c);
+            }
+            f.delete();
+        } catch (Throwable ignored) {}
     }
 
     /** 列子目录：先用文件接口；列不出来再借 shell 列（.开头的隐藏目录不列） */
@@ -4116,7 +4170,7 @@ public class MainActivity extends Activity {
                 .setTitle("选择存储目录")
                 .setView(box)
                 .setNegativeButton("取消", null)
-                .setPositiveButton("选定此目录", (d, w) -> applyOutDir(cur[0], "手动更改"))
+                .setPositiveButton("选定此目录", (d, w) -> requestOutDir(cur[0], "手动更改"))
                 .show();
     }
 
@@ -4186,7 +4240,7 @@ public class MainActivity extends Activity {
         TextView change = miniBtn("更改目录", false);
         change.setOnClickListener(v -> showDirPicker());
         TextView reset = miniBtn("恢复默认", false);
-        reset.setOnClickListener(v -> applyOutDir("/storage/emulated/0/AutoTR", "恢复默认"));
+        reset.setOnClickListener(v -> requestOutDir("/storage/emulated/0", "恢复默认"));
         dirActs.addView(change);
         dirActs.addView(reset);
         dirRow.addView(dirActs);
