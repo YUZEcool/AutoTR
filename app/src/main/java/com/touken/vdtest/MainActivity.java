@@ -3035,10 +3035,11 @@ public class MainActivity extends Activity {
 
     /* ================= 部队出阵：参数页（全部装在卡片里） ================= */
 
-    private static final String[] ERA_NAMES = {"時代一 維新の記憶", "時代二 江戸の記憶", "時代三 織豊の記憶",
+    /** 過去：8 个时代 */
+    private static final String[] ERA_PAST = {"時代一 維新の記憶", "時代二 江戸の記憶", "時代三 織豊の記憶",
             "時代四 戦国の記憶", "時代五 武家の記憶", "時代六 池田屋の記憶", "時代七 延享の記憶",
             "時代八 青野原の記憶"};
-    private static final String[][] ERA_MAPS = {
+    private static final String[][] MAPS_PAST = {
             {"函館", "会津", "宇都宮", "鳥羽"},
             {"鳥羽", "江戸", "江戸元禄", "大阪"},
             {"関ヶ原", "本能寺", "越前", "安土"},
@@ -3047,6 +3048,30 @@ public class MainActivity extends Activity {
             {"市中", "三条大橋", "池田屋二階", "池田屋一階"},
             {"江戸新橋", "江戸白金台", "江戸城下", "江戸城内"},
             {"阿弥陀ヶ峰", "上田城", "青野原", "五条"}};
+    /** 異去：只有 維新の記憶 / 江戸の記憶 两个时代 */
+    private static final String[] ERA_IKYO = {"維新の記憶", "江戸の記憶"};
+    private static final String[][] MAPS_IKYO = {
+            {"函館", "会津", "宇都宮", "鳥羽"},
+            {"鳥羽", "江戸", "江戸元禄", "大阪冬の陣"}};
+    private static final String[] ERA_NUM = {"一", "二", "三", "四", "五", "六", "七", "八"};
+
+    private int eraCount(int mode) {
+        return mode == 0 ? ERA_PAST.length : ERA_IKYO.length;
+    }
+
+    /** 卡片上只写记忆名，不再带「时代一 / 时代二」这种编号 */
+    private String eraLabel(int mode, int i) {
+        String n = mode == 0 ? ERA_PAST[i].substring(4) : ERA_IKYO[i];   /* 維新の記憶 */
+        return n.length() > 3 ? n.substring(0, 3) + "\n" + n.substring(3) : n;
+    }
+
+    private String eraFullName(int mode, int i) {
+        return mode == 0 ? ERA_PAST[i] : ERA_IKYO[i];
+    }
+
+    private String[] eraMaps(int mode, int i) {
+        return mode == 0 ? MAPS_PAST[i] : MAPS_IKYO[i];
+    }
     private static final String[] FORM_NAMES = {"鱼鳞", "横队", "雁行", "鹤翼", "方阵", "逆行"};
 
     /** 「部队出阵」页：出阵目标 / 部队 / 出阵前手入 / 流程 / 战斗，五张卡片 */
@@ -3076,36 +3101,28 @@ public class MainActivity extends Activity {
         c1.addView(mrow);
 
         c1.addView(cardTitle("选择时代"));
-        final MapHolder[] holderRef = new MapHolder[1];
-        final TextView[] eraB = new TextView[8];
-        for (int row = 0; row < 2; row++) {
-            LinearLayout rr = new LinearLayout(this);
-            rr.setOrientation(LinearLayout.HORIZONTAL);
-            for (int col = 0; col < 4; col++) {
-                final int i = row * 4 + col;
-                TextView b = chip("时代" + "一二三四五六七八".charAt(i) + "\n" + ERA_NAMES[i].substring(4, 6));
-                b.setTextSize(11);
-                b.setOnClickListener(v -> {
-                    for (int k = 0; k < 8; k++) paintChipBtn(eraB[k], k == i);
-                    sp.edit().putInt("era", i).apply();
-                    Pilot.ERA = i;
-                    saveSortie("时代", ERA_NAMES[i]);
-                    if (holderRef[0] != null) holderRef[0].fill(i);   /* 地图跟着时代换一整套 */
-                });
-                eraB[i] = b;
-                rr.addView(b);
-            }
-            c1.addView(rr);
-        }
-        int curEra = sp.getInt("era", 0);
-        for (int k = 0; k < 8; k++) paintChipBtn(eraB[k], k == curEra);
+        LinearLayout eraBox = new LinearLayout(this);
+        eraBox.setOrientation(LinearLayout.VERTICAL);
+        c1.addView(eraBox);
 
         c1.addView(cardTitle("选择地图"));
         LinearLayout mapBox = new LinearLayout(this);
         mapBox.setOrientation(LinearLayout.VERTICAL);
-        holderRef[0] = new MapHolder(mapBox);
-        holderRef[0].fill(curEra);
         c1.addView(mapBox);
+
+        final TargetHolder tgt = new TargetHolder(eraBox, mapBox);
+        tgt.fill(curMode);
+
+        /* 换区域要把时代、地图整套换掉：過去 8 个时代，異去 只有 2 个 */
+        for (int k = 0; k < 2; k++) {
+            final int idx = k;
+            modeB[k].setOnClickListener(v -> {
+                for (int j = 0; j < 2; j++) paintChipBtn(modeB[j], j == idx);
+                sp.edit().putInt("mode", idx).apply();
+                saveSortie("出阵区域", idx == 0 ? "過去" : "異去");
+                tgt.fill(idx);
+            });
+        }
         p.addView(c1);
 
         /* ---------- 卡片二：部队 ---------- */
@@ -3291,36 +3308,72 @@ public class MainActivity extends Activity {
         p.addView(warn);
     }
 
-    /** 地图按钮会随时代变，所以单独抽出来，换时代时整行重画 */
-    private class MapHolder {
-        private final LinearLayout box;
+    /** 时代 / 地图两段会随「過去 / 異去」整套变，抽成一个整体，切换时重建 */
+    private class TargetHolder {
+        private final LinearLayout eraBox, mapBox;
 
-        MapHolder(LinearLayout box) {
-            this.box = box;
+        TargetHolder(LinearLayout eraBox, LinearLayout mapBox) {
+            this.eraBox = eraBox;
+            this.mapBox = mapBox;
         }
 
-        void fill(final int era) {
-            box.removeAllViews();
+        void fill(final int mode) {
             final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
-            int cur = sp.getInt("map", 0);
+            final String eraKey = mode == 0 ? "era" : "era_ikyo";
+            int n = eraCount(mode);
+            int curEra = Math.max(0, Math.min(n - 1, sp.getInt(eraKey, 0)));
+
+            eraBox.removeAllViews();
+            final TextView[] bs = new TextView[n];
+            int perRow = mode == 0 ? 4 : 2;   /* 過去一行四张，異去只有两张就一行两块 */
+            for (int r = 0; r * perRow < n; r++) {
+                LinearLayout row = new LinearLayout(MainActivity.this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                for (int cIdx = 0; cIdx < perRow && r * perRow + cIdx < n; cIdx++) {
+                    final int i = r * perRow + cIdx;
+                    TextView b = chip(eraLabel(mode, i));
+                    b.setTextSize(11);
+                    b.setOnClickListener(v -> {
+                        for (int k = 0; k < n; k++) paintChipBtn(bs[k], k == i);
+                        sp.edit().putInt(eraKey, i).apply();
+                        if (mode == 0) Pilot.ERA = i;
+                        saveSortie("时代", eraFullName(mode, i) + (mode == 0 ? "" : "（異去）"));
+                        fillMaps(mode, i);
+                    });
+                    bs[i] = b;
+                    row.addView(b);
+                }
+                eraBox.addView(row);
+            }
+            for (int k = 0; k < n; k++) paintChipBtn(bs[k], k == curEra);
+            fillMaps(mode, curEra);
+        }
+
+        void fillMaps(final int mode, final int era) {
+            final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+            final String mapKey = mode == 0 ? "map" : "map_ikyo";
+            final String[] names = eraMaps(mode, era);
+            int curMap = Math.max(0, Math.min(3, sp.getInt(mapKey, 0)));
+
+            mapBox.removeAllViews();
+            LinearLayout row = new LinearLayout(MainActivity.this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
             final TextView[] bs = new TextView[4];
-            LinearLayout rr = new LinearLayout(MainActivity.this);
-            rr.setOrientation(LinearLayout.HORIZONTAL);
             for (int i = 0; i < 4; i++) {   /* 从左到右就是第 1~4 图 */
-                TextView b = chip(ERA_MAPS[era][i]);
-                b.setTextSize(10);
                 final int idx = i;
+                TextView b = chip(names[i]);
+                b.setTextSize(10);
                 b.setOnClickListener(v -> {
                     for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == idx);
-                    sp.edit().putInt("map", idx).apply();
-                    Pilot.MAP = idx;
-                    saveSortie("地图", "第" + (idx + 1) + "图 " + ERA_MAPS[era][idx]);
+                    sp.edit().putInt(mapKey, idx).apply();
+                    if (mode == 0) Pilot.MAP = idx;
+                    saveSortie("地图", "第" + (idx + 1) + "图 " + names[idx]);
                 });
                 bs[i] = b;
-                rr.addView(b);
+                row.addView(b);
             }
-            box.addView(rr);
-            for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == cur);
+            mapBox.addView(row);
+            for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == curMap);
         }
     }
 
