@@ -379,22 +379,31 @@ public class VdService extends Service {
             android.graphics.RectF barRect =
                     new android.graphics.RectF(barL, barT, barL + barW, barT + barH);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xFF1C1C1C);
+            /* 轨道：上浅下深的竖向渐变，做出一点凹槽感，不再是一块死板的纯色 */
+            p.setShader(new android.graphics.LinearGradient(0, barT, 0, barT + barH,
+                    0xFF2A2A2A, 0xFF121212, android.graphics.Shader.TileMode.CLAMP));
             c.drawRoundRect(barRect, barR2, barR2, p);
+            p.setShader(null);
 
             float knob = barH * 0.86f;
             float knobX = barL + (barH - knob) / 2f + dragX;
             float knobCx = knobX + knob / 2f;
-            float fillR = Math.min(barL + barW, knobCx + knob / 2f);
+            /* 填充右端停在圆钮圆心，用整条轨道高度的半圆收口，把圆钮包在里面 */
+            float fillRight = Math.min(barL + barW, knobCx);
+            float fillA = Math.min(1f, dragX / (barH * 0.5f));
 
-            /* 滑过的这一段填成主色，把底下的文字盖掉，形成“被擦除”的效果 */
             if (dragX > 0.5f) {
                 android.graphics.Path barPath = new android.graphics.Path();
                 barPath.addRoundRect(barRect, barR2, barR2, android.graphics.Path.Direction.CW);
                 int save1 = c.save();
                 c.clipPath(barPath);
-                p.setColor(0xFFC9788E);
-                c.drawRect(barL, barT, fillR, barT + barH, p);
+                /* 填充：左浅右浓的横向渐变 + 随拖动淡入，避免一下子糊上一块深色 */
+                int a0 = (int) (0xB0 * fillA) << 24, a1 = (int) (0xF0 * fillA) << 24;
+                p.setShader(new android.graphics.LinearGradient(barL, 0, Math.max(barL + 1f, fillRight), 0,
+                        a0 | 0xFFE7B3C1, a1 | 0xFFC9788E, android.graphics.Shader.TileMode.CLAMP));
+                android.graphics.RectF fr = new android.graphics.RectF(barL, barT, fillRight, barT + barH);
+                c.drawRoundRect(fr, barR2, barR2, p);
+                p.setShader(null);
                 c.restoreToCount(save1);
             }
 
@@ -404,13 +413,20 @@ public class VdService extends Service {
             p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
             p.setColor(0xFFAEAEAE);
             int save2 = c.save();
-            c.clipRect(fillR, barT, barL + barW, barT + barH);
+            c.clipRect(fillRight, barT, barL + barW, barT + barH);
             c.drawText("向 右 滑 动 解 锁", barL + barW * 0.58f, barT + barH * 0.63f, p);
             c.restoreToCount(save2);
 
-            /* 圆钮压在填充之上，拖动时提亮 */
-            p.setColor(dragX > 0f ? 0xFFF7EFF2 : 0xFF969696);
+            /* 圆钮：先垫一层淡淡的投影，再画球面渐变的实体，看起来是凸起的 */
+            p.setColor(0x33000000);
+            c.drawCircle(knobCx, barT + barH / 2f + barH * 0.045f, knob / 2f, p);
+            p.setShader(new android.graphics.RadialGradient(
+                    knobCx - knob * 0.18f, barT + barH / 2f - knob * 0.22f, knob * 0.85f,
+                    dragX > 0f ? 0xFFFFFFFF : 0xFFD8D8D8,
+                    dragX > 0f ? 0xFFE6D3D9 : 0xFF9A9A9A,
+                    android.graphics.Shader.TileMode.CLAMP));
             c.drawCircle(knobCx, barT + barH / 2f, knob / 2f, p);
+            p.setShader(null);
 
             p.setTextAlign(Paint.Align.CENTER);
             p.setColor(0xFF8A5566);
