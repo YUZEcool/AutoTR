@@ -3113,23 +3113,49 @@ public class MainActivity extends Activity {
     private void buildEventPanel(LinearLayout p) {
         final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
 
-        /* 卡片：活动选择 */
+        /* 卡片：活动选择（标题和当前活动同一行，选中值用主题粉色） */
         LinearLayout cAct = subCard();
-        cAct.addView(cardTitle("活动选择"));
+        LinearLayout actRow = new LinearLayout(this);
+        actRow.setOrientation(LinearLayout.HORIZONTAL);
+        actRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView actLabel = new TextView(this);
+        actLabel.setText("活动选择");
+        actLabel.setTextSize(13);
+        actLabel.setTypeface(null, Typeface.BOLD);
+        actLabel.setTextColor(C_TITLE);
+        actLabel.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        actRow.addView(actLabel);
+
         final int curKind = Math.max(0, Math.min(EV_KINDS.length - 1, sp.getInt("ev_kind", 0)));
-        final TextView actBtn = chip(EV_KINDS[curKind] + "  ▾");
-        actBtn.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        actBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("选择活动")
-                .setItems(EV_KINDS, (d, which) -> {
-                    actBtn.setText(EV_KINDS[which] + "  ▾");
-                    sp.edit().putInt("ev_kind", which).apply();
-                    evSave("活动选择", EV_KINDS[which]);
-                })
-                .show());
-        cAct.addView(actBtn);
-        cAct.addView(cardNote("点上面这一格切换活动，暂时只列了这四个。"));
+        final TextView actVal = new TextView(this);
+        actVal.setText(EV_KINDS[curKind] + "  ▾");
+        actVal.setTextSize(13);
+        actVal.setTypeface(null, Typeface.BOLD);
+        actVal.setTextColor(C_MAIN_D);
+        actVal.setSingleLine(true);
+        actVal.setGravity(Gravity.CENTER_VERTICAL);
+        actVal.setPadding(dp(6), dp(6), dp(2), dp(6));
+        actVal.setOnClickListener(v -> {
+            String[] items = new String[EV_KINDS.length];
+            int now = Math.max(0, Math.min(EV_KINDS.length - 1,
+                    sp.getInt("ev_kind", 0)));
+            for (int i = 0; i < EV_KINDS.length; i++) {
+                items[i] = EV_KINDS[i] + (i == now ? "（当前）" : "");
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("选择活动")
+                    .setItems(items, (d, which) -> {
+                        actVal.setText(EV_KINDS[which] + "  ▾");
+                        sp.edit().putInt("ev_kind", which).apply();
+                        evSave("活动选择", EV_KINDS[which]);
+                    })
+                    .show();
+        });
+        actRow.addView(actVal);
+        cAct.addView(actRow);
+        cAct.addView(cardNote("点右侧这一格切换活动，暂时只列了这四个。"));
         p.addView(cAct);
 
         /* 卡片：難易度 */
