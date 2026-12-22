@@ -138,7 +138,9 @@ public class Pilot {
             MAP = Math.max(0, Math.min(MAP_CARDS.length - 1, sp.getInt("map", 0)));
             int[] WTS = {45, 60, 90, 120};
             BOOT_TIMEOUT_SEC = WTS[Math.max(0, Math.min(WTS.length - 1, sp.getInt("wake_timeout", 0)))];
-            BOOT_PUSH = sp.getBoolean("wake_on", true) && sp.getBoolean("wake_boot", true);
+            /* 唤醒方式：0=启动软件（只打开），1=登录本丸（打开并推到本丸） */
+            int wm = sp.getInt("wake_mode", 1);
+            BOOT_PUSH = sp.getBoolean("wake_on", true) && (wm != 0);
         } catch (Throwable t) {
             ERA = 0; MAP = 0;
         }
