@@ -3059,22 +3059,6 @@ public class MainActivity extends Activity {
         return mode == 0 ? ERA_PAST.length : ERA_IKYO.length;
     }
 
-    /** 单行文字兜底：按控件实际可用宽度逐级缩字号（11dp→8dp），保证不截断 */
-    private void fitChipText(final TextView v, final int maxDp, final int minDp) {
-        v.post(new Runnable() {
-            public void run() {
-                CharSequence cs = v.getText();
-                if (cs == null || cs.length() == 0) return;
-                int avail = v.getWidth() - v.getPaddingLeft() - v.getPaddingRight();
-                if (avail <= 0) return;
-                for (int sz = maxDp; sz >= minDp; sz--) {
-                    v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, sz);
-                    if (v.getPaint().measureText(cs.toString()) <= avail) return;
-                }
-            }
-        });
-    }
-
     /** 卡片上：第一行「时代X」，第二行只写地名（去掉「の記憶 / 記憶」） */
     private String eraLabel(int mode, int i) {
         String base = (mode == 0 ? ERA_PAST[i].substring(4) : ERA_IKYO[i])
@@ -3365,14 +3349,14 @@ public class MainActivity extends Activity {
             final TextView[] bs = new TextView[4];
             for (int i = 0; i < 4; i++) {
                 final int idx = i;
+                /* 一行的宽度是固定的：卡片内宽 - 卡片内边距 - 四格间距，四格各占 1/4。
+                   这块可用宽度 ≈ 70dp，五个汉字按 9dp 算约 45dp，留足余量，
+                   所以字号直接固定 9dp（dp 单位不受系统字体放大影响），不再做自适应 */
                 TextView b = chip(names[i]);
-                /* 字号按物理 dp 给死，不受系统「字体大小」放大影响；
-                   排完版再按实际宽度兜底，保证最长的地名也不截断 */
-                b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 11f);
+                b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 9f);
                 b.setSingleLine(true);
                 b.setIncludeFontPadding(false);
                 b.setPadding(0, dp(8), 0, dp(8));
-                fitChipText(b, dp(11), dp(8));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                         LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                 lp.setMargins(dp(2), dp(4), dp(2), dp(4));
