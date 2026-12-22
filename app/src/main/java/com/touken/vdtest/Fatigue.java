@@ -25,6 +25,10 @@ public class Fatigue {
 
     /** 気力数字区：x 845~985，第一行 y 从 343 起，行距 168（都是 2772x1280 下的像素） */
     private static final double KX0 = 0.304834, KX1 = 0.355339;
+    /** 「部隊総合力」雷达页：每种数值右移一列，気力数字整体右移 244px（基准宽 2772） */
+    private static final double KX0_RADAR = 0.394661, KX1_RADAR = 0.444084;
+    /** 显示模式：0 = 装备/刀装列、数值表（同一处）；1 = 部隊総合力雷达页 */
+    public static final int MODE_MAIN = 0, MODE_RADAR = 1;
     private static final double KY0 = 0.267969, KY_STEP = 0.131250, KH = 0.020313;
 
     private static final int MW = 20, MH = 24;
@@ -50,13 +54,18 @@ public class Fatigue {
      * dbg 里会写上每行原始识别结果（例如 "100/100 100/100 ... 85/100"），方便日志对照。
      */
     public static int[] read(Bitmap b, StringBuilder dbg) {
+        return read(b, dbg, MODE_MAIN);
+    }
+
+    public static int[] read(Bitmap b, StringBuilder dbg, int mode) {
         int[] out = new int[N];
         java.util.Arrays.fill(out, -1);
         if (b == null || b.isRecycled()) return out;
 
         int W = b.getWidth(), H = b.getHeight();
-        double sx = W / 2772.0, sy = H / 1280.0;
-        int x0 = (int) Math.round(KX0 * W), x1 = (int) Math.round(KX1 * W);
+        double kx0 = (mode == MODE_RADAR) ? KX0_RADAR : KX0;
+        double kx1 = (mode == MODE_RADAR) ? KX1_RADAR : KX1;
+        int x0 = (int) Math.round(kx0 * W), x1 = (int) Math.round(kx1 * W);
         int bh = Math.max(12, (int) Math.round(KH * H));
 
         for (int k = 0; k < N; k++) {

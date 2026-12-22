@@ -641,8 +641,8 @@ public class Pilot {
     /**
      * 测试用（不动主流程）：读当前部隊選択页六行的気力，
      * 按「気力最低 = 最累，并列取最上面」的规则，把那把刀拖到队长位，再复读一遍验证。
-     * 需要：游戏停在「部隊選択」页。显示模式若停在「部隊総合力」雷达页（那页没有気力数字），
-     * 会自动点右上 ⇄ 切到能读的模式再继续。
+     * 需要：游戏停在「部隊選択」页。三种显示模式都有気力数字，雷达页数字整体右移一列，
+     * 已内置两套几何分别去试；两套都读不出才点右上 ⇄ 换模式再试。
      */
     public static void testFatigue(VdCore core, Cb cb) {
         if (core == null || core.getDisplayId() < 0) { cb.log("测试换队长：虚拟屏还没起来，先建屏"); return; }
@@ -650,27 +650,46 @@ public class Pilot {
         core.capture("chg_before.png");
 
         int[] v = null;
-        StringBuilder dbg = new StringBuilder();
+        boolean bossV2 = false;   /* 首次读用的是雷达页几何吗 */
         for (int attempt = 1; attempt <= 3; attempt++) {
             Bitmap b = core.snapshot();
             if (b == null) { cb.log("抓帧失败：这块屏上没有画面"); return; }
-            dbg = new StringBuilder();
-            v = Fatigue.read(b, dbg);
+            StringBuilder d0 = new StringBuilder();
+            int[] a = Fatigue.read(b, d0, Fatigue.MODE_MAIN);
+            int u0 = 0;
+            for (int x : a) if (x < 0) u0++;
+            if (u0 < 3) {
+                cb.log("  第 " + attempt + " 次读 · 六行気力：" + Fatigue.show(a));
+                cb.log("  原始字形识别：" + d0);
+                v = a;
+                bossV2 = false;
+                break;
+            }
+            StringBuilder d1 = new StringBuilder();
+            int[] c = Fatigue.read(b, d1, Fatigue.MODE_RADAR);
+            int u1 = 0;
+            for (int x : c) if (x < 0) u1++;
             b.recycle();
-            cb.log("  第 " + attempt + " 次读 · 六行気力：" + Fatigue.show(v));
-            cb.log("  原始字形识别：" + dbg);
-            int unknown = 0;
-            for (int x : v) if (x < 0) unknown++;
-            if (unknown < 3) break;
+            if (u1 < 3) {
+                cb.log("  第 " + attempt + " 次读 · 按雷达页几何 · 六行気力：" + Fatigue.show(c));
+                cb.log("  原始字形识别：" + d1);
+                v = c;
+                bossV2 = true;
+                break;
+            }
+            cb.log("  第 " + attempt + " 次读：两种几何都读不出（装备列/数值表：" + Fatigue.show(a)
+                    + " ｜ 雷达页：" + Fatigue.show(c) + "）");
+            cb.log("  原始字形识别：" + d0 + " ｜ " + d1);
             if (attempt == 3) {
                 cb.log("  ↳ 切了 3 次显示模式还是读不出 → 多半没停在部隊選択页。停手，不拖拽。");
                 return;
             }
-            cb.log("  ↳ 读不出（気力数字只出现在「装备/刀装列」和「数值表」，雷达页没有）→ 点右上 ⇄ 换一个模式");
+            cb.log("  ↳ 三种模式都不像 → 点右上 ⇄ 换一个模式再试");
             core.tapAt((int) Math.round(0.7707 * core.curWidth()), (int) Math.round(0.133 * core.curHeight()));
             sleep(1200);
             core.capture("chg_mode" + attempt + ".png");
         }
+        if (v == null) { cb.log("  ↳ 没读到気力，停手"); return; }
 
         int best = -1, bv = Integer.MAX_VALUE;
         for (int i = 0; i < 6; i++) if (v[i] >= 0 && v[i] < bv) { bv = v[i]; best = i; }  /* 取最小；严格小于 → 并列保留最上面 */
@@ -690,7 +709,12 @@ public class Pilot {
         Bitmap b2 = core.snapshot();
         if (b2 == null) { cb.log("  换完抓帧失败"); return; }
         StringBuilder d2 = new StringBuilder();
-        int[] v2 = Fatigue.read(b2, d2);
+        int[] v2 = Fatigue.read(b2, d2, bossV2 ? Fatigue.MODE_RADAR : Fatigue.MODE_MAIN);
+        if (v2[0] < 0) {   /* 复读一次另一种几何，避免换完刚好被切到别的显示模式 */
+            StringBuilder d3 = new StringBuilder();
+            int[] alt = Fatigue.read(b2, d3, bossV2 ? Fatigue.MODE_MAIN : Fatigue.MODE_RADAR);
+            if (alt[0] >= 0) { v2 = alt; d2 = d3; }
+        }
         b2.recycle();
         cb.log("  换完再读：" + Fatigue.show(v2));
         cb.log("  原始字形识别：" + d2);
