@@ -3059,6 +3059,22 @@ public class MainActivity extends Activity {
         return mode == 0 ? ERA_PAST.length : ERA_IKYO.length;
     }
 
+    /** 单行文字兜底：按控件实际可用宽度逐级缩字号（11dp→8dp），保证不截断 */
+    private void fitChipText(final TextView v, final int maxDp, final int minDp) {
+        v.post(new Runnable() {
+            public void run() {
+                CharSequence cs = v.getText();
+                if (cs == null || cs.length() == 0) return;
+                int avail = v.getWidth() - v.getPaddingLeft() - v.getPaddingRight();
+                if (avail <= 0) return;
+                for (int sz = maxDp; sz >= minDp; sz--) {
+                    v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, sz);
+                    if (v.getPaint().measureText(cs.toString()) <= avail) return;
+                }
+            }
+        });
+    }
+
     /** 卡片上：第一行「时代X」，第二行只写地名（去掉「の記憶 / 記憶」） */
     private String eraLabel(int mode, int i) {
         String base = (mode == 0 ? ERA_PAST[i].substring(4) : ERA_IKYO[i])
@@ -3341,18 +3357,22 @@ public class MainActivity extends Activity {
                每格宽度按名字字数分配（字多的格子更宽），这样长地名也能一行放下 */
             LinearLayout row = new LinearLayout(MainActivity.this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            /* 四格等宽；把这一行左右各外扩 10dp，用卡片内边距的位置换宽度，
-               统一字号下最长的「阿弥陀ヶ峰」也放得下 */
+            /* 四格等宽，整行收在卡片内，不再外扩（外扩会顶出卡片边框） */
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rlp.setMargins(dp(-10), 0, dp(-10), 0);
+            rlp.setMargins(0, dp(1), 0, 0);
             row.setLayoutParams(rlp);
             final TextView[] bs = new TextView[4];
             for (int i = 0; i < 4; i++) {
                 final int idx = i;
                 TextView b = chip(names[i]);
-                b.setTextSize(10);
+                /* 字号按物理 dp 给死，不受系统「字体大小」放大影响；
+                   排完版再按实际宽度兜底，保证最长的地名也不截断 */
+                b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 11f);
                 b.setSingleLine(true);
+                b.setIncludeFontPadding(false);
+                b.setPadding(0, dp(8), 0, dp(8));
+                fitChipText(b, dp(11), dp(8));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                         LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                 lp.setMargins(dp(2), dp(4), dp(2), dp(4));
