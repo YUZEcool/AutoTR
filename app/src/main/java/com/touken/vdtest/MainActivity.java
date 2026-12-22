@@ -1786,10 +1786,12 @@ public class MainActivity extends Activity {
     private boolean blockWhenEditing() {
         if (editTasks) {
             VdService.logS("操作被忽略：正在编辑任务（其他区域已变暗）");
+            toast("正在编辑任务，先点「完成」再开始");
             return true;
         }
         if (cfgMgrOpen) {
             VdService.logS("操作被忽略：正在配置管理（其他区域已变暗）");
+            toast("正在配置管理，先关掉再开始");
             return true;
         }
         return false;
@@ -4293,6 +4295,8 @@ public class MainActivity extends Activity {
     /* ======================= 开始 / 停止 ======================= */
 
     private void togglePilot() {
+        VdService.logS("点了按钮：当前 running=" + Pilot.running + "、starting=" + starting
+                + " → " + ((Pilot.running || starting) ? "按停止处理" : "按开始处理"));
         /* 运行中、或还在启动过程中，都算「可以停」：点一下立刻停 */
         if (Pilot.running || starting) {
             boolean wasRunning = Pilot.running;
@@ -4331,6 +4335,7 @@ public class MainActivity extends Activity {
                 if (!starting) { VdService.logS("启动被取消，退出"); return; }
                 if (!core.shizukuReady()) {
                     VdService.logS("开始任务失败：Shizuku 没授权 → 首页「Shizuku」那行去授权");
+                    toast("Shizuku 没授权，去首页「Shizuku」那行授权");
                     starting = false;
                     ui.post(() -> { paintChip("已停止", C_BAD); paintStartBtn(); });
                     return;

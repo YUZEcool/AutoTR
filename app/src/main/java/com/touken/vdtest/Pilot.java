@@ -291,7 +291,12 @@ public class Pilot {
                 }
                 step++;
                 Bitmap f = core.snapshot();
-                if (f == null) { sleep(800); continue; }
+                if (f == null) {
+                    /* 抓不到帧就静默转圈的话，界面上看就是“点了没反应”，所以每 10 次必须留一行 */
+                    if (step % 10 == 1) cb.log("第 " + step + " 步：抓不到虚拟屏画面（屏还没出图 / 游戏没在虚拟屏上）→ 等 800ms 再抓");
+                    sleep(800);
+                    continue;
+                }
                 List<Matcher.Hit> all = Matcher.all(f, tpls, S);
                 if (all.isEmpty()) { f.recycle(); cb.log("没有模板可用"); break; }
 
