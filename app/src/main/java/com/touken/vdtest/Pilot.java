@@ -135,6 +135,20 @@ public class Pilot {
     public static int MODE = 0;
     /** 战斗连点：开关 tap_auto、间隔 tap_gap（秒，界面 0.1~5）；认不出又画面在动时就按这个间隔点屏幕底部 */
     /** 流程三参数：经过战斗点次数、轮与轮之间休息（秒）、整套流程循环几次（0=一直刷） */
+    /**
+     * 战斗点判定用的地图节点表（阿津賀志山·原松山，2772x1280 实测，比例坐标）。
+     * 第三列：2=红点(boss)、1=紫点(战斗)、0=绿/灰(不打架)。颜色每帧现场采样再确认，表里只作参考与节点索引。
+     */
+    static final double[][] MAP_AZ = {
+            {0.7160, 0.3084, 0}, {0.7450, 0.3372, 1}, {0.7833, 0.2965, 1}, {0.7843, 0.3642, 1},
+            {0.8287, 0.3394, 1}, {0.8373, 0.2887, 1}, {0.8965, 0.2735, 1}, {0.8748, 0.3318, 1},
+            {0.9219, 0.3523, 0}, {0.8217, 0.4030, 1}, {0.8774, 0.4418, 1}, {0.8533, 0.3912, 2},
+            {0.7824, 0.4452, 0}, {0.8262, 0.4785, 1}, {0.9114, 0.4769, 1}};
+    /** 上一次旗子停靠的节点号、以及是否已经为它计过点（同一节点只计一次） */
+    static int lastFlagNode = -1, countedNode = -1;
+    /** 旗子模板（assets/tpl/旗.png），loop 开始时填好，供 countByFlag 用 */
+    static List<Matcher.Tpl> FLAG_TPL = new ArrayList<>();
+
     /** 行軍页右侧两个六边形按钮（实测 2772x1280）：本丸へ帰城、部隊を回復 */
     static final double[] P_HOME = {0.9531, 0.6203};
     static final double[] P_HEAL = {0.8484, 0.6203};
@@ -395,6 +409,8 @@ public class Pilot {
                 "行軍", "重傷", "警告_重傷", "警告_刀装", "軽傷", "中傷"));
         List<Matcher.Tpl> coreTpls = new ArrayList<>();
         for (Matcher.Tpl t : tpls) if (CORE.contains(t.name)) coreTpls.add(t);
+        FLAG_TPL = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) if ("旗".equals(t.name)) FLAG_TPL.add(t);
         List<Matcher.Tpl> marchCore = new ArrayList<>();
         List<Matcher.Tpl> injTpls = new ArrayList<>();
         for (Matcher.Tpl t : tpls) {
@@ -671,8 +687,21 @@ public class Pilot {
 
                 List<Act> acts = flow.get(page);
                 int cx = hit.cx(), cy = hit.cy();
-                /* 行軍页：先伤情判定（左阵容上每把刀的标签），确认没有重傷才点行軍 —— 顺序不能反 */
-                if ("行軍".equals(page)) cb.log("  ↳ 行軍页：先伤情判定 " + injLine + " → 无重傷，立刻点行軍");
+                /* 行軍页：① 先按旗子停靠的节点结算战斗点 ② 再查伤情 ③ 点数够了就帰城，否则点行軍 */
+                if ("行軍".equals(page)) {
+                    countByFlag(core, cb);
+                    cb.log("  ↳ 行軍页：先伤情判定 " + injLine + " → 无重傷，" 
+                            + (PT_DONE >= PT_GOAL ? "点数已打满，点本丸へ帰城" : "立刻点行軍"));
+                    if (PT_DONE >= PT_GOAL) {
+                        int hx = (int) Math.round(P_HOME[0] * core.curWidth());
+                        int hy = (int) Math.round(P_HOME[1] * core.curHeight());
+                        cb.log("本轮打满 " + PT_GOAL + " 个战斗点 → 点「本丸へ帰城」(" + hx + "," + hy + ")");
+                        core.tapAt(hx, hy);
+                        f.recycle();
+                        sleep(1500);
+                        continue;
+                    }
+                }
                 if ("編成".equals(page)) cb.log("  ↳ 出陣前检查 " + injLine.replace("，", "，") + " → 无重傷才点いざ出陣");
                 cb.log(String.format(Locale.US, "第 %d 步：识别到「%s」%.3f @(%d,%d) %dms → 动作 %s",
                         step, page, hit.score, hit.x, hit.y, hit.ms,
@@ -745,16 +774,6 @@ public class Pilot {
                 }
                 if (quit) break;
                 /* 编成页的动作跑完就是点了「いざ出陣」，出阵计数 +1（决定下一轮要不要换队长） */
-                if ("行軍".equals(page)) {
-                    PT_DONE++;
-                    cb.log("  ↳ 本轮第 " + PT_DONE + "/" + PT_GOAL + " 个战斗点");
-                    if (PT_DONE >= PT_GOAL) {
-                        int hx = (int) Math.round(P_HOME[0] * core.curWidth());
-                        int hy = (int) Math.round(P_HOME[1] * core.curHeight());
-                        cb.log("本轮打满 " + PT_GOAL + " 个战斗点 → 点「本丸へ帰城」(" + hx + "," + hy + ")，准备进下一轮");
-                        core.tapAt(hx, hy);
-                    }
-                }
                 /* 轮数口径（用户定）：不看战斗点，只要回到本丸就算一轮。
                    开跑时本来就在本丸，那次不算；离开本丸之后再回来才 +1。 */
                 if ("本丸".equals(page)) {
@@ -762,6 +781,8 @@ public class Pilot {
                         armRound = false;   /* 计完立刻解除：停在本丸再被认到也不会重复 +1 */
                         ROUND_DONE++;
                         PT_DONE = 0;
+                        lastFlagNode = -1;
+                        countedNode = -1;
                         cb.log("===== 第 " + ROUND_DONE + " 轮完成（回到本丸）====="
                                 + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
                         if (LOOP_TIMES > 0 && ROUND_DONE >= LOOP_TIMES) {
@@ -881,6 +902,80 @@ public class Pilot {
         cb.log("  ↳ 页签②：出阵区域=" + (iko ? "異去" : "過去") + " → 点对应按钮 (" + p[0] + "," + p[1] + ")");
         tapB(core, p[0], p[1]);
         sleep(1500);
+    }
+
+    /* ===== 战斗点判定：看白旗停在地图哪个节点上 ===== */
+
+    /**
+     * 在小地图里找白旗，量出它停在哪颗节点上，再读那颗节点的颜色：
+     * 紫点/红点(boss) = 进战斗，算一个战斗点；绿点(回复)/灰点(起点) 不算。
+     * 同一个节点只计一次；旗子还在路上（离所有节点都远）时不计。
+     */
+    private static void countByFlag(VdCore core, Cb cb) {
+        Bitmap f = core.snapshot();
+        if (f == null) { cb.log("  ↳ 战斗点判定：抓帧失败，跳过本次判定"); return; }
+        try {
+            List<Matcher.Hit> hs = Matcher.allIn(f, FLAG_TPL, S, 0.60, 0.10, 0.98, 0.55);
+            if (hs.isEmpty() || hs.get(0).score < 0.70) {
+                cb.log(String.format(Locale.US, "  ↳ 战斗点判定：小地图里没找到旗子（最高 %.3f）→ 本次不计点",
+                        hs.isEmpty() ? 0 : hs.get(0).score));
+                return;
+            }
+            Matcher.Hit h = hs.get(0);
+            double fx = h.cx() / (double) core.curWidth();
+            double fy = h.cy() / (double) core.curHeight();
+            int best = -1;
+            double bd = 9;
+            for (int i = 0; i < MAP_AZ.length; i++) {
+                double d = Math.hypot(MAP_AZ[i][0] - fx, MAP_AZ[i][1] - fy);
+                if (d < bd) { bd = d; best = i; }
+            }
+            if (best < 0) {
+                cb.log(String.format(Locale.US, "  ↳ 战斗点判定：旗子在 (%.3f,%.3f)，离最近节点还差 %.3f → 在路上，不计点",
+                        fx, fy, bd));
+                return;
+            }
+            int col = nodeColor(f, core, best);
+            String cn = col == 2 ? "红点(boss)" : col == 1 ? "紫点" : col == 0 ? "绿/灰点(不打架)" : "看不准";
+            if (col >= 1 && best != countedNode) {
+                countedNode = best;
+                PT_DONE++;
+                cb.log(String.format(Locale.US, "  ↳ 战斗点判定：旗子停在第 %d 号节点 (%.3f,%.3f)，%s（%.3f）→ 计 1 个点",
+                        best + 1, MAP_AZ[best][0], MAP_AZ[best][1], cn, bd));
+            } else if (col >= 1) {
+                cb.log("  ↳ 战斗点判定：旗子仍停在第 " + (best + 1) + " 号节点（" + cn + "），已计过，不重复");
+            } else {
+                cb.log("  ↳ 战斗点判定：旗子停在第 " + (best + 1) + " 号节点，" + cn + " → 不计点");
+            }
+            lastFlagNode = best;
+        } catch (Throwable t) {
+            cb.log("  ↳ 战斗点判定出错：" + t);
+        } finally {
+            f.recycle();
+        }
+    }
+
+    /** 读节点颜色：在节点中心周围取 8 个点（躲开旗杆），按多数判定 */
+    private static int nodeColor(Bitmap f, VdCore core, int idx) {
+        int cx = (int) Math.round(MAP_AZ[idx][0] * core.curWidth());
+        int cy = (int) Math.round(MAP_AZ[idx][1] * core.curHeight());
+        int r = Math.max(5, (int) Math.round(0.0028 * core.curWidth()));
+        int[] votes = new int[4];
+        for (int k = 0; k < 8; k++) {
+            double ang = k * Math.PI / 4;
+            int x = cx + (int) Math.round(Math.cos(ang) * r);
+            int y = cy + (int) Math.round(Math.sin(ang) * r);
+            if (x < 0 || y < 0 || x >= f.getWidth() || y >= f.getHeight()) continue;
+            int c = f.getPixel(x, y);
+            int R = (c >> 16) & 0xFF, G = (c >> 8) & 0xFF, B = c & 0xFF;
+            if (B > 90 && B - R > 20 && B - G > 50) votes[1]++;          /* 紫 */
+            else if (R > 120 && G < 70 && B < 70) votes[2]++;            /* 红 boss */
+            else if (G > 85 && G - R > 35 && G - B > 35) votes[0]++;      /* 绿 */
+            else if (Math.abs(R - G) < 18 && Math.abs(G - B) < 18 && R > 60 && R < 140) votes[0]++;  /* 灰 */
+        }
+        int best = -1, bn = 0;
+        for (int i = 0; i < 4; i++) if (votes[i] > bn) { bn = votes[i]; best = i; }
+        return bn >= 2 ? best : -1;
     }
 
     /* ===== 出阵前按気力换队长 ===== */
