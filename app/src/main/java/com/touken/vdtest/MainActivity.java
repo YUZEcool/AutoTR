@@ -2827,8 +2827,8 @@ public class MainActivity extends Activity {
     public static final String KEY_WAKE_MODE = "wake_mode";
     private static final String[] WAKE_MODE_NAME = {"启动软件", "登录本丸"};
     private static final String[] WAKE_MODE_DESC = {
-            "只把游戏重新打开，停在哪个画面就是哪个画面，不做任何点击",
-            "重新打开游戏后继续点过标题、公告，一直进到本丸主界面"
+            "把游戏打开就停手，停在哪个画面就是哪个画面，不做任何点击",
+            "打开游戏后继续点过标题、公告，一直进到本丸主界面"
     };
 
     private void paintChoice(TextView dot, TextView name, TextView desc, int myMode, int curMode) {
@@ -2911,8 +2911,7 @@ public class MainActivity extends Activity {
             repaints.add(() -> paintChoice(dots[mode], names[mode], descs[mode], mode, cur[0]));
             repaints.get(i).run();
         }
-        c1.addView(cardNote("二选一。每次开始任务都会先把游戏关掉再重新打开（相当于重新登录一次），"
-                + "所以「启动软件」就是重新打开后停手，「登录本丸」是重新打开后一路点到本丸。"));
+        c1.addView(cardNote("二选一，按需要选一个：只想让游戏开着就选「启动软件」，要直接进本丸开跑就选「登录本丸」。"));
         p.addView(c1);
 
         /* 卡片二：启动耐心 */
@@ -3497,8 +3496,7 @@ public class MainActivity extends Activity {
                         VdService.logS("任务启动：「启动时关闭游戏声音」未勾选 → 不静音");
                     }
                     VdService.logS("唤醒：唤醒方式 = " + (doLogin ? "登录本丸" : "启动软件")
-                            + " → 关闭游戏后重新打开"
-                            + (doLogin ? "，再推进到本丸主界面" : "，之后不做任何点击"));
+                            + (doLogin ? " → 打开游戏并推进到本丸主界面" : " → 打开游戏，之后不做任何点击"));
                     core.launchGame();
                 } else {
                     VdService.logS("唤醒未勾选：不碰游戏，按当前虚拟屏画面直接开始");
