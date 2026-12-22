@@ -3971,6 +3971,155 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /* ============ 存储目录：选择器 + 生效 ============ */
+
+    /** 选定并立即生效：写配置 → 建 log/ shot/ → 刷新界面 → 打日志 */
+    private void applyOutDir(String path, String why) {
+        if (path == null) return;
+        String p = path.trim();
+        if (!p.startsWith("/")) { toast("要用绝对路径（以 / 开头）"); return; }
+        while (p.length() > 1 && p.endsWith("/")) p = p.substring(0, p.length() - 1);
+        String err = null;
+        try {
+            java.io.File d = new java.io.File(p);
+            if (!d.isDirectory() && !d.mkdirs()) err = "目录建不出来";
+        } catch (Throwable t) {
+            err = "目录用不了：" + t;
+        }
+        if (err != null) {
+            VdService.logS("存储目录 · " + why + " 失败：" + p + " → " + err);
+            toast(err + "\n" + p);
+            return;
+        }
+        getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KEY_OUT_DIR, p).apply();
+        VdCore.initOutDir(this);
+        String r = "";
+        try {
+            if (core != null) {
+                r = core.sh("mkdir -p \"" + VdCore.logDir() + "\" \"" + VdCore.shotDir()
+                        + "\" && echo OK");
+            }
+        } catch (Throwable ignored) {}
+        if (tvOutDir != null) tvOutDir.setText(VdCore.OUT_DIR);
+        refreshSettings();
+        VdService.logS("存储目录 · " + why + " → " + VdCore.OUT_DIR
+                + (r.contains("OK") ? "（log/ 与 shot/ 已就绪）" : "（建目录结果：" + r + "）"));
+        toast("存储目录已改为\n" + VdCore.OUT_DIR);
+    }
+
+    /** 列子目录：先用文件接口；列不出来再借 shell 列（.开头的隐藏目录不列） */
+    private List<String> listSubDirs(String path) {
+        List<String> out = new ArrayList<>();
+        try {
+            java.io.File[] fs = new java.io.File(path).listFiles();
+            if (fs != null) {
+                for (java.io.File f : fs) {
+                    if (f.isDirectory() && !f.getName().startsWith(".")) out.add(f.getName());
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (out.isEmpty() && core != null) {
+            try {
+                String r = core.sh("ls -1p '" + path + "' 2>/dev/null");
+                int b = r.indexOf(']');
+                String body = b >= 0 ? r.substring(b + 1).trim() : r;
+                int e = body.indexOf("| ERR:");
+                if (e >= 0) body = body.substring(0, e);
+                for (String line : body.split("\n")) {
+                    String s = line.trim();
+                    if (s.endsWith("/")) out.add(s.substring(0, s.length() - 1));
+                }
+            } catch (Throwable ignored) {}
+        }
+        java.util.Collections.sort(out, String.CASE_INSENSITIVE_ORDER);
+        return out;
+    }
+
+    /** 选择器里的一行 */
+    private TextView dirRowView(String text, boolean strong) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(13);
+        t.setTextColor(strong ? C_MAIN_D : C_TEXT);
+        t.setPadding(dp(2), dp(11), dp(2), dp(11));
+        t.setMaxLines(1);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setBackgroundColor(0x00000000);
+        return t;
+    }
+
+    /** 目录选择器：点文件夹逐级进入，点「选定此目录」就选当前所在的这层 */
+    private void showDirPicker() {
+        final String[] cur = {VdCore.OUT_DIR};
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(10), dp(18), 0);
+
+        final TextView path = new TextView(this);
+        path.setTextSize(11);
+        path.setTextColor(C_MAIN_D);
+        path.setPadding(0, 0, 0, dp(6));
+        path.setText(cur[0]);
+        box.addView(path);
+
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sc = new ScrollView(this);
+        sc.addView(list);
+        box.addView(sc, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(300)));
+
+        TextView note = new TextView(this);
+        note.setTextSize(11);
+        note.setTextColor(C_SUB);
+        note.setLineSpacing(dp(2), 1f);
+        note.setPadding(0, dp(8), 0, 0);
+        note.setText("点文件夹进入下一层；选好后点「选定此目录」，"
+                + "App 会自动在里面建 log/ 和 shot/。");
+        box.addView(note);
+
+        final Runnable[] fill = new Runnable[1];
+        fill[0] = () -> {
+            list.removeAllViews();
+            path.setText(cur[0]);
+            final String now = cur[0];
+
+            if (!"/".equals(now)) {
+                TextView up = dirRowView("↑  上一级", true);
+                up.setOnClickListener(v -> {
+                    int i = now.lastIndexOf('/');
+                    cur[0] = i <= 0 ? "/" : now.substring(0, i);
+                    fill[0].run();
+                });
+                list.addView(up);
+            }
+
+            List<String> subs = listSubDirs(now);
+            if (subs.isEmpty()) {
+                list.addView(dirRowView("（这层没有子文件夹）", false));
+            }
+            for (String s : subs) {
+                final String name = s;
+                TextView row = dirRowView("📁  " + s, false);
+                row.setOnClickListener(v -> {
+                    cur[0] = "/".equals(now) ? "/" + name : now + "/" + name;
+                    fill[0].run();
+                });
+                list.addView(row);
+            }
+            sc.post(() -> sc.scrollTo(0, 0));
+        };
+        fill[0].run();
+
+        new AlertDialog.Builder(this)
+                .setTitle("选择存储目录")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("选定此目录", (d, w) -> applyOutDir(cur[0], "手动更改"))
+                .show();
+    }
+
     private void refreshLogText() {
         if (tvLog == null) return;
         tvLog.setText(VdService.dump());
@@ -4013,30 +4162,35 @@ public class MainActivity extends Activity {
 
         LinearLayout card1 = card();
 
-        TextView lt = rowTitle("存储目录");
-        card1.addView(lt);
+        /* 存储目录：左边「标题 + 当前路径」，右边两个按钮靠卡片右侧 */
+        LinearLayout dirRow = new LinearLayout(this);
+        dirRow.setOrientation(LinearLayout.HORIZONTAL);
+        dirRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout dirCol = new LinearLayout(this);
+        dirCol.setOrientation(LinearLayout.VERTICAL);
+        dirCol.addView(rowTitle("存储目录"));
         tvOutDir = new TextView(this);
         tvOutDir.setTextSize(11);
         tvOutDir.setTextColor(0xFF787276);
         tvOutDir.setText(VdCore.OUT_DIR);
-        card1.addView(tvOutDir);
+        tvOutDir.setMaxLines(2);
+        tvOutDir.setPadding(0, dp(4), dp(8), 0);
+        dirCol.addView(tvOutDir);
+        dirRow.addView(dirCol, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        LinearLayout acts = new LinearLayout(this);
-        acts.setOrientation(LinearLayout.HORIZONTAL);
-        acts.setPadding(0, dp(8), 0, 0);
+        LinearLayout dirActs = new LinearLayout(this);
+        dirActs.setOrientation(LinearLayout.HORIZONTAL);
+        dirActs.setGravity(Gravity.CENTER_VERTICAL);
         TextView change = miniBtn("更改", false);
-        change.setOnClickListener(v -> toast("目录选择器等设置页细化时一起做"));
+        change.setOnClickListener(v -> showDirPicker());
         TextView reset = miniBtn("恢复默认", false);
-        reset.setOnClickListener(v -> {
-            getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                    .putString(KEY_OUT_DIR, "/storage/emulated/0/AutoTR").apply();
-            VdCore.initOutDir(this);
-            tvOutDir.setText(VdCore.OUT_DIR);
-            toast("已恢复默认目录");
-        });
-        acts.addView(change);
-        acts.addView(reset);
-        card1.addView(acts);
+        reset.setOnClickListener(v -> applyOutDir("/storage/emulated/0/AutoTR", "恢复默认"));
+        dirActs.addView(change);
+        dirActs.addView(reset);
+        dirRow.addView(dirActs);
+        card1.addView(dirRow);
 
         card1.addView(divider());
 
