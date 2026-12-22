@@ -3155,7 +3155,6 @@ public class MainActivity extends Activity {
         });
         actRow.addView(actVal);
         cAct.addView(actRow);
-        cAct.addView(cardNote("点右侧这一格切换活动，暂时只列了这四个。"));
         p.addView(cAct);
 
         /* 卡片：難易度 */
