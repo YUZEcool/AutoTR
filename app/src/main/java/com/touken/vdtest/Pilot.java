@@ -134,6 +134,9 @@ public class Pilot {
     /** 出阵区域：0=過去（默认，点 過去 页签）、1=異去（点 異去 页签） */
     public static int MODE = 0;
     /** 战斗连点：开关 tap_auto、间隔 tap_gap（秒，界面 0.1~5）；认不出又画面在动时就按这个间隔点屏幕底部 */
+    /** 流程三参数：经过战斗点次数、轮与轮之间休息（秒）、整套流程循环几次（0=一直刷） */
+    static int PT_GOAL = 20, ROUND_REST = 1, LOOP_TIMES = 2;
+    static int PT_DONE = 0, ROUND_DONE = 0;
     /** 刀装不全警告：0=照常出阵（点右）、1=取消并暂停（点左后停机） */
     static int KASOU = 0;
     static boolean TAP_AUTO = true;
@@ -182,6 +185,9 @@ public class Pilot {
             CHG_ON = sp.getBoolean("chg_cap", true);
             CHG_EVERY = Math.max(1, Math.min(99, sp.getInt("chg_every", 1)));
             KASOU = sp.getInt("kasou_policy", 0) == 1 ? 1 : 0;
+            PT_GOAL = Math.max(1, Math.min(200, sp.getInt("battle_points", 20)));
+            ROUND_REST = Math.max(0, Math.min(60, sp.getInt("round_rest", 1)));
+            LOOP_TIMES = Math.max(0, Math.min(999, sp.getInt("loop_times", 2)));
             TAP_AUTO = sp.getBoolean("tap_auto", true);
             try {
                 float gap = sp.getFloat("tap_gap", 0.5f);
@@ -193,6 +199,8 @@ public class Pilot {
             MODE = 0; ERA = 0; MAP = 0;
         }
         SORTIE_CNT = 0;
+        PT_DONE = 0;
+        ROUND_DONE = 0;
         String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "奖励领取", "实时状态", "本丸资产"};
         StringBuilder ck = new StringBuilder();
         for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
@@ -232,6 +240,9 @@ public class Pilot {
         cb.log(CHG_ON
                 ? "换队长：出阵前按気力换（每 " + CHG_EVERY + " 次出阵换一次，第 1 次出阵必换）"
                 : "换队长：开关关着，出阵前不做这一步");
+        cb.log("流程：每轮打满 " + PT_GOAL + " 个战斗点 → 回本丸，"
+                + (LOOP_TIMES == 0 ? "一直循环到你点停止" : "循环 " + LOOP_TIMES + " 轮")
+                + (ROUND_REST > 0 ? "，轮间休息 " + ROUND_REST + " 秒" : ""));
         cb.log(KASOU == 0
                 ? "刀装不全警告：照常出阵 → 点右边那颗 (1639,911)"
                 : "刀装不全警告：取消并暂停 → 点左边那颗 (1129,912) 后停机");
@@ -730,6 +741,30 @@ public class Pilot {
                 }
                 if (quit) break;
                 /* 编成页的动作跑完就是点了「いざ出陣」，出阵计数 +1（决定下一轮要不要换队长） */
+                if ("行軍".equals(page)) {
+                    PT_DONE++;
+                    cb.log("  ↳ 本轮第 " + PT_DONE + "/" + PT_GOAL + " 个战斗点");
+                    if (PT_DONE >= PT_GOAL) {
+                        cb.log("本轮打满 " + PT_GOAL + " 个战斗点 → 点目録回本丸，准备进下一轮");
+                        int mx = (int) Math.round(0.9668 * core.curWidth());
+                        int my = (int) Math.round(0.0508 * core.curHeight());
+                        core.tapAt(mx, my);
+                    }
+                }
+                if ("本丸".equals(page) && PT_DONE > 0) {
+                    ROUND_DONE++;
+                    PT_DONE = 0;
+                    cb.log("===== 第 " + ROUND_DONE + " 轮完成 ====="
+                            + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
+                    if (LOOP_TIMES > 0 && ROUND_DONE >= LOOP_TIMES) {
+                        cb.log("已跑满 " + LOOP_TIMES + " 轮 → 自动驾驶结束");
+                        break;
+                    }
+                    if (ROUND_REST > 0) {
+                        cb.log("  ↳ 轮间休息 " + ROUND_REST + " 秒");
+                        sleep(ROUND_REST * 1000L);
+                    }
+                }
                 if ("編成".equals(page)) {
                     SORTIE_CNT++;
                     cb.log("  ↳ 已出阵第 " + SORTIE_CNT + " 次"
