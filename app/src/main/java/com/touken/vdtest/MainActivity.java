@@ -3149,7 +3149,7 @@ public class MainActivity extends Activity {
         cRep.addView(cardTitle("出阵前先手入"));
         cRep.addView(settingToggle("开启手入", "rep_on", false,
                 "时机：回到本丸后、下一次出阵前执行；关掉就直接出阵"));
-        cRep.addView(numRow("手入几把刀", "rep_count", 1, 1, 6, 1, true, false));
+        cRep.addView(numRowBare("手入几把刀", "rep_count", 1, 1, 6, true));
         cRep.addView(cardNote("对哪些状态的手入（可多选）"));
         final int[] states = {sp.getInt("rep_states", 4)};
         LinearLayout stRow = new LinearLayout(this);
@@ -3200,9 +3200,9 @@ public class MainActivity extends Activity {
         /* 卡片：流程 */
         LinearLayout cFlow = subCard();
         cFlow.addView(cardTitle("流程"));
-        cFlow.addView(numRow("经过战斗点次数（走完就回城）", "battle_points", 20, 1, 200, 1, true, false));
-        cFlow.addView(numRow("轮与轮之间休息（秒）", "round_rest", 1, 0, 60, 1, true, true));
-        cFlow.addView(numRow("整套流程循环几次（0 = 一直刷到点停止）", "loop_times", 2, 0, 999, 1, true, false));
+        cFlow.addView(numRowInlineBare("经过战斗点次数（走完就回城）", "battle_points", 20, 1, 200, true));
+        cFlow.addView(numRowInlineBare("轮与轮之间休息（秒）", "round_rest", 1, 0, 60, true));
+        cFlow.addView(numRowBare("整套流程循环几次（0 = 一直刷到点停止）", "loop_times", 2, 0, 999, true));
         cFlow.addView(cardNote("0 表示一直刷，直到你点「停止任务」。存图与日志会照常记录，方便回看每一轮。"));
         p.addView(cFlow);
 
@@ -3258,7 +3258,7 @@ public class MainActivity extends Activity {
         cTap.addView(cardTitle("战斗时自动连点屏幕底部"));
         cTap.addView(settingToggle("开启自动连点", "tap_auto", true,
                 "战斗动画里连点底部把演出推过去，不点任何按钮"));
-        cTap.addView(numRow("连点间隔（秒，可填小数）", "tap_gap", 0.5f, 0.1f, 5f, 0.1f, false, false));
+        cTap.addView(numRowInlineBare("连点间隔（秒，可填小数）", "tap_gap", 0.5f, 0.1f, 5f, false));
         p.addView(cTap);
 
         TextView warn = new TextView(this);
@@ -3447,9 +3447,27 @@ public class MainActivity extends Activity {
      * @param inline true=说明和数值挤在同一行（只有「流程」那几项这样用）；
      *               false=说明占满一行、数值另起一行靠右，说明不会被压窄
      */
+    /** 只有数字框、没有加减号的那种（说明占一行、数字框换行靠右） */
+    private LinearLayout numRowBare(final String label, final String key, final float def,
+                                    final float min, final float max, final boolean integer) {
+        return numRowImpl(label, key, def, min, max, 1, integer, false, false);
+    }
+
+    /** 说明和数字框同一行、但只有数字框（流程里短一点的几条用） */
+    private LinearLayout numRowInlineBare(final String label, final String key, final float def,
+                                          final float min, final float max, final boolean integer) {
+        return numRowImpl(label, key, def, min, max, 1, integer, true, false);
+    }
+
     private LinearLayout numRow(final String label, final String key, final float def,
                                 final float min, final float max, final float step,
                                 final boolean integer, final boolean inline) {
+        return numRowImpl(label, key, def, min, max, step, integer, inline, true);
+    }
+
+    private LinearLayout numRowImpl(final String label, final String key, final float def,
+                                final float min, final float max, final float step,
+                                final boolean integer, final boolean inline, final boolean showBtns) {
         final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
 
         LinearLayout r = new LinearLayout(this);
@@ -3529,9 +3547,9 @@ public class MainActivity extends Activity {
                     .show();
         });
 
-        ctrl.addView(minus);
+        if (showBtns) ctrl.addView(minus);
         ctrl.addView(val);
-        ctrl.addView(plus);
+        if (showBtns) ctrl.addView(plus);
         r.addView(ctrl);
         return r;
     }
