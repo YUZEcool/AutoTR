@@ -175,7 +175,7 @@ public class MainActivity extends Activity {
 
         VdService.logS("界面已连接常驻服务");
         VdService.logS("机型 " + Build.MANUFACTURER + " " + Build.MODEL + " ｜ Android " + Build.VERSION.RELEASE);
-        VdService.logS("存储目录 " + VdCore.OUT_DIR);
+        VdService.logS("缓存目录 " + VdCore.OUT_DIR);
 
         screenOffRx = new android.content.BroadcastReceiver() {
             @Override
@@ -3912,7 +3912,7 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /* ============ 存储目录：选择器 + 生效 ============ */
+    /* ============ 缓存目录：选择器 + 生效 ============ */
 
     /**
      * 选好一层目录后的入口：在它下面建「AutoTR」子目录当根，
@@ -3927,7 +3927,7 @@ public class MainActivity extends Activity {
         final String old = VdCore.OUT_DIR;
         if (root.equals(old)) { toast("已经就是这个目录了\n" + old); return; }
         new AlertDialog.Builder(this)
-                .setTitle("恢复默认".equals(why) ? "恢复默认存储目录？" : "更改存储目录？")
+                .setTitle("恢复默认".equals(why) ? "恢复默认缓存目录？" : "更改缓存目录？")
                 .setMessage("新目录：\n" + root
                         + "\n\n会自动在里面建好 AutoTR 文件夹，日志和截图都存进去。"
                         + "\n\n同时会删掉旧目录：\n" + old
@@ -3948,7 +3948,7 @@ public class MainActivity extends Activity {
             err = "新目录用不了：" + t;
         }
         if (err != null) {
-            VdService.logS("存储目录 · " + why + " 失败：" + root + " → " + err);
+            VdService.logS("缓存目录 · " + why + " 失败：" + root + " → " + err);
             toast(err + "\n" + root);
             return;
         }
@@ -3984,10 +3984,10 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
         if (tvOutDir != null) tvOutDir.setText(VdCore.OUT_DIR);
         refreshSettings();
-        VdService.logS("存储目录 · " + why + " → " + VdCore.OUT_DIR
+        VdService.logS("缓存目录 · " + why + " → " + VdCore.OUT_DIR
                 + "（旧目录 " + oldDir + " " + del + "；"
                 + (r.contains("OK") ? "log/ 与 shot/ 已就绪" : "建目录结果：" + r) + "）");
-        toast("存储目录已改为\n" + VdCore.OUT_DIR);
+        toast("缓存目录已改为\n" + VdCore.OUT_DIR);
     }
 
     /** 没有 shell 权限时用的递归删除 */
@@ -4108,7 +4108,7 @@ public class MainActivity extends Activity {
         fill[0].run();
 
         new AlertDialog.Builder(this)
-                .setTitle("选择存储目录")
+                .setTitle("选择缓存目录")
                 .setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("选定此目录", (d, w) -> requestOutDir(cur[0], "手动更改"))
@@ -4157,14 +4157,14 @@ public class MainActivity extends Activity {
 
         LinearLayout card1 = card();
 
-        /* 存储目录：左边「标题 + 当前路径」，右边两个按钮靠卡片右侧 */
+        /* 缓存目录：左边「标题 + 当前路径」，右边两个按钮靠卡片右侧 */
         LinearLayout dirRow = new LinearLayout(this);
         dirRow.setOrientation(LinearLayout.HORIZONTAL);
         dirRow.setGravity(Gravity.CENTER_VERTICAL);
 
         LinearLayout dirCol = new LinearLayout(this);
         dirCol.setOrientation(LinearLayout.VERTICAL);
-        dirCol.addView(rowTitle("存储目录"));
+        dirCol.addView(rowTitle("缓存目录"));
         tvOutDir = new TextView(this);
         tvOutDir.setTextSize(11);
         tvOutDir.setTextColor(0xFF787276);
@@ -4498,7 +4498,7 @@ public class MainActivity extends Activity {
         return kvRow(parent, k, v, false);
     }
 
-    /** big=true：字号跟设置页「存储目录」那一行对齐（标题 15 加粗深色、值 11 浅灰） */
+    /** big=true：字号跟设置页「缓存目录」那一行对齐（标题 15 加粗深色、值 11 浅灰） */
     private TextView kvRow(LinearLayout parent, String k, String v, boolean big) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
