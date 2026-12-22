@@ -2827,18 +2827,89 @@ public class MainActivity extends Activity {
     public static final String KEY_WAKE_MODE = "wake_mode";
     private static final String[] WAKE_MODE_NAME = {"启动软件", "登录本丸"};
 
-    private void paintChoice(TextView dot, TextView name, int myMode, int curMode) {
-        boolean on = myMode == curMode;
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.OVAL);
-        if (on) {
-            d.setColor(C_MAIN);
-            d.setStroke(dp(1), C_MAIN);
-        } else {
-            d.setColor(0x00FFFFFF);
-            d.setStroke(dp(1), 0xFFCFC4C8);
+    /** 唤醒方式前面的圆形选择键：球面渐变 + 按下缩小回弹 + 选中时向外扩散一圈光环 */
+    private class WakeDot extends View {
+        private boolean on;
+        private float ringT = 1f;      /* 0→1：光环从键身扩到最大并淡出 */
+        private final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        WakeDot() {
+            super(MainActivity.this);
+            setLayerType(LAYER_TYPE_SOFTWARE, null);
         }
-        dot.setBackground(d);
+
+        void setOn(boolean b) {
+            on = b;
+            invalidate();
+        }
+
+        /** 按下反馈：先缩到 0.84 再弹性回 1.0；toOn 为 true 时额外放一圈光环 */
+        void pulse(boolean toOn) {
+            animate().cancel();
+            animate().scaleX(0.84f).scaleY(0.84f).setDuration(70)
+                    .withEndAction(() -> animate().scaleX(1f).scaleY(1f)
+                            .setDuration(210)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(2.4f))
+                            .start())
+                    .start();
+            if (toOn) {
+                android.animation.ValueAnimator va =
+                        android.animation.ValueAnimator.ofFloat(0f, 1f);
+                va.setDuration(380);
+                va.addUpdateListener(a -> {
+                    ringT = (float) a.getAnimatedValue();
+                    invalidate();
+                });
+                va.start();
+            }
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float r = Math.min(getWidth(), getHeight()) / 2f;
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float base = r * 0.76f;
+
+            /* 选中光环：从键身边缘往外扩，越来越淡 */
+            if (ringT < 1f) {
+                pt.setStyle(android.graphics.Paint.Style.STROKE);
+                pt.setShader(null);
+                pt.setStrokeWidth(r * 0.14f * (1f - ringT));
+                pt.setColor(((int) ((1f - ringT) * 110) << 24) | 0x00C9788E);
+                c.drawCircle(cx, cy, base + r * 0.55f * ringT, pt);
+            }
+
+            /* 键身：左上亮、右下暗的球面渐变，像一颗有厚度的珠子 */
+            pt.setStyle(android.graphics.Paint.Style.FILL);
+            pt.setShader(new android.graphics.RadialGradient(
+                    cx - base * 0.4f, cy - base * 0.45f, base * 1.75f,
+                    on ? 0xFFFFDCE5 : 0xFFFFFFFF,
+                    on ? 0xFFC9788E : 0xFFE6DFE2,
+                    android.graphics.Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, base, pt);
+            pt.setShader(null);
+
+            /* 外圈描边：选中玫粉深色，未选中浅灰 */
+            pt.setStyle(android.graphics.Paint.Style.STROKE);
+            pt.setStrokeWidth(r * 0.11f);
+            pt.setColor(on ? 0xFFB04A63 : 0xFFCFC4C8);
+            c.drawCircle(cx, cy, base, pt);
+
+            /* 选中时的白色内点，也带一点高光 */
+            if (on) {
+                pt.setStyle(android.graphics.Paint.Style.FILL);
+                pt.setShader(new android.graphics.RadialGradient(
+                        cx - base * 0.18f, cy - base * 0.2f, base * 0.7f,
+                        0xFFFFFFFF, 0xFFFDF2F5, android.graphics.Shader.TileMode.CLAMP));
+                c.drawCircle(cx, cy, base * 0.42f, pt);
+                pt.setShader(null);
+            }
+        }
+    }
+
+    private void paintChoice(WakeDot dot, TextView name, int myMode, int curMode) {
+        boolean on = myMode == curMode;
+        dot.setOn(on);
         name.setTextColor(on ? C_MAIN_D : 0xFF3A373B);
         name.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
     }
@@ -2853,7 +2924,7 @@ public class MainActivity extends Activity {
         LinearLayout c1 = subCard();
         c1.addView(cardTitle("唤醒方式"));
         final int[] cur = {wakeModeOf(this)};
-        final TextView[] dots = new TextView[2];
+        final WakeDot[] dots = new WakeDot[2];
         final TextView[] names = new TextView[2];
         final java.util.List<Runnable> repaints = new java.util.ArrayList<>();
         for (int i = 0; i < 2; i++) {
@@ -2863,8 +2934,11 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.TOP);
             row.setPadding(dp(2), dp(9), dp(2), dp(9));
 
-            TextView dot = new TextView(this);
-            dot.setLayoutParams(new LinearLayout.LayoutParams(dp(15), dp(15)));
+            final WakeDot dot = new WakeDot();
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(21), dp(21));
+            dlp.setMargins(0, dp(1), 0, 0);
+            dot.setLayoutParams(dlp);
+            dot.setClickable(false);   /* 点击交给整行处理，点圆点本身也算点这一行 */
             dots[i] = dot;
 
             LinearLayout col = new LinearLayout(this);
@@ -2884,11 +2958,15 @@ public class MainActivity extends Activity {
             row.addView(dot);
             row.addView(col);
             row.setOnClickListener(v -> {
+                boolean changed = cur[0] != mode;
                 cur[0] = mode;
                 getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt(KEY_WAKE_MODE, mode).apply();
                 hotSaveCfg();
                 for (Runnable r : repaints) r.run();
+                /* 按键反馈：刚切过来就弹一下并放光环，点已选中的那颗只做轻微回弹 */
+                dot.pulse(changed);
                 VdService.logS("开始唤醒 · 唤醒方式 = " + WAKE_MODE_NAME[mode]
+                        + (changed ? "（已切换）" : "（已是当前选项）")
                         + "（已热保存到「" + cfgCurName() + "」）");
             });
             c1.addView(row);
