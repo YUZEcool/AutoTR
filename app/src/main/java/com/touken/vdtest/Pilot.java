@@ -154,31 +154,6 @@ public class Pilot {
 
     public static void stop() { running = false; }
 
-    /**
-     * 「现在试一次唤醒」：只跑启动段，推进本丸就结束，不进刷图循环。
-     * BOOT_PUSH=false（只勾了「启动软件」）时只把游戏拉起来，什么都不点。
-     */
-    public static void testBoot(VdCore core, List<Matcher.Tpl> tpls, Cb cb) {
-        if (running) { cb.log("自动驾驶在跑，先停下再试唤醒"); return; }
-        running = true;
-        new Thread(() -> {
-            try {
-                if (!BOOT_PUSH) {
-                    cb.log("试唤醒：只勾了「启动软件」→ 游戏已拉起，不做任何点击，停在当前画面");
-                    return;
-                }
-                cb.log("试唤醒：开始推启动链，等待上限 " + BOOT_TIMEOUT_SEC + " 秒");
-                boolean ok = bootPush(core, tpls, cb);
-                cb.log(ok ? "试唤醒：成功进入本丸主界面"
-                        : "试唤醒：没进本丸，已停下并存图（把日志里的文件名那张发我）");
-            } catch (Throwable t) {
-                cb.log("试唤醒出错：" + t);
-            } finally {
-                running = false;
-            }
-        }, "testboot").start();
-    }
-
     /** 读流程配置：APK 内置打底，外置 流程.txt 再覆盖（同名覆盖、新页追加） */
     static Map<String, List<Act>> loadFlow(Context ctx, Cb cb) {
         Map<String, List<Act>> m = new LinkedHashMap<>();

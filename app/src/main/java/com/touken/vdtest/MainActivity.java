@@ -2946,35 +2946,6 @@ public class MainActivity extends Activity {
                 + "游戏冷启动慢、或者正卡在公告页，就往大了调；一般冷启动 15~25 秒就够。"));
         p.addView(c2);
 
-        /* 卡片三：声音 */
-        LinearLayout c3 = subCard();
-        c3.addView(cardTitle("声音"));
-        c3.addView(quickToggleRow("启动时关闭游戏声音", Q_MUTE_LAUNCH, true));
-        c3.addView(cardNote("只动媒体音量，不动闹钟和通话。任务结束或手动恢复时再调回原来的音量。"));
-        p.addView(c3);
-
-        /* 试一次 */
-        p.addView(subLabel("就地试一次"));
-        TextView test = new TextView(this);
-        test.setText("现在试一次唤醒");
-        test.setTextSize(14);
-        test.setTypeface(null, Typeface.BOLD);
-        test.setTextColor(Color.WHITE);
-        test.setGravity(Gravity.CENTER);
-        test.setPadding(0, dp(13), 0, dp(13));
-        GradientDrawable tg = new GradientDrawable();
-        tg.setColor(C_MAIN);
-        tg.setCornerRadius(dp(12));
-        test.setBackground(tg);
-        LinearLayout.LayoutParams tlp2 = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        tlp2.setMargins(0, dp(8), 0, 0);
-        test.setLayoutParams(tlp2);
-        test.setOnClickListener(v -> startWakeTest());
-        p.addView(test);
-        p.addView(subNote("按当前选的唤醒方式跑一次：选「启动软件」就只把游戏打开；选「登录本丸」就一路推到本丸。"
-                + "这一步不刷图，全过程打在「日志」页，专门用来调启动。"));
-
         /* 账号安全声明：本 App 不碰账号密码、不代替登录 */
         LinearLayout safe = new LinearLayout(this);
         safe.setOrientation(LinearLayout.VERTICAL);
@@ -2997,56 +2968,6 @@ public class MainActivity extends Activity {
         st.setLineSpacing(dp(3), 1f);
         safe.addView(st);
         p.addView(safe);
-    }
-
-    /** 「现在试一次唤醒」：建屏 → 静音 → 拉起游戏 → （选登录本丸时）只跑启动段 */
-    private void startWakeTest() {
-        if (Pilot.running) {
-            toast("自动驾驶在跑，先点「停止任务」再试唤醒");
-            VdService.logS("试唤醒被忽略：自动驾驶正在运行");
-            return;
-        }
-        if (starting) {
-            toast("正在启动，稍等");
-            VdService.logS("试唤醒被忽略：上一次启动还没结束");
-            return;
-        }
-        final boolean doLogin = wakeModeOf(this) == 1;
-        starting = true;
-        toast(doLogin ? "试唤醒：打开游戏并推进到本丸，过程看「日志」页"
-                : "试唤醒：只打开游戏，过程看「日志」页");
-        runBg(() -> {
-            try {
-                if (core == null) core = VdService.init(this);
-                if (!core.shizukuReady()) {
-                    VdService.logS("试唤醒失败：Shizuku 没授权 → 首页「Shizuku」那行去授权");
-                    return;
-                }
-                if (core.getDisplayId() < 0) {
-                    VdService.logS("试唤醒：先建虚拟屏");
-                    if (!core.createDisplay()) {
-                        VdService.logS("试唤醒失败：虚拟屏没建成功");
-                        return;
-                    }
-                }
-                if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(Q_MUTE_LAUNCH, true)) {
-                    ui.post(() -> muteMusic("试唤醒"));
-                } else {
-                    VdService.logS("试唤醒：「启动时关闭游戏声音」未勾选 → 不动系统音量");
-                }
-                Pilot.BOOT_PUSH = doLogin;
-                VdService.logS("试唤醒：唤醒方式 = " + WAKE_MODE_NAME[doLogin ? 1 : 0]
-                        + " → 关闭游戏后重新打开" + (doLogin ? "，再推进到本丸（等待上限 "
-                        + Pilot.BOOT_TIMEOUT_SEC + " 秒）" : "，之后不做任何点击"));
-                core.launchGame();
-                java.util.List<Matcher.Tpl> ts = Matcher.loadAll(this, core.syncTemplates(), VdService::logS);
-                Pilot.testBoot(core, ts, VdService::logS);
-            } catch (Throwable t) {
-                VdService.logS("试唤醒出错：" + t);
-            } finally {
-                starting = false;
-            }
-        });
     }
 
     private void buildSortiePanel(LinearLayout p) {
