@@ -1366,7 +1366,7 @@ public class MainActivity extends Activity {
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setPadding(0, dp(12), 0, dp(6));
-        String[] mt = {"一键挂机", "资源查询", "攻略查询", "日志"};
+        String[] mt = {"一键挂机", "资源查询", "攻略查询", "运行日志"};
         for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout col = new LinearLayout(this);
@@ -1489,7 +1489,7 @@ public class MainActivity extends Activity {
 
     private void switchMain(int idx) {
         curMain = idx;
-        String[] mt = {"一键挂机", "资源查询", "攻略查询", "日志"};
+        String[] mt = {"一键挂机", "资源查询", "攻略查询", "运行日志"};
         for (int i = 0; i < 4; i++) {
             boolean on = i == idx;
             mainTabs[i].setText(mt[i]);
@@ -3836,13 +3836,9 @@ public class MainActivity extends Activity {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView t = new TextView(this);
-        t.setText("运行日志");
-        t.setTextSize(15);
-        t.setTypeface(null, Typeface.BOLD);
-        t.setTextColor(C_TITLE);
-        head.addView(t, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        /* 卡片里不再重复写「运行日志」，只把右侧两个按钮顶到右边 */
+        View spacer = new View(this);
+        head.addView(spacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
 
         TextView copy = miniBtn("复制日志", false);
         copy.setOnClickListener(v -> {
