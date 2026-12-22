@@ -113,7 +113,7 @@ public class MainActivity extends Activity {
     private TextView tvChip;
     private final TextView[] mainTabs = new TextView[4];
     private final TextView[] subItems = new TextView[8];
-    private int curMain = 0, curSub = 2;
+    private int curMain = 0, curSub = 0;   /* 打开软件停在任务页时，默认选中「开始唤醒」 */
     private boolean editTasks = false;   /* 「编辑任务」模式：左侧只拖动排序，增删分页在右侧参数栏 */
     private LinearLayout taskEditCard;
     private boolean cfgMgrOpen = false;   /* 右侧是否停在「配置管理」 */
