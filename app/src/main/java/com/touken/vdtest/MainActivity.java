@@ -2222,72 +2222,11 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    /** 每个分页各自管的参数键：
-     *  0 开始唤醒 / 1 部队出阵 / 2 限时活动 / 3 战场演练 / 4 远征内番 / 5 奖励领取 / 6 实时状态 / 7 本丸资产 */
-    private static final String[][] PAGE_KEYS = {
-            {"wake_on", "wake_mode", "wake_timeout"},
-            {"mode", "era", "map", "team", "form"},
-            {}, {}, {}, {}, {}, {}
-    };
-    private static final boolean[][] PAGE_BOOL = {
-            {true, false, false},
-            {false, false, false, false, false},
-            {}, {}, {}, {}, {}, {}
-    };
+    /* ======================= 配置管理 ======================= */
+
+    /** 任务页各分页的名字，顺序即分页序号 0~7 */
     private static final String[] PAGE_NAMES = {"开始唤醒", "部队出阵", "限时活动", "战场演练",
             "远征内番", "奖励领取", "实时状态", "本丸资产"};
-
-    /** 分页右上角的两个按钮 */
-    private LinearLayout cfgHeader(int idx) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.END);
-        row.setPadding(0, 0, 0, dp(4));
-        TextView reset = cfgBtn("重置本页");
-        reset.setOnClickListener(v -> resetPageConfig(idx));
-        reset.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)));
-        row.addView(reset);
-        return row;
-    }
-
-    private void resetPageConfig(int idx) {
-        String[] keys = PAGE_KEYS[idx];
-        if (keys.length == 0) {
-            VdService.logS("重置配置 · " + PAGE_NAMES[idx] + "：本页暂时没有可重置的参数");
-            toast(PAGE_NAMES[idx] + "：暂无可重置参数");
-            return;
-        }
-        android.content.SharedPreferences.Editor e = getSharedPreferences(PREF, MODE_PRIVATE).edit();
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < keys.length; i++) {
-            if (PAGE_BOOL[idx][i]) {
-                e.putBoolean(keys[i], true);           /* 唤醒默认开 */
-                sb.append(keys[i]).append("=true;");
-            } else {
-                e.putInt(keys[i], 0);                  /* 其余默认第 1 项 */
-                sb.append(keys[i]).append("=0;");
-            }
-        }
-        /* 本页勾选也复位（唤醒=开，其它=默认） */
-        if (idx == 0) {
-            e.putBoolean(KEY_WAKE, true);
-        } else {
-            e.putBoolean("chk_" + idx, false);
-        }
-        e.apply();
-        if (idx == 1) {
-            Pilot.ERA = 0;
-            Pilot.MAP = 0;
-        }
-        VdService.logS("重置本页 · " + PAGE_NAMES[idx] + "：" + sb
-                + (idx == 0 ? "wake_on=true;" : "chk_" + idx + "=false") + "（只重置本页）");
-        toast(PAGE_NAMES[idx] + " 已恢复默认");
-        hotSaveCfg();   /* 重置结果只写进当前配置 */
-        refreshTaskPage();
-    }
-
-    /* ======================= 配置管理 ======================= */
 
     private static final String CFG_SEP = "\u0001";
     private static final String CFG_ALL_KEYS = "wake_on=1;mode=0;era=0;map=0;team=0;form=0";
@@ -2777,9 +2716,6 @@ public class MainActivity extends Activity {
     private LinearLayout subPage(int idx) {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
-
-        /* 每个分页各自的「保存配置 / 重置配置」，只作用本页，互不影响 */
-        p.addView(cfgHeader(idx));
 
         switch (idx) {
             case 0: buildWakePanel(p);
