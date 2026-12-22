@@ -3337,28 +3337,32 @@ public class MainActivity extends Activity {
             int curMap = Math.max(0, Math.min(3, sp.getInt(mapKey, 0)));
 
             mapBox.removeAllViews();
-            LinearLayout row = new LinearLayout(MainActivity.this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
             final TextView[] bs = new TextView[4];
-            for (int i = 0; i < 4; i++) {   /* 从左到右就是第 1~4 图 */
-                final int idx = i;
-                TextView b = chip(names[i]);
-                /* 地名一律一行显示：不换行、字号压到 9，最长的「阿弥陀ヶ峰」「大阪冬の陣」也放得下 */
-                b.setTextSize(9);
-                b.setSingleLine(true);
-                b.setMaxLines(1);
-                b.setIncludeFontPadding(false);
-                b.setPadding(0, dp(9), 0, dp(9));
-                b.setOnClickListener(v -> {
-                    for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == idx);
-                    sp.edit().putInt(mapKey, idx).apply();
-                    if (mode == 0) Pilot.MAP = idx;
-                    saveSortie("地图", "第" + (idx + 1) + "图 " + names[idx]);
-                });
-                bs[i] = b;
-                row.addView(b);
+            /* 一行两格、共两行：卡片左右变宽，长地名用统一字号也能一行放下；
+               顺序仍是先左后右、先上后下 = 第 1~4 图 */
+            final int perRow = 2;
+            for (int r = 0; r * perRow < 4; r++) {
+                LinearLayout row = new LinearLayout(MainActivity.this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                for (int cIdx = 0; cIdx < perRow; cIdx++) {
+                    final int idx = r * perRow + cIdx;
+                    TextView b = chip(names[idx]);
+                    b.setSingleLine(true);
+                    LinearLayout.LayoutParams lp =
+                            (LinearLayout.LayoutParams) b.getLayoutParams();
+                    lp.setMargins(dp(3), dp(4), dp(3), dp(4));
+                    b.setLayoutParams(lp);
+                    b.setOnClickListener(v -> {
+                        for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == idx);
+                        sp.edit().putInt(mapKey, idx).apply();
+                        if (mode == 0) Pilot.MAP = idx;
+                        saveSortie("地图", "第" + (idx + 1) + "图 " + names[idx]);
+                    });
+                    bs[idx] = b;
+                    row.addView(b);
+                }
+                mapBox.addView(row);
             }
-            mapBox.addView(row);
             for (int k = 0; k < 4; k++) paintChipBtn(bs[k], k == curMap);
         }
     }
