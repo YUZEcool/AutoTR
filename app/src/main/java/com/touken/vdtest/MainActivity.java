@@ -2911,7 +2911,7 @@ public class MainActivity extends Activity {
             repaints.add(() -> paintChoice(dots[mode], names[mode], descs[mode], mode, cur[0]));
             repaints.get(i).run();
         }
-        c1.addView(cardNote("二选一，按需要选一个：只想让游戏开着就选「启动软件」，要直接进本丸开跑就选「登录本丸」。"));
+
         p.addView(c1);
 
         /* 卡片二：启动耐心 */
