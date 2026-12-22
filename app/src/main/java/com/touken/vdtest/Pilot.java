@@ -134,6 +134,8 @@ public class Pilot {
     /** 出阵区域：0=過去（默认，点 過去 页签）、1=異去（点 異去 页签） */
     public static int MODE = 0;
     /** 战斗连点：开关 tap_auto、间隔 tap_gap（秒，界面 0.1~5）；认不出又画面在动时就按这个间隔点屏幕底部 */
+    /** 刀装不全警告：0=照常出阵（点右）、1=取消并暂停（点左后停机） */
+    static int KASOU = 0;
     static boolean TAP_AUTO = true;
     static long TAP_GAP_MS = 500;
     static long lastTapBottom = 0;
@@ -179,6 +181,7 @@ public class Pilot {
             for (int i = 1; i <= 7; i++) CHK[i] = sp.getBoolean("chk_" + i, false);
             CHG_ON = sp.getBoolean("chg_cap", true);
             CHG_EVERY = Math.max(1, Math.min(99, sp.getInt("chg_every", 1)));
+            KASOU = sp.getInt("kasou_policy", 0) == 1 ? 1 : 0;
             TAP_AUTO = sp.getBoolean("tap_auto", true);
             try {
                 float gap = sp.getFloat("tap_gap", 0.5f);
@@ -229,6 +232,9 @@ public class Pilot {
         cb.log(CHG_ON
                 ? "换队长：出阵前按気力换（每 " + CHG_EVERY + " 次出阵换一次，第 1 次出阵必换）"
                 : "换队长：开关关着，出阵前不做这一步");
+        cb.log(KASOU == 0
+                ? "刀装不全警告：照常出阵 → 点右边那颗 (1639,911)"
+                : "刀装不全警告：取消并暂停 → 点左边那颗 (1129,912) 后停机");
         cb.log(TAP_AUTO
                 ? "战斗连点：开，每 " + TAP_GAP_MS + " 毫秒点屏幕底部一次（把演出推过去）"
                 : "战斗连点：关，战斗动画只等不点");
@@ -251,7 +257,7 @@ public class Pilot {
         /* 顺序 = 识别优先级：排前面的先认（白框弹窗必须压在编成页上面） */
         m.put("加载中", acts(tapc()));
         m.put("警告_重傷", acts(ratio(0.407, 0.713), halt()));
-        m.put("警告_刀装", acts(ratio(0.591, 0.712)));
+        m.put("警告_刀装", acts(new Act("kasou")));
         m.put("編成", acts(blind(0.862, 0.836, 4000)));
         m.put("陣形選択", acts(ratio(0.348, 0.422)));
         m.put("戦闘結果", acts(ratio(0.5, 0.95)));
@@ -658,6 +664,19 @@ public class Pilot {
                     } else if ("sleep".equals(act.kind)) {
                         sleep(act.ms);
                         continue;
+                    } else if ("kasou".equals(act.kind)) {
+                        if (KASOU == 0) {
+                            int x = (int) Math.round(0.5913 * core.curWidth());
+                            int y = (int) Math.round(0.7117 * core.curHeight());
+                            core.tapAt(x, y);
+                            cb.log("  ↳ 第 " + (i + 1) + " 下：刀装不全 → 按参数「照常出阵」点右 (" + x + "," + y + ")");
+                        } else {
+                            int x = (int) Math.round(0.4073 * core.curWidth());
+                            int y = (int) Math.round(0.7125 * core.curHeight());
+                            core.tapAt(x, y);
+                            cb.log("  ↳ 第 " + (i + 1) + " 下：刀装不全 → 按参数「取消并暂停」点左 (" + x + "," + y + ")，随后停机");
+                            quit = true;
+                        }
                     } else if ("tapc".equals(act.kind)) {
                         core.tapAt(cx, cy);
                         cb.log("  ↳ 第 " + (i + 1) + " 下：点模板中心 (" + cx + "," + cy + ")");
