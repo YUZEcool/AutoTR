@@ -3210,7 +3210,7 @@ public class MainActivity extends Activity {
         cCap.addView(cardTitle("自动更换队长"));
         cCap.addView(settingToggle("开启自动更换", "ev_chg_cap", true,
                 "到部隊選択界面时，把疲劳值最低的那把刀换到队长位"));
-        cCap.addView(numRowBare("每刷几次图换一次", "ev_chg_every", 1, 1, 99, true));
+        cCap.addView(numRowInlineBare("每刷几次图换一次", "ev_chg_every", 1, 1, 99, true));
         p.addView(cCap);
 
         /* 卡片：刀装不全弹警告时 */
@@ -3237,7 +3237,7 @@ public class MainActivity extends Activity {
         cTicket.addView(cardTitle("通行手形不足自动补充"));
         cTicket.addView(settingToggle("开启自动补充", "ev_ticket_on", false,
                 "手形不够时去补充页补到下面这个数量，再回来继续刷"));
-        cTicket.addView(numRowBare("补充手形数量", "ev_ticket_num", 99, 1, 99, true));
+        cTicket.addView(numRowInlineBare("补充手形数量", "ev_ticket_num", 99, 1, 99, true));
         cTicket.addView(cardNote("数量 1~99，超范围会自动拉回边界。"));
         p.addView(cTicket);
 
