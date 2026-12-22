@@ -15,20 +15,19 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 自动驾驶：看画面 → 判页面 → 按「流程」表执行动作 → 等到下一页 → 继续。
+ * 自动驾驶：看画面 → 判页面 → 按代码里写死的动作表执行 → 等到下一页 → 继续。
  *
- * 一个页面可以配多个动作，用分号隔开，按顺序点。比如出陣要「先选时代、再点決定」：
- *   合戦場=ratio 0.248 0.531; ratio 0.8615 0.8922
- *
- * 流程写在 刀剑新版脚本/流程.txt（APK 内的打底，外置可覆盖/追加），改文件不用重装。
+ * 执行链路已经全部落在代码里（builtIn()），不再读 assets/flow.txt，也不再读
+ * /storage/emulated/0/刀剑新版脚本/流程.txt —— 那张流程表只用于早期试流程，已废弃。
+ * 跑不跑由 App 里勾了哪几页决定：没勾「部队出阵」时，唤醒完就停，不点目録、不刷图。
  */
 public class Pilot {
 
     public static volatile boolean running = false;
     private static final int S = 4;
     private static final double TH = 0.80;
-    public static final String FLOW_DIR = "/storage/emulated/0/刀剑新版脚本";
-    public static final String FLOW_FILE = FLOW_DIR + "/流程.txt";
+    /** 勾选页：下标 1~7 对应「开始唤醒 / 部队出阵 / 限时活动 / 战场演练 / 远征内番 / 奖励领取 / 实时状态」 */
+    public static final boolean[] CHK = new boolean[8];
     /** 时代选择页的页面名（用右下「決定」按钮认）。到这一页要先校正「合戦場/催物」和「過去/異去」两个开关 */
     public static final String ERA_PAGE = "決定";
     /** 伤情标签（不是页面，是队伍状态）。看到「重傷」一律停：绝不点いざ出陣、绝不让战斗继续 */
@@ -127,6 +126,16 @@ public class Pilot {
     static class Act {
         String kind;     /* tapc / ratio / tap / blind / stop / sleep / era / map */
         int x, y, ms;
+
+        Act(String kind) { this.kind = kind; }
+
+        /** 比例动作：x/y 传 0~1，内部存成万分之一整数 */
+        Act(String kind, double rx, double ry, int ms) {
+            this.kind = kind;
+            this.x = (int) Math.round(rx * 10000);
+            this.y = (int) Math.round(ry * 10000);
+            this.ms = ms;
+        }
     }
 
     public static void start(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb) {
@@ -141,9 +150,15 @@ public class Pilot {
             /* 唤醒方式：0=启动游戏（只打开），1=登录本丸（打开并推到本丸） */
             int wm = sp.getInt("wake_mode", 1);
             BOOT_PUSH = sp.getBoolean("wake_on", true) && (wm != 0);
+            for (int i = 1; i <= 7; i++) CHK[i] = sp.getBoolean("chk_" + i, false);
         } catch (Throwable t) {
             ERA = 0; MAP = 0;
         }
+        String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "奖励领取", "实时状态"};
+        StringBuilder ck = new StringBuilder();
+        for (int i = 1; i <= 7; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i - 1]);
+        cb.log("勾选页：" + (ck.length() == 0 ? "一个都没勾（只做唤醒）" : ck.toString())
+                + (CHK[2] ? "" : "　→ 没勾「部队出阵」，唤醒完就停，不点目録、不刷图"));
         cb.log("作战目标：时代第 " + (ERA + 1) + " 张卡 / 地图第 " + (MAP + 1) + " 张卡"
                 + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
         cb.log("伤害规则：普通图（含過去 / 異去）一律按真伤害处理 —— 出现重傷立刻停机，绝不点いざ出陣"
@@ -154,109 +169,46 @@ public class Pilot {
 
     public static void stop() { running = false; }
 
-    /** 读流程配置：APK 内置打底，外置 流程.txt 再覆盖（同名覆盖、新页追加） */
-    static Map<String, List<Act>> loadFlow(Context ctx, Cb cb) {
+    /**
+     * 内置动作表：页面 → 动作。全部写死在代码里，不再读任何流程文件。
+     *
+     * ratio 的 x/y 用「万分之一比例」存（0.8615 → 8615），执行时再乘屏幕宽高；
+     * era / map 表示「点 App 里选中的那张时代卡 / 地图卡」，坐标执行时按设置取。
+     */
+    static Map<String, List<Act>> builtIn() {
         Map<String, List<Act>> m = new LinkedHashMap<>();
-        String src = "无";
-        int builtin = 0, ext = 0, added = 0;
-
-        if (ctx != null) {
-            try (InputStream in = ctx.getAssets().open("flow.txt")) {
-                BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
-                StringBuilder sb = new StringBuilder();
-                String l;
-                while ((l = r.readLine()) != null) sb.append(l).append('\n');
-                parse(sb.toString(), m);
-                builtin = m.size();
-                if (builtin > 0) src = "APK 内置";
-            } catch (Throwable t) {
-                if (cb != null) cb.log("内置流程读失败：" + t);
-            }
-        }
-
-        try {
-            VdCore c = VdService.core;
-            String script = c == null ? "" : c.sh("cat '" + FLOW_FILE + "' 2>/dev/null");
-            script = script == null ? "" : script.replace("[0]", "");
-            if (script.trim().length() > 3 && !script.contains("No such")) {
-                Map<String, List<Act>> extMap = new LinkedHashMap<>();
-                parse(script, extMap);
-                for (Map.Entry<String, List<Act>> e : extMap.entrySet()) {
-                    if (!m.containsKey(e.getKey())) added++;
-                    m.put(e.getKey(), e.getValue());
-                }
-                ext = extMap.size();
-                src = (src.equals("无") ? "" : src + " + ") + FLOW_FILE;
-            }
-        } catch (Throwable ignored) {}
-
-        if (cb != null) {
-            cb.log("流程表：内置 " + builtin + " 条 + 外置 " + ext + " 条（新增 " + added + " 条）"
-                    + " = 共 " + m.size() + " 条 ← " + src);
-        }
+        /* 顺序 = 识别优先级：排前面的先认（白框弹窗必须压在编成页上面） */
+        m.put("加载中", acts(tapc()));
+        m.put("警告_重傷", acts(ratio(0.407, 0.713), halt()));
+        m.put("警告_刀装", acts(ratio(0.591, 0.712)));
+        m.put("編成", acts(blind(0.862, 0.836, 4000)));
+        m.put("陣形選択", acts(ratio(0.348, 0.422)));
+        m.put("戦闘結果", acts(ratio(0.5, 0.95)));
+        m.put("会話", acts(ratio(0.5, 0.95)));
+        m.put("行軍", acts(tapc()));
+        m.put("決定", acts(new Act("era"), ratio(0.8615, 0.8922)));
+        m.put("部隊選択", acts(new Act("map"), tapc()));
+        m.put("出陣", acts(tapc()));
+        m.put("標題", acts(tapc()));
+        m.put("公告", acts(tapc()));
+        m.put("本丸", acts(ratio(0.9668, 0.0508)));
+        m.put("陌生", acts(ratio(0.5, 0.12)));
         return m;
     }
 
-    private static void parse(String text, Map<String, List<Act>> out) {
-        for (String raw : text.split("\n")) {
-            String line = raw.trim();
-            if (line.isEmpty() || line.startsWith("#")) continue;
-            int eq = line.indexOf('=');
-            if (eq <= 0) continue;
-            String page = line.substring(0, eq).trim();
-            String body = line.substring(eq + 1).trim();
-            if (body.isEmpty()) continue;
-
-            List<Act> acts = new ArrayList<>();
-            for (String seg : body.split(";")) {
-                Act a = one(seg.trim());
-                if (a != null) acts.add(a);
-            }
-            if (!acts.isEmpty()) out.put(page, acts);
-        }
+    private static List<Act> acts(Act... arr) {
+        List<Act> l = new ArrayList<>();
+        for (Act a : arr) if (a != null) l.add(a);
+        return l;
     }
 
-    /** 解析单个动作 */
-    private static Act one(String s) {
-        if (s.isEmpty()) return null;
-        String[] v = s.split("\\s+");
-        Act a = new Act();
-        String k = v[0].toLowerCase(Locale.US);
-        try {
-            if (k.startsWith("tapc")) {
-                a.kind = "tapc";
-            } else if (k.startsWith("ratio") && v.length >= 3) {
-                a.kind = "ratio";
-                a.x = (int) Math.round(Double.parseDouble(v[1]) * 10000);
-                a.y = (int) Math.round(Double.parseDouble(v[2]) * 10000);
-            } else if (k.startsWith("tap") && v.length >= 3) {
-                a.kind = "tap";
-                a.x = Integer.parseInt(v[1]);
-                a.y = Integer.parseInt(v[2]);
-            } else if (k.startsWith("blind") && v.length >= 3) {
-                /* 这页没有模板可用，等 ms 毫秒后按比例盲点一下（部队编成页就是这么点「いざ出陣」的） */
-                a.kind = "blind";
-                a.x = (int) Math.round(Double.parseDouble(v[1]) * 10000);
-                a.y = (int) Math.round(Double.parseDouble(v[2]) * 10000);
-                a.ms = v.length >= 4 ? Integer.parseInt(v[3]) : 3000;
-            } else if (k.startsWith("sleep")) {
-                a.kind = "sleep";
-                a.ms = v.length >= 2 ? Integer.parseInt(v[1]) : 1000;
-            } else if (k.startsWith("stop")) {
-                a.kind = "stop";
-            } else if (k.equals("era") || k.startsWith("era")) {
-                /* 点「设置里选中的那张时代卡」——具体坐标执行时按 ERA 取，这里只记意图 */
-                a.kind = "era";
-            } else if (k.equals("map") || k.startsWith("map")) {
-                a.kind = "map";
-            } else {
-                return null;
-            }
-        } catch (Throwable t) {
-            return null;
-        }
-        return a;
-    }
+    private static Act tapc() { return new Act("tapc"); }
+
+    private static Act ratio(double x, double y) { return new Act("ratio", x, y, 0); }
+
+    private static Act blind(double x, double y, int ms) { return new Act("blind", x, y, ms); }
+
+    private static Act halt() { return new Act("stop"); }
 
     /* ===== 画面是否在动：32x18 个采样点的灰度平均差 =====
        用来区分“过场动画（小旗子沿行军路线走、战斗动作、转场特效）”和“真卡住（画面一动不动）”。
@@ -314,10 +266,15 @@ public class Pilot {
             cb.log("未勾选「登录本丸」→ 不推启动链，按当前画面直接开始"
                     + (LAST_PAGE.isEmpty() ? "" : "（当前看向：" + LAST_PAGE + "）"));
         }
-        Map<String, List<Act>> flow = loadFlow(ctx, cb);
+        Map<String, List<Act>> flow = builtIn();
         cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH + "，最长 240 秒");
         try {
             while (running && System.currentTimeMillis() - t0 < 240_000) {
+                /* 勾选闸门：没勾「部队出阵」就只做唤醒，唤醒完成立刻停下 */
+                if (!CHK[2] && !booting) {
+                    cb.log("勾选里没有「部队出阵」→ 唤醒已完成，停在这里（不点目録、不刷图）");
+                    break;
+                }
                 step++;
                 Bitmap f = core.snapshot();
                 if (f == null) { sleep(800); continue; }

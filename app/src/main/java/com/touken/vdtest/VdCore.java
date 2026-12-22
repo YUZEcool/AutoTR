@@ -401,44 +401,6 @@ public class VdCore {
     }
 
     /**
-     * 把 APK 内置的流程表导出成 内部存储/刀剑新版脚本/流程.txt（已存在就不覆盖，免得冲掉用户改过的）。
-     * 这样这个文件能直接看见、能改，改完重启自动驾驶就生效。
-     */
-    public String exportFlowIfMissing(android.content.Context ctx) {
-        final String dst = OUT_DIR + "/流程.txt";
-        if (!shizukuReady()) return "流程.txt 导出跳过：Shizuku 未授权";
-        try {
-            String r = sh("[ -f \"" + dst + "\" ] && echo HAVE || echo MISS");
-            boolean have = r != null && r.contains("HAVE");
-            if (have) {
-                /* 已经导出过：看头部版本标记。旧版里 決定/部隊選択 是写死的坐标，
-                   不会跟着「作战目标」走 —— 备份一份再覆盖，否则界面上选了也白选 */
-                String head = sh("head -c 300 '" + dst + "'");
-                if (head != null && head.contains("#ver:3"))
-                    return "流程.txt 已是新版（#ver:3），没动它 → " + dst;
-                String bak = "流程_旧版_" + new java.text.SimpleDateFormat("MMdd_HHmmss_SSS", java.util.Locale.US)
-                        .format(new java.util.Date()) + ".txt";
-                sh("cp '" + dst + "' '" + OUT_DIR + "/" + bak + "' 2>/dev/null");
-                L("流程.txt 是旧版（没有 #ver:3 标记）→ 已备份成 " + bak
-                        + "，换成本次的新版：決定 / 部隊選択 改成跟着「作战目标」里选的时代和地图走");
-            }
-            /* 必须放外部私有目录（Android/data/<包名>/files）：shell 能读到；放 filesDir 会 Permission denied */
-            java.io.File tmp = new java.io.File(act.getExternalFilesDir(null), "流程_export.txt");
-            try (java.io.InputStream in = ctx.getAssets().open("flow.txt");
-                 java.io.FileOutputStream fo = new java.io.FileOutputStream(tmp)) {
-                byte[] buf = new byte[4096];
-                int n;
-                while ((n = in.read(buf)) > 0) fo.write(buf, 0, n);
-            }
-            String w = publish(tmp, "流程.txt");
-            L("已导出内置流程表 → " + w + "（#ver:3）");
-            return "已生成 流程.txt → " + dst;
-        } catch (Throwable t) {
-            return "导出 流程.txt 失败：" + t;
-        }
-    }
-
-    /**
      * 每次打开 App 时把输出目录【整个清空】，只留下三样还活着的东西：
      *   模板/           —— 识别用的模板图，删了就没法认画面
      *   流程.txt        —— 流程配置，不是日志
