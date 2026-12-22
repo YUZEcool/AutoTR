@@ -3026,6 +3026,11 @@ public class MainActivity extends Activity {
     private String[] eraMaps(int mode, int i) {
         return mode == 0 ? MAPS_PAST[i] : MAPS_IKYO[i];
     }
+
+    /** 地图卡上：第一行「地图X」，第二行地名（跟时代卡同样排法） */
+    private String mapLabel(int i, String name) {
+        return "地图" + ERA_NUM[i] + "\n" + name;
+    }
     private static final String[] FORM_NAMES = {"鱼鳞", "横队", "雁行", "鹤翼", "方阵", "逆行"};
 
     /* ======================= 限时活动 ======================= */
@@ -3497,8 +3502,8 @@ public class MainActivity extends Activity {
                 row.setLayoutParams(rlp);
                 for (int cIdx = 0; cIdx < perRow; cIdx++) {
                     final int idx = r * perRow + cIdx;
-                    TextView b = chip(names[idx]);
-                    b.setSingleLine(true);
+                    TextView b = chip(mapLabel(idx, names[idx]));
+                    b.setTextSize(11);      /* 跟时代卡一样两行：第一行「地图X」，第二行地名 */
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                             LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                     lp.setMargins(dp(2), dp(4), dp(2), dp(4));
