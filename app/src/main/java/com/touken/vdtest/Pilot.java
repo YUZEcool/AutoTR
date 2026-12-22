@@ -182,10 +182,15 @@ public class Pilot {
         java.util.List<Integer> order = pageOrder(ctx);
         java.util.List<Integer> plan = new java.util.ArrayList<>();
         StringBuilder ord = new StringBuilder(), skip = new StringBuilder();
+        StringBuilder pre = new StringBuilder();
         for (int idx : order) {
             if (idx < 0 || idx >= pg.length) continue;
             ord.append(ord.length() == 0 ? "" : " → ").append(pg[idx]);
             if (!CHK[idx]) continue;
+            if (idx == 0) {   /* 开始唤醒是前置步骤，不算任务、也不会出现在「跳过」里 */
+                pre.append(pre.length() == 0 ? "" : "、").append(pg[idx]);
+                continue;
+            }
             if (hasRunner(idx)) plan.add(idx);
             else skip.append(skip.length() == 0 ? "" : "、").append(pg[idx]);
         }
@@ -195,6 +200,7 @@ public class Pilot {
         for (int idx : PLAN) pl.append(pl.length() == 0 ? "" : " → ").append(pg[idx]);
         cb.log("列表顺序（可拖拽调整）：" + (ord.length() == 0 ? "-" : ord.toString()));
         cb.log("本次执行计划：" + (pl.length() == 0 ? "无（没有可执行的页）" : pl.toString())
+                + (pre.length() == 0 ? "" : "　｜　前置步骤：" + pre)
                 + (skip.length() == 0 ? "" : "　｜　勾了但还没做执行器、本次跳过：" + skip));
         cb.log("作战目标：时代第 " + (ERA + 1) + " 张卡 / 地图第 " + (MAP + 1) + " 张卡"
                 + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
