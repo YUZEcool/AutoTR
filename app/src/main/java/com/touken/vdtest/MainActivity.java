@@ -1673,6 +1673,14 @@ public class MainActivity extends Activity {
                     visible.add(visTo, moving);
                     java.util.List<Integer> out = new java.util.ArrayList<>(visible);
                     for (int v : cfgPages()) if (!out.contains(v)) out.add(v);
+                    /* 「开始唤醒」是整条流水线的入口：只要它在列表里就必须待在第一位，
+                       不能被拖到别的任务后面（要拿掉就走删除，加回来会插回首位） */
+                    if (out.contains(0) && out.indexOf(0) != 0) {
+                        VdService.logS("编辑任务：不允许把「开始唤醒」拖到其他任务后面（只能删除或新增）→ 本次顺序未保存");
+                        toast("「开始唤醒」固定在第一位，只能删除或新增");
+                        settleBack();
+                        return;
+                    }
                     saveCfgPages(out);
                     VdService.logS("编辑任务：松手落点 第 " + visFrom + " 位 → 第 " + visTo + " 位，"
                             + "保存顺序 " + out);
@@ -1965,7 +1973,7 @@ public class MainActivity extends Activity {
                 chip.setLayoutParams(clp);
                 chip.setOnClickListener(v -> {
                     java.util.List<Integer> ps = cfgPages();
-                    ps.add(idx);
+                    if (idx == 0) ps.add(0, Integer.valueOf(0)); else ps.add(idx);
                     saveCfgPages(ps);
                     curSub = idx;
                     VdService.logS("编辑任务：从右侧新增「" + PAGE_NAMES[idx] + "」");
@@ -2013,7 +2021,7 @@ public class MainActivity extends Activity {
                 .setTitle("新增任务分页")
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
                     int idx = rest.get(which);
-                    pages.add(idx);
+                    if (idx == 0) pages.add(0, Integer.valueOf(0)); else pages.add(idx);
                     saveCfgPages(pages);
                     curSub = idx;
                     VdService.logS("编辑任务：新增「" + PAGE_NAMES[idx] + "」到配置「" + cfgCurName() + "」");
