@@ -4386,7 +4386,7 @@ public class MainActivity extends Activity {
                 } else {
                     VdService.logS("唤醒未勾选：不碰游戏，按当前虚拟屏画面直接开始");
                 }
-                List<Matcher.Tpl> ts = Matcher.loadAll(this, core.syncTemplates(), VdService::logS);
+                List<Matcher.Tpl> ts = Matcher.loadAll(this, VdService::logS);
                 if (!starting) { VdService.logS("启动被取消（模板加载后），退出"); return; }
                 Pilot.start(core, getApplicationContext(), ts, VdService::logS);
                 starting = false;

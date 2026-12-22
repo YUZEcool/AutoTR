@@ -461,7 +461,7 @@ public class VdCore {
         try { return Integer.parseInt(s.trim()); } catch (Throwable t) { return 0; }
     }
 
-    /** 把 App 私有目录里的文件复制到 /storage/emulated/0/刀剑新版脚本/<name>（用 shell 身份写，不需要存储权限） */
+    /** 把 App 私有目录里的文件复制到缓存目录（OUT_DIR）或它的子目录，用 shell 身份写 */
     public String publish(File src, String name) { return publish(src, null, name); }
 
     public String publish(File src, String sub, String name) {
@@ -567,7 +567,7 @@ public class VdCore {
         }
     }
 
-    /** 把当前整帧存到「模板底图」目录（先写 App 自己目录，再用 shell 拷过去绕开分区存储限制） */
+    /** 把当前整帧存到缓存目录下的「底图」（不再写 /storage/emulated/0/刀剑新版脚本） */
     public File saveBase() {
         Bitmap b = snapshot();
         if (b == null) { L("还没拿到帧，先确认游戏画面在虚拟屏上"); return null; }
@@ -577,7 +577,7 @@ public class VdCore {
             if (appDir == null) appDir = act.getFilesDir();
 
             /* 编号：问 shell 目录里已经有几张，避免覆盖 */
-            String ls = oneLine0(sh("ls " + Matcher.BASE_DIR + " 2>/dev/null"));
+            String ls = oneLine0(sh("ls " + OUT_DIR + "/底图 2>/dev/null"));
             int n = 1;
             while (ls.contains(String.format(java.util.Locale.US, "底图_%02d.png", n)) && n < 200) n++;
             String name = String.format(java.util.Locale.US, "底图_%02d.png", n);
@@ -587,16 +587,9 @@ public class VdCore {
             b.compress(Bitmap.CompressFormat.PNG, 100, fo);
             fo.close();
 
-            String cp = oneLine0(sh("mkdir -p '" + Matcher.BASE_DIR + "' && cp -f '" + tmp.getAbsolutePath()
-                    + "' '" + Matcher.BASE_DIR + "/" + name + "'"));
             long size = tmp.length() / 1024;
-            if (cp.contains("denied") || cp.contains("No such")) {
-                L("底图写外部目录被拒，改放到 App 目录：" + tmp.getAbsolutePath());
-            } else {
-                L("底图已存 → " + Matcher.BASE_DIR + "/" + name + "（" + size + " KB，帧 "
-                        + b.getWidth() + "x" + b.getHeight() + "）");
-            }
-            publish(tmp, name);
+            L("底图已存 → " + publish(tmp, "底图", name) + "（" + size + " KB，帧 "
+                    + b.getWidth() + "x" + b.getHeight() + "）");
             return tmp;
         } catch (Throwable t) {
             L("存底图失败：" + t + (tmp != null ? "（临时文件：" + tmp.getAbsolutePath() + "）" : ""));
@@ -606,7 +599,7 @@ public class VdCore {
         }
     }
 
-    /** 自动驾驶用：把一帧按指定文件名存到「模板底图」目录，返回结果描述 */
+    /** 自动驾驶用：把一帧按指定文件名存到缓存目录的 shot/（重伤停止、认不出停机那类诊断图） */
     public String saveFrame(Bitmap b, String name) {
         if (b == null) return "没有帧";
         try {
@@ -616,26 +609,10 @@ public class VdCore {
             FileOutputStream fo = new FileOutputStream(tmp);
             b.compress(Bitmap.CompressFormat.PNG, 100, fo);
             fo.close();
-            String cp = oneLine0(sh("mkdir -p '" + Matcher.BASE_DIR + "' && cp -f '" + tmp.getAbsolutePath()
-                    + "' '" + Matcher.BASE_DIR + "/" + name + "'"));
-            if (cp.contains("denied") || cp.contains("No such"))
-                return "存到 App 目录：" + tmp.getAbsolutePath();
-            return Matcher.BASE_DIR + "/" + name;
+            return publish(tmp, SUB_SHOT, name);
         } catch (Throwable t) {
             return "存图失败：" + t;
         }
-    }
-
-    /** 把用户放进模板目录的图同步到 App 自己能读的目录（分区存储下直接读 /sdcard 会被拒） */
-    public File syncTemplates() {
-        File dir = new File(act.getExternalFilesDir(null), "模板");
-        if (!dir.isDirectory()) dir.mkdirs();
-        try {
-            String r = oneLine0(sh("mkdir -p '" + dir.getAbsolutePath() + "' && cp -f " + Matcher.TPL_DIR
-                    + "/* '" + dir.getAbsolutePath() + "/' 2>/dev/null"));
-            if (!r.contains("denied") && !r.isEmpty()) { /* 正常情况无输出 */ }
-        } catch (Throwable ignored) {}
-        return dir;
     }
 
     /** 拿一份当前帧的副本（给 /shot 用） */

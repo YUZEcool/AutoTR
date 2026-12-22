@@ -15,14 +15,9 @@ import java.util.Locale;
 /**
  * 纯 Java 的模板匹配（零均值归一化互相关，和 OpenCV 的 TM_CCOEFF_NORMED 同一套数学）。
  * 不引 native 库：不占包体、不会因 .so 加载失败崩。
- * 模板来源：APK 内置 assets/tpl/*.png（开箱可用）+ 外置目录（可热更新覆盖）。
+ * 模板来源：只管 APK 内置的 assets/tpl/*.png。外置覆盖目录已废弃（v0.200）。
  */
 public class Matcher {
-
-    /** 外置模板目录：丢 png 进去即可覆盖/新增，改文件名就是页面名 */
-    public static final String TPL_DIR = "/storage/emulated/0/刀剑新版脚本/模板";
-    /** 底图目录：抓下来的整帧，用来裁模板 */
-    public static final String BASE_DIR = "/storage/emulated/0/刀剑新版脚本/模板底图";
 
     public static class Hit {
         public String name;
@@ -174,21 +169,6 @@ public class Matcher {
         return dot / (tn * Math.sqrt(var));
     }
 
-    /** 读外置模板目录里所有图片 */
-    public static List<File> listTemplates(File d) {
-        List<File> r = new ArrayList<>();
-        if (d == null) return r;
-        if (!d.isDirectory()) { d.mkdirs(); return r; }
-        File[] fs = d.listFiles();
-        if (fs == null) return r;
-        Arrays.sort(fs);
-        for (File f : fs) {
-            String n = f.getName().toLowerCase(Locale.US);
-            if (f.isFile() && (n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".webp"))) r.add(f);
-        }
-        return r;
-    }
-
     private static Tpl fromBitmap(String name, Bitmap tb) {
         if (tb == null) return null;
         Tpl t = new Tpl();
@@ -201,8 +181,8 @@ public class Matcher {
         return t;
     }
 
-    /** 载入模板：先 assets/tpl（内置），再外置目录（同名覆盖） */
-    public static List<Tpl> loadAll(Context ctx, File extDir, LogSink log) {
+    /** 载入模板：只读 APK 内置 assets/tpl */
+    public static List<Tpl> loadAll(Context ctx, LogSink log) {
         List<Tpl> out = new ArrayList<>();
         try {
             AssetManager am = ctx.getAssets();
@@ -220,18 +200,6 @@ public class Matcher {
             }
         } catch (Throwable e) {
             if (log != null) log.log("内置模板读取失败：" + e);
-        }
-        for (File f : listTemplates(extDir)) {
-            try {
-                Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
-                Tpl t = fromBitmap(f.getName(), b);
-                if (t == null) continue;
-                out.removeIf(o -> o.name.equals(t.name));
-                out.add(t);
-                if (log != null) log.log("外置模板生效：" + t.name + "（" + t.w + "x" + t.h + "）");
-            } catch (Throwable e) {
-                if (log != null) log.log("外置模板读不出：" + f.getName() + " " + e);
-            }
         }
         return out;
     }
