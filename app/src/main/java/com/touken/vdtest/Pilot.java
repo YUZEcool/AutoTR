@@ -640,7 +640,7 @@ public class Pilot {
 
     /**
      * 测试用（不动主流程）：读当前部隊選択页六行的気力，
-     * 按「気力最高 = 疲劳最低，并列取最上面」的规则，把那把刀拖到队长位，再复读一遍验证。
+     * 按「気力最低 = 最累，并列取最上面」的规则，把那把刀拖到队长位，再复读一遍验证。
      * 需要：游戏已经停在「部隊選択」页，且中间那块是「装备/刀装列」显示模式。
      */
     public static void testFatigue(VdCore core, Cb cb) {
@@ -663,10 +663,10 @@ public class Pilot {
             return;
         }
 
-        int best = -1, bv = -1;
-        for (int i = 0; i < 6; i++) if (v[i] > bv) { bv = v[i]; best = i; }   /* 严格大于：并列保留最上面 */
+        int best = -1, bv = Integer.MAX_VALUE;
+        for (int i = 0; i < 6; i++) if (v[i] >= 0 && v[i] < bv) { bv = v[i]; best = i; }  /* 取最小；严格小于 → 并列保留最上面 */
         if (best < 0) { cb.log("  ↳ 一把都没读出来，停手"); return; }
-        cb.log(String.format(Locale.US, "  ↳ 気力最高 = 第 %d 行（%d）", best + 1, bv));
+        cb.log(String.format(Locale.US, "  ↳ 気力最低（最累）= 第 %d 行（%d）", best + 1, bv));
         if (best == 0) { cb.log("  ↳ 已经是队长位，这次不用换"); return; }
 
         int sx = (int) Math.round(Fatigue.PORTRAIT_X * core.curWidth());

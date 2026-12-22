@@ -3179,7 +3179,7 @@ public class MainActivity extends Activity {
         LinearLayout cCap = subCard();
         cCap.addView(cardTitle("自动更换队长"));
         cCap.addView(settingToggle("开启自动更换", "ev_chg_cap", true,
-                "到部隊選択界面时，把疲劳值最低的那把刀换到队长位"));
+                "到部隊選択界面时，把気力最低（最累）的那把刀换到队长位"));
         cCap.addView(numRowInlineBare("每刷几次图换一次", "ev_chg_every", 1, 1, 99, true));
         p.addView(cCap);
 
@@ -3291,7 +3291,7 @@ public class MainActivity extends Activity {
         LinearLayout cCap = subCard();
         cCap.addView(cardTitle("自动更换队长"));
         cCap.addView(settingToggle("开启自动更换", "chg_cap", true,
-                "到部隊選択界面时，把疲劳值最低的那把刀换到队长位"));
+                "到部隊選択界面时，把気力最低（最累）的那把刀换到队长位"));
         cCap.addView(numRowInlineBare("每刷几次图换一次", "chg_every", 1, 1, 99, true));
 
         /* 测试按钮：读気力 + 拖拽换队长（只做这一次，不改主流程、不自动跑） */
@@ -3322,7 +3322,7 @@ public class MainActivity extends Activity {
         testRow.addView(btnChg);
         cCap.addView(testRow);
         cCap.addView(cardNote("用法：游戏先停在「部隊選択」页、中间那块是「装备/刀装列」显示模式，再点上面的测试按钮。"
-                + "它会读六行気力 → 把気力最高那把拖到队长位 → 再读一遍确认；全过程写进运行日志，前后各存一张图在 shot 里。"));
+                + "它会读六行気力 → 把気力最低（最累）那把拖到队长位 → 再读一遍确认；全过程写进运行日志，前后各存一张图在 shot 里。"));
         p.addView(cCap);
 
         /* 卡片：出阵前先手入 */
