@@ -3294,37 +3294,10 @@ public class MainActivity extends Activity {
                 "到部隊選択界面时，把気力最低（最累）的那把刀换到队长位"));
         cCap.addView(numRowInlineBare("每刷几次图换一次", "chg_every", 1, 1, 99, true));
 
-        /* 测试按钮：读気力 + 拖拽换队长（只做这一次，不改主流程、不自动跑） */
-        LinearLayout testRow = new LinearLayout(this);
-        testRow.setOrientation(LinearLayout.HORIZONTAL);
-        testRow.setGravity(Gravity.CENTER_VERTICAL);
-        testRow.setPadding(0, dp(6), 0, 0);
-        final TextView btnChg = miniBtn("测试一次：读気力并换队长", false);
-        btnChg.setPadding(dp(12), dp(8), dp(12), dp(8));
-        btnChg.setOnClickListener(v -> {
-            btnChg.setEnabled(false);
-            btnChg.setText("测试中…");
-            VdService.logS("【手动测试】读気力并换队长");
-            runBg(() -> {
-                try {
-                    if (core == null) core = VdService.init(this);
-                    if (core == null || core.getDisplayId() < 0) {
-                        VdService.logS("测试换队长：虚拟屏还没建，先点「开始任务」把屏建起来再说");
-                    } else {
-                        Pilot.testFatigue(core, VdService::logS);
-                    }
-                } catch (Throwable t) {
-                    VdService.logS("测试换队长出错：" + t);
-                }
-                ui.post(() -> { btnChg.setText("测试一次：读気力并换队长"); btnChg.setEnabled(true); });
-            });
-        });
-        testRow.addView(btnChg);
-        cCap.addView(testRow);
-        cCap.addView(cardNote("用法：游戏先停在「部隊選択」页，再点上面的测试按钮。"
-                + "它会读六行気力 → 把気力最低（最累）那把拖到队长位 → 再读一遍确认。"
-                + "三种显示模式都认：装备/刀装列、数值表用一套坐标，部隊総合力雷达页的数字整体右移一列，用另一套坐标；两套都读不出才会自己点右上 ⇄ 换模式再试。"
-                + "全过程写进运行日志，前后各存一张图在 shot 里。"));
+        cCap.addView(cardNote("出阵前自动执行：读六行気力 → 把気力最低（最累）那把拖到队长位 → 再读一遍确认。"
+                + "并列最低取最上面那个；已经在队长位就不动。"
+                + "「每刷几次图换一次」填 1 就是每次出阵前都换，填 3 就是第 3、6、9 次出阵前换。"
+                + "三种显示模式都认（装备/刀装列、数值表、部隊総合力雷达页），读不到気力就跳过、不乱拖。"));
         p.addView(cCap);
 
         /* 卡片：出阵前先手入 */

@@ -38,6 +38,11 @@ public class Pilot {
     private static final double TH_INJ = 0.85;
     /** 启动阶段最多等多久（秒）：界面「开始唤醒」里可调，默认 45 秒 */
     public static volatile int BOOT_TIMEOUT_SEC = 45;
+    /** 出阵前按気力换队长：开关 / 每刷几次图换一次 / 本次任务已经出阵几次 */
+    public static volatile boolean CHG_ON = false;
+    public static volatile int CHG_EVERY = 1;
+    private static int SORTIE_CNT = 0;
+
     /** 要不要推启动链（界面「登录本丸」）：false 时只按当前画面开始，不点任何启动按钮 */
     public static volatile boolean BOOT_PUSH = true;
     /** 认不出按钮时，点完等多久再看（毫秒）。要让按钮来得及显出来，又不能等到它又淡出 */
@@ -154,9 +159,12 @@ public class Pilot {
             int wm = sp.getInt("wake_mode", 1);
             BOOT_PUSH = sp.getBoolean("wake_on", true) && (wm != 0);
             for (int i = 1; i <= 7; i++) CHK[i] = sp.getBoolean("chk_" + i, false);
+            CHG_ON = sp.getBoolean("chg_cap", true);
+            CHG_EVERY = Math.max(1, Math.min(99, sp.getInt("chg_every", 1)));
         } catch (Throwable t) {
             ERA = 0; MAP = 0;
         }
+        SORTIE_CNT = 0;
         String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "奖励领取", "实时状态"};
         StringBuilder ck = new StringBuilder();
         for (int i = 1; i <= 7; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i - 1]);
@@ -164,6 +172,9 @@ public class Pilot {
                 + (CHK[2] ? "" : "　→ 没勾「部队出阵」，唤醒完就停，不点目録、不刷图"));
         cb.log("作战目标：时代第 " + (ERA + 1) + " 张卡 / 地图第 " + (MAP + 1) + " 张卡"
                 + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
+        cb.log(CHG_ON
+                ? "换队长：出阵前按気力换（每 " + CHG_EVERY + " 次出阵换一次，第 1 次出阵必换）"
+                : "换队长：开关关着，出阵前不做这一步");
         cb.log("伤害规则：普通图（含過去 / 異去）一律按真伤害处理 —— 出现重傷立刻停机，绝不点いざ出陣"
                 + "（连队战那种回城全恢复的虚拟伤害图不在这条线上，要跑请提前说，单独接）");
         running = true;
@@ -491,6 +502,9 @@ public class Pilot {
                             + "），上一次点完画面没变 → 照流程表再点一遍，还不走就停");
                 }
 
+                /* 部队選択页第一次命中（= 这一轮出阵前的编成界面）：按开关和次数决定要不要先换队长 */
+                if ("部隊選択".equals(page) && pageHits == 1) maybeSwapLeader(core, cb);
+
                 List<Act> acts = flow.get(page);
                 int cx = hit.cx(), cy = hit.cy();
                 if ("編成".equals(page)) cb.log("  ↳ 出陣前检查 " + injLine.replace("，", "，") + " → 无重傷才点いざ出陣");
@@ -550,6 +564,13 @@ public class Pilot {
                     sleep(i == acts.size() - 1 ? 2500 : 1200);
                 }
                 if (quit) break;
+                /* 部隊選択页的动作跑完就是点了「いざ出陣」，出阵计数 +1（决定下一轮要不要换队长） */
+                if ("部隊選択".equals(page)) {
+                    SORTIE_CNT++;
+                    cb.log("  ↳ 已出阵第 " + SORTIE_CNT + " 次"
+                            + (CHG_ON ? "，下次出阵" + ((SORTIE_CNT % CHG_EVERY == 0) ? "要" : "不要")
+                            + "换队长" : ""));
+                }
             }
         } catch (Throwable t) {
             cb.log("自动驾驶出错：" + t);
@@ -641,31 +662,40 @@ public class Pilot {
         }
     }
 
-    /**
-     * 测试用（不动主流程）：读当前部隊選択页六行的気力，
-     * 按「気力最低 = 最累，并列取最上面」的规则，把那把刀拖到队长位，再复读一遍验证。
-     * 需要：游戏停在「部隊選択」页。三种显示模式都有気力数字，雷达页数字整体右移一列，
-     * 已内置两套几何分别去试；两套都读不出才点右上 ⇄ 换模式再试。
-     */
-    public static void testFatigue(VdCore core, Cb cb) {
-        if (core == null || core.getDisplayId() < 0) { cb.log("测试换队长：虚拟屏还没起来，先建屏"); return; }
-        cb.log("===== 测试：读気力 + 换队长 =====");
-        core.capture("chg_before.png");
+    /* ===== 出阵前按気力换队长 ===== */
 
+    /** 到部队编成页时调用：开关关着跳过；开着则按「每 N 次出阵换一次」判断，第 1 次出阵必换 */
+    private static void maybeSwapLeader(VdCore core, Cb cb) {
+        if (!CHG_ON) return;
+        if (SORTIE_CNT % CHG_EVERY != 0) {
+            cb.log("  ↳ 换队长：这是第 " + (SORTIE_CNT + 1) + " 次出阵（每 " + CHG_EVERY + " 次换一次），本次不换");
+            return;
+        }
+        cb.log("===== 出阵前换队长（第 " + (SORTIE_CNT + 1) + " 次出阵）=====");
+        swapLeader(core, cb);
+    }
+
+    /**
+     * 读六行気力 → 按「気力最低 = 最累，并列取最上面」把那把拖到队长位 → 再读一遍复查。
+     * 三种显示模式都认：装备/刀装列、数值表用主几何，部隊総合力雷达页数字整体右移，用第二套几何；
+     * 两套都读不出才点右上 ⇄ 换模式再试（最多 3 轮）。读不到就放弃本次换人，绝不乱拖。
+     */
+    private static boolean swapLeader(VdCore core, Cb cb) {
+        if (core == null || core.getDisplayId() < 0) { cb.log("  ↳ 换队长：虚拟屏没起来，跳过"); return false; }
         int[] v = null;
-        boolean bossV2 = false;   /* 首次读用的是雷达页几何吗 */
+        boolean radar = false;
         for (int attempt = 1; attempt <= 3; attempt++) {
             Bitmap b = core.snapshot();
-            if (b == null) { cb.log("抓帧失败：这块屏上没有画面"); return; }
+            if (b == null) { cb.log("  ↳ 换队长：抓帧失败，跳过"); return false; }
             StringBuilder d0 = new StringBuilder();
             int[] a = Fatigue.read(b, d0, Fatigue.MODE_MAIN);
             int u0 = 0;
             for (int x : a) if (x < 0) u0++;
             if (u0 < 3) {
-                cb.log("  第 " + attempt + " 次读 · 六行気力：" + Fatigue.show(a));
-                cb.log("  原始字形识别：" + d0);
+                b.recycle();
                 v = a;
-                bossV2 = false;
+                radar = false;
+                cb.log("  ↳ 六行気力：" + Fatigue.show(a));
                 break;
             }
             StringBuilder d1 = new StringBuilder();
@@ -674,57 +704,51 @@ public class Pilot {
             for (int x : c) if (x < 0) u1++;
             b.recycle();
             if (u1 < 3) {
-                cb.log("  第 " + attempt + " 次读 · 按雷达页几何 · 六行気力：" + Fatigue.show(c));
-                cb.log("  原始字形识别：" + d1);
                 v = c;
-                bossV2 = true;
+                radar = true;
+                cb.log("  ↳ 六行気力（雷达页几何）：" + Fatigue.show(c));
                 break;
             }
-            cb.log("  第 " + attempt + " 次读：两种几何都读不出（装备列/数值表：" + Fatigue.show(a)
-                    + " ｜ 雷达页：" + Fatigue.show(c) + "）");
-            cb.log("  原始字形识别：" + d0 + " ｜ " + d1);
-            if (attempt == 3) {
-                cb.log("  ↳ 切了 3 次显示模式还是读不出 → 多半没停在部隊選択页。停手，不拖拽。");
-                return;
-            }
-            cb.log("  ↳ 三种模式都不像 → 点右上 ⇄ 换一个模式再试");
+            cb.log("  ↳ 第 " + attempt + " 次读：两种几何都读不出（" + Fatigue.show(a) + " ｜ " + Fatigue.show(c) + "）");
+            if (attempt == 3) { cb.log("  ↳ 换队长：读不到気力，本次跳过（不拖拽）"); return false; }
             core.tapAt((int) Math.round(0.7707 * core.curWidth()), (int) Math.round(0.133 * core.curHeight()));
             sleep(1200);
-            core.capture("chg_mode" + attempt + ".png");
         }
-        if (v == null) { cb.log("  ↳ 没读到気力，停手"); return; }
+        if (v == null) return false;
 
         int best = -1, bv = Integer.MAX_VALUE;
-        for (int i = 0; i < 6; i++) if (v[i] >= 0 && v[i] < bv) { bv = v[i]; best = i; }  /* 取最小；严格小于 → 并列保留最上面 */
-        if (best < 0) { cb.log("  ↳ 一把都没读出来，停手"); return; }
+        for (int i = 0; i < 6; i++) if (v[i] >= 0 && v[i] < bv) { bv = v[i]; best = i; }
+        if (best < 0) { cb.log("  ↳ 换队长：一把都没读出来，跳过"); return false; }
         cb.log(String.format(Locale.US, "  ↳ 気力最低（最累）= 第 %d 行（%d）", best + 1, bv));
-        if (best == 0) { cb.log("  ↳ 已经是队长位，这次不用换"); return; }
+        if (best == 0) { cb.log("  ↳ 已经是队长位，不用换"); return false; }
 
         int sx = (int) Math.round(Fatigue.PORTRAIT_X * core.curWidth());
         int sy = (int) Math.round(Fatigue.ROW_Y[best] * core.curHeight());
         int dy = (int) Math.round(Fatigue.ROW_Y[0] * core.curHeight());
         cb.log(String.format(Locale.US, "  ↳ 拖拽：第 %d 行立绘 (%d,%d) → 队长位 (%d,%d)",
                 best + 1, sx, sy, sx, dy));
+        core.capture("chg_before.png");
         core.dragAt(sx, sy, sx, dy, 700, 12, 45);
-
         sleep(1600);
         core.capture("chg_after.png");
+
         Bitmap b2 = core.snapshot();
-        if (b2 == null) { cb.log("  换完抓帧失败"); return; }
+        if (b2 == null) { cb.log("  ↳ 换完抓帧失败"); return false; }
         StringBuilder d2 = new StringBuilder();
-        int[] v2 = Fatigue.read(b2, d2, bossV2 ? Fatigue.MODE_RADAR : Fatigue.MODE_MAIN);
-        if (v2[0] < 0) {   /* 复读一次另一种几何，避免换完刚好被切到别的显示模式 */
+        int[] v2 = Fatigue.read(b2, d2, radar ? Fatigue.MODE_RADAR : Fatigue.MODE_MAIN);
+        if (v2[0] < 0) {
             StringBuilder d3 = new StringBuilder();
-            int[] alt = Fatigue.read(b2, d3, bossV2 ? Fatigue.MODE_MAIN : Fatigue.MODE_RADAR);
+            int[] alt = Fatigue.read(b2, d3, radar ? Fatigue.MODE_MAIN : Fatigue.MODE_RADAR);
             if (alt[0] >= 0) { v2 = alt; d2 = d3; }
         }
         b2.recycle();
-        cb.log("  换完再读：" + Fatigue.show(v2));
-        cb.log("  原始字形识别：" + d2);
-        if (v2[0] >= 0 && v2[0] == bv) cb.log("  ✔ 队长位已经是気力 " + bv + " 的那把，换成功");
-        else cb.log("  ✘ 队长位気力 = " + (v2[0] < 0 ? "读不出" : String.valueOf(v2[0]))
-                + "，没换成（按住时长或落点要调，看 chg_before / chg_after 两张图）");
-        cb.log("===== 测试结束 =====");
+        if (v2[0] >= 0 && v2[0] == bv) {
+            cb.log("  ↳ ✔ 队长位已经是気力 " + bv + " 的那把，换成功");
+            return true;
+        }
+        cb.log("  ✘ 队长位気力 = " + (v2[0] < 0 ? "读不出" : String.valueOf(v2[0]))
+                + "，没换成（看 chg_before / chg_after 两张图）");
+        return false;
     }
 
     /** 可中断的等待：点「停止」后最多 100ms 就退出 */
