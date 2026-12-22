@@ -409,12 +409,17 @@ public class VdService extends Service {
 
             /* 文字只画在填充区右侧：滑到哪里，哪里的字就消失 */
             p.setTextAlign(Paint.Align.CENTER);
-            p.setTextSize(w * 0.040f);
+            p.setTextSize(w * 0.038f);
+            p.setLetterSpacing(0.18f);
             p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
             p.setColor(0xFFAEAEAE);
             int save2 = c.save();
             c.clipRect(fillRight, barT, barL + barW, barT + barH);
-            c.drawText("向 右 滑 动 解 锁", barL + barW * 0.58f, barT + barH * 0.63f, p);
+            /* 水平按整条胶囊的中心对齐，垂直用字体度量做光学居中 */
+            Paint.FontMetrics fm = p.getFontMetrics();
+            float textCy = barT + barH / 2f - (fm.ascent + fm.descent) / 2f;
+            c.drawText("向右滑动解锁", barL + barW / 2f, textCy, p);
+            p.setLetterSpacing(0f);
             c.restoreToCount(save2);
 
             /* 圆钮：先垫一层淡淡的投影，再画球面渐变的实体，看起来是凸起的 */
