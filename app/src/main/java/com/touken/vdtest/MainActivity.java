@@ -2757,8 +2757,7 @@ public class MainActivity extends Activity {
                     break;
             case 1: buildSortiePanel(p);
                     break;
-            case 2: p.addView(subTitle("限时活动"));
-                    p.addView(subNote("活动图、连队战这类限时玩法。等做到的时候再定参数。"));
+            case 2: buildEventPanel(p);
                     break;
             case 3: p.addView(subTitle("战场演练"));
                     p.addView(subNote("演练场对局：出击、选对手、打完回本丸。参数（对手选择、是否连胜循环）等你定。"));
@@ -3063,6 +3062,141 @@ public class MainActivity extends Activity {
         return mode == 0 ? MAPS_PAST[i] : MAPS_IKYO[i];
     }
     private static final String[] FORM_NAMES = {"鱼鳞", "横队", "雁行", "鹤翼", "方阵", "逆行"};
+
+    /* ======================= 限时活动 ======================= */
+
+    private static final String[] EV_KINDS = {"陸地連隊戦", "地下に眠る千両箱", "秘宝の里", "江戸城"};
+
+    /** 限时活动页存参数：热保存 + 打日志 */
+    private void evSave(String what, String value) {
+        hotSaveCfg();
+        VdService.logS("限时活动 · " + what + " = " + value
+                + "（已热保存到「" + cfgCurName() + "」）");
+    }
+
+    /** 一组等宽胶囊，按 perRow 排；不足一行的用不可见占位撑宽 */
+    private LinearLayout chipGrid(final String[] labels, final int perRow, int sel,
+                                  final java.util.function.IntConsumer onPick) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final TextView[] bs = new TextView[labels.length];
+        for (int r = 0; r * perRow < labels.length; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < perRow; c++) {
+                int i = r * perRow + c;
+                if (i < labels.length) {
+                    final int idx = i;
+                    TextView b = chip(labels[i]);
+                    b.setOnClickListener(v -> {
+                        for (int k = 0; k < labels.length; k++) paintChipBtn(bs[k], k == idx);
+                        onPick.accept(idx);
+                    });
+                    bs[idx] = b;
+                    row.addView(b);
+                } else {
+                    TextView pad = new TextView(this);
+                    LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                    plp.setMargins(dp(2), dp(3), dp(2), dp(3));
+                    pad.setLayoutParams(plp);
+                    row.addView(pad);
+                }
+            }
+            box.addView(row);
+        }
+        for (int k = 0; k < labels.length; k++) paintChipBtn(bs[k], k == sel);
+        return box;
+    }
+
+    /** 「限时活动」页：活动 / 难度 / 部队 / 换队长 / 刀装 / 流程 / 手形 */
+    private void buildEventPanel(LinearLayout p) {
+        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+
+        /* 卡片：活动选择 */
+        LinearLayout cAct = subCard();
+        cAct.addView(cardTitle("活动选择"));
+        final int curKind = Math.max(0, Math.min(EV_KINDS.length - 1, sp.getInt("ev_kind", 0)));
+        final TextView actBtn = chip(EV_KINDS[curKind] + "  ▾");
+        actBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        actBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("选择活动")
+                .setItems(EV_KINDS, (d, which) -> {
+                    actBtn.setText(EV_KINDS[which] + "  ▾");
+                    sp.edit().putInt("ev_kind", which).apply();
+                    evSave("活动选择", EV_KINDS[which]);
+                })
+                .show());
+        cAct.addView(actBtn);
+        cAct.addView(cardNote("点上面这一格切换活动，暂时只列了这四个。"));
+        p.addView(cAct);
+
+        /* 卡片：難易度 */
+        LinearLayout cDiff = subCard();
+        cDiff.addView(cardTitle("難易度"));
+        final String[] diffs = {"E1 易", "E2 普", "E3 難", "E4 超難"};
+        cDiff.addView(chipGrid(diffs, 2, Math.max(0, Math.min(3, sp.getInt("ev_diff", 3))),
+                i -> {
+                    sp.edit().putInt("ev_diff", i).apply();
+                    evSave("難易度", diffs[i]);
+                }));
+        cDiff.addView(cardNote("四档常规难度，另有一档隐藏难度（乱）不在常规里。"));
+        p.addView(cDiff);
+
+        /* 卡片：选择部队 */
+        LinearLayout cTeam = subCard();
+        cTeam.addView(cardTitle("选择部队"));
+        final String[] teams = {"一", "二", "三", "四", "五"};
+        cTeam.addView(chipGrid(teams, 5, Math.max(0, Math.min(4, sp.getInt("ev_team", 0))),
+                i -> {
+                    sp.edit().putInt("ev_team", i).apply();
+                    evSave("选择部队", "部队" + teams[i]);
+                }));
+        p.addView(cTeam);
+
+        /* 卡片：自动更换队长 */
+        LinearLayout cCap = subCard();
+        cCap.addView(cardTitle("自动更换队长"));
+        cCap.addView(settingToggle("开启自动更换", "ev_chg_cap", true,
+                "到部隊選択界面时，把疲劳值最低的那把刀换到队长位"));
+        cCap.addView(numRowBare("每刷几次图换一次", "ev_chg_every", 1, 1, 99, true));
+        p.addView(cCap);
+
+        /* 卡片：刀装不全弹警告时 */
+        LinearLayout cKasou = subCard();
+        cKasou.addView(cardTitle("刀装不全弹警告时"));
+        final String[] kasou = {"照常出阵", "取消并停手"};
+        cKasou.addView(chipGrid(kasou, 2, Math.max(0, Math.min(1, sp.getInt("ev_kasou", 1))),
+                i -> {
+                    sp.edit().putInt("ev_kasou", i).apply();
+                    evSave("刀装不全弹警告时", kasou[i]);
+                }));
+        p.addView(cKasou);
+
+        /* 卡片：流程 */
+        LinearLayout cFlow = subCard();
+        cFlow.addView(cardTitle("流程"));
+        cFlow.addView(numRowInlineBare("轮与轮之间休息（秒）", "ev_rest", 1, 0, 60, true));
+        cFlow.addView(numRowInlineBare("整套流程循环几次", "ev_loop", 2, 0, 999, true));
+        cFlow.addView(cardNote("循环次数填 0 = 一直刷，直到你点停止。"));
+        p.addView(cFlow);
+
+        /* 卡片：通行手形不足自动补充 */
+        LinearLayout cTicket = subCard();
+        cTicket.addView(cardTitle("通行手形不足自动补充"));
+        cTicket.addView(settingToggle("开启自动补充", "ev_ticket_on", false,
+                "手形不够时去补充页补到下面这个数量，再回来继续刷"));
+        cTicket.addView(numRowBare("补充手形数量", "ev_ticket_num", 99, 1, 99, true));
+        cTicket.addView(cardNote("数量 1~99，超范围会自动拉回边界。"));
+        p.addView(cTicket);
+
+        /* 卡片：说明 */
+        LinearLayout cInfo = subCard();
+        cInfo.addView(cardTitle("说明"));
+        cInfo.addView(cardNote("陸地連隊戦为虚拟伤害、门票制，四档常规难度加一档隐藏难度（乱）。"));
+        p.addView(cInfo);
+    }
 
     /** 「部队出阵」页：出阵目标 / 部队 / 出阵前手入 / 流程 / 战斗，五张卡片 */
     private void buildSortiePanel(LinearLayout p) {
