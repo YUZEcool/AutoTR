@@ -3149,7 +3149,7 @@ public class MainActivity extends Activity {
         cRep.addView(cardTitle("出阵前先手入"));
         cRep.addView(settingToggle("开启手入", "rep_on", false,
                 "时机：回到本丸后、下一次出阵前执行；关掉就直接出阵"));
-        cRep.addView(numRowBare("手入几把刀", "rep_count", 1, 1, 6, true));
+        cRep.addView(numRowInlineBare("手入几把刀", "rep_count", 1, 1, 6, true));
         cRep.addView(cardNote("对哪些状态的手入（可多选）"));
         final int[] states = {sp.getInt("rep_states", 4)};
         LinearLayout stRow = new LinearLayout(this);
@@ -3258,7 +3258,7 @@ public class MainActivity extends Activity {
         cTap.addView(cardTitle("战斗时自动连点屏幕底部"));
         cTap.addView(settingToggle("开启自动连点", "tap_auto", true,
                 "战斗动画里连点底部把演出推过去，不点任何按钮"));
-        cTap.addView(numRowInlineBare("连点间隔（秒，可填小数）", "tap_gap", 0.5f, 0.1f, 5f, false));
+        cTap.addView(numRowInlineBare("连点间隔（秒）", "tap_gap", 0.5f, 0.1f, 5f, false));
         p.addView(cTap);
 
         TextView warn = new TextView(this);
