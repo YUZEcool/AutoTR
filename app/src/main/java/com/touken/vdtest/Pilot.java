@@ -380,6 +380,12 @@ public class Pilot {
                 "行軍", "重傷", "警告_重傷", "警告_刀装", "軽傷", "中傷"));
         List<Matcher.Tpl> coreTpls = new ArrayList<>();
         for (Matcher.Tpl t : tpls) if (CORE.contains(t.name)) coreTpls.add(t);
+        List<Matcher.Tpl> marchCore = new ArrayList<>();
+        List<Matcher.Tpl> injTpls = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) {
+            if ("行軍".equals(t.name) || "警告_刀装".equals(t.name)) marchCore.add(t);
+            if ("重傷".equals(t.name) || "軽傷".equals(t.name) || "中傷".equals(t.name)) injTpls.add(t);
+        }
         for (Matcher.Tpl t : tpls) if (PRIO.contains(t.name)) prioTpls.add(t);
         cb.log("快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + tpls.size() + " 张");
         cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH + "，最长 240 秒");
@@ -402,11 +408,14 @@ public class Pilot {
                 if (!prioTpls.isEmpty()) {
                     /* 快路径：只运行軍 + 伤情 + 刀装这几张。行軍按钮带 3 秒倒计时，越早点到越省时间；
                        伤情必须在这一步一起查，否则快路径命中时会把重傷漏掉（绝不允许）。 */
-                    List<Matcher.Hit> coreHits = Matcher.all(f, coreTpls, S);
-                    double cb0 = -2;
-                    for (Matcher.Hit h : coreHits) if (h.score > cb0) cb0 = h.score;
-                    if (cb0 >= TH) {
-                        all = coreHits;
+                    /* 区域快路径：行軍按钮固定在右下（宽 0.60~1.0、高 0.35~1.0），
+                       伤情标签在左侧阵容（宽 0~0.35），两块分开扫，比整屏快 5~6 倍。 */
+                    List<Matcher.Hit> mHits = Matcher.allIn(f, marchCore, S, 0.60, 0.35, 1.0, 1.0);
+                    double mb = -2;
+                    for (Matcher.Hit h : mHits) if (h.score > mb) mb = h.score;
+                    if (mb >= TH) {
+                        all = new ArrayList<>(mHits);
+                        all.addAll(Matcher.allIn(f, injTpls, S, 0.0, 0.08, 0.35, 0.98));
                     } else {
                     List<Matcher.Hit> fast = Matcher.all(f, prioTpls, S);
                     double fb = -2;
@@ -520,7 +529,7 @@ public class Pilot {
                             continue;
                         }
                         f.recycle();
-                        sleep(200);   /* 快速轮询：画面在动说明马上要换页，别一次睡掉一整秒 */
+                        sleep(120);   /* 快速轮询：画面在动说明马上要换页，别一次睡掉一整秒 */
                         continue;
                     }
                     movingSince = 0;   /* 画面停下来了，重新开始计时 */

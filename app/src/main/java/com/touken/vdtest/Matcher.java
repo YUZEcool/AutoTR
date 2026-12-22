@@ -242,6 +242,42 @@ public class Matcher {
         return hits;
     }
 
+    /**
+     * 只在一个矩形区域内匹配（比例 0~1 给出区域），用来把全屏灰度和匹配压到一小块。
+     * 返回的 hit 坐标已换算回整帧坐标，调用方不用关心裁剪偏移。
+     */
+    public static List<Hit> allIn(Bitmap frame, List<Tpl> tpls, int S,
+                                 double rx0, double ry0, double rx1, double ry1) {
+        List<Hit> hits = new ArrayList<>();
+        if (frame == null || tpls.isEmpty()) return hits;
+        int W = frame.getWidth(), H = frame.getHeight();
+        int x0 = Math.max(0, (int) Math.round(Math.min(rx0, rx1) * W));
+        int y0 = Math.max(0, (int) Math.round(Math.min(ry0, ry1) * H));
+        int x1 = Math.min(W, (int) Math.round(Math.max(rx0, rx1) * W));
+        int y1 = Math.min(H, (int) Math.round(Math.max(ry0, ry1) * H));
+        int w = x1 - x0, h = y1 - y0;
+        if (w <= S * 8 || h <= S * 8) return hits;
+        int[] argb = new int[w * h];
+        try {
+            frame.getPixels(argb, 0, w, x0, y0, w, h);
+        } catch (Throwable t) {
+            return hits;
+        }
+        int[] F = shrink(gray(argb, w, h), w, h, S);
+        int fw = w / S, fh = h / S;
+        for (Tpl t : tpls) {
+            int tw = t.w / S, th = t.h / S;
+            if (tw < 8 || th < 6) continue;
+            Hit hit = match(F, fw, fh, shrink(t.g, t.w, t.h, S), tw, th, t.name, 3);
+            hit.x = hit.x < 0 ? -1 : hit.x * S + x0;
+            hit.y = hit.y < 0 ? -1 : hit.y * S + y0;
+            hit.tw = t.w;
+            hit.th = t.h;
+            hits.add(hit);
+        }
+        return hits;
+    }
+
     /** 只要最高分那一个 */
     public static Hit best(Bitmap frame, List<Tpl> tpls, int S) {
         Hit best = null;
