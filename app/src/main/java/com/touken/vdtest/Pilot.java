@@ -964,14 +964,16 @@ public class Pilot {
                 return;
             }
             int col = nodeColor(f, core, best);
-            String cn = col == 2 ? "红点(boss)" : col == 1 ? "紫点" : col == 0 ? "绿/灰点(不打架)" : "看不准";
-            if (col >= 1 && best != countedNode) {
+            String cn = colorName(col);
+            if ((col == 1 || col == 2) && best != countedNode) {
                 countedNode = best;
                 PT_DONE++;
                 cb.log(String.format(Locale.US, "  ↳ 战斗点判定：旗子停在第 %d 号节点 (%.3f,%.3f)，%s（%.3f）→ 计 1 个点",
                         best + 1, NODES[best][0], NODES[best][1], cn, bd));
-            } else if (col >= 1) {
+            } else if (col == 1 || col == 2) {
                 cb.log("  ↳ 战斗点判定：旗子仍停在第 " + (best + 1) + " 号节点（" + cn + "），已计过，不重复");
+            } else if (col == 4) {
+                cb.log("  ↳ 战斗点判定：旗子在第 " + (best + 1) + " 号节点，还是白点（没经过）→ 等下一帧看它变什么色，本帧不计");
             } else {
                 cb.log("  ↳ 战斗点判定：旗子停在第 " + (best + 1) + " 号节点，" + cn + " → 不计点");
             }
@@ -995,9 +997,33 @@ public class Pilot {
     }
 
     /**
-     * 首次进图自动标定：出陣后地图完整展开的那一两秒里连续抓帧，
-     * 用颜色 + 连通域把紫点/红点/绿点全找出来，连续两帧数量一致就认为动画停了 → 存成节点表并落盘。
-     * 落盘的图（maps/*.png）是原始全图，标定不对可以直接拿它排查；节点表 maps/*.json 下次可复用。
+     * 像素 → 节点颜色分类（按用户定的口径）：
+     * 1=紫(战斗点) 2=红(boss点) 3=绿(资源点) 4=白(还没经过的点) 0=其它
+     */
+    private static byte clsOf(int c) {
+        int R = (c >> 16) & 0xFF, G = (c >> 8) & 0xFF, B = c & 0xFF;
+        if (B > 100 && B - R > 25 && B - G > 55) return 1;              /* 紫 战斗点 */
+        if (R > 130 && G < 70 && B < 80) return 2;                     /* 红 boss */
+        if (G > 90 && G - R > 40 && G - B > 40) return 3;              /* 绿 资源点 */
+        int mx = Math.max(R, Math.max(G, B)), mn = Math.min(R, Math.min(G, B));
+        if (mx > 195 && mx - mn < 30) return 4;                        /* 白 没经过 */
+        return 0;
+    }
+
+    private static String colorName(int c) {
+        switch (c) {
+            case 1: return "紫点(战斗)";
+            case 2: return "红点(boss)";
+            case 3: return "绿点(资源)";
+            case 4: return "白点(没经过)";
+            default: return "看不准";
+        }
+    }
+
+    /**
+     * 首次进图自动标定：出陣后地图完整展开的那几秒里连续抓帧，
+     * 按颜色 + 连通域把紫/红/绿节点全找出来，再在这些节点围出的范围里补上白点（没经过的点），
+     * 连续两帧节点数一致就认为动画停了 → 存成节点表并落盘（原始全图 PNG + 节点表 JSON）。
      */
     private static void calibrateMap(VdCore core, Context ctx, Cb cb) {
         cb.log("===== 地图标定：出陣后盯地图展开，抓一张完整地图 =====");
@@ -1007,7 +1033,7 @@ public class Pilot {
         double[][] prev = null;
         String desc = "";
         int frames = 0;
-        while (System.currentTimeMillis() - t0 < 3000) {
+        while (System.currentTimeMillis() - t0 < 3200) {
             Bitmap f = core.snapshot();
             frames++;
             if (f == null) { sleep(100); continue; }
@@ -1032,7 +1058,6 @@ public class Pilot {
             if (accFrame != null) accFrame.recycle();
             return;
         }
-        /* 先存原始全图，标定对不对都能回看 */
         String dir = "/storage/emulated/0/AutoTR/maps";
         java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US);
         String stamp = fmt.format(new java.util.Date());
@@ -1044,18 +1069,22 @@ public class Pilot {
             accFrame.compress(Bitmap.CompressFormat.PNG, 100, fo);
             fo.close();
             StringBuilder sb = new StringBuilder("[");
-            int np = 0, nr = 0, ng = 0;
+            int np = 0, nr = 0, ng = 0, nw = 0;
             for (int i = 0; i < acc.length; i++) {
                 if (i > 0) sb.append(",");
                 sb.append(String.format(Locale.US, "{\"x\":%.4f,\"y\":%.4f,\"c\":%d}",
                         acc[i][0], acc[i][1], (int) acc[i][2]));
-                if (acc[i][2] == 1) np++; else if (acc[i][2] == 2) nr++; else ng++;
+                if (acc[i][2] == 1) np++;
+                else if (acc[i][2] == 2) nr++;
+                else if (acc[i][2] == 3) ng++;
+                else nw++;
             }
             sb.append("]");
             java.io.FileWriter fw = new java.io.FileWriter(json);
-            fw.write("{\"source\":\"" + png + "\",\"nodes\":" + sb + "}");
+            fw.write("{\"source\":\"" + png + "\",\"legend\":\"purple=battle,red=boss,green=resource,white=unvisited\",\"nodes\":" + sb + "}");
             fw.close();
-            cb.log("  ↳ 标定成功：节点 " + acc.length + " 个（紫 " + np + " / 红 " + nr + " / 绿 " + ng + "）");
+            cb.log("  ↳ 标定成功：节点 " + acc.length + " 个（紫/战斗 " + np + "、红/boss " + nr
+                    + "、绿/资源 " + ng + "、白/没经过 " + nw + "）");
             cb.log("  ↳ 已存全屏地图 " + png);
             cb.log("  ↳ 已存节点表 " + json);
         } catch (Throwable t) {
@@ -1071,6 +1100,7 @@ public class Pilot {
         try {
             Bitmap bm = BitmapFactory.decodeStream(ctx.getAssets().open("tpl/旗.png"));
             if (bm == null) { cb.log("  ↳ 多尺度旗子：assets 里没有 旗.png，沿用单尺度"); return; }
+            int bw = bm.getWidth();
             java.util.List<Matcher.Tpl> list = new ArrayList<>();
             double[] sc = {1.0, 1.2, 1.45, 1.75, 2.1};
             for (double k : sc) {
@@ -1087,68 +1117,73 @@ public class Pilot {
             }
             bm.recycle();
             FLAG_MULTI = list;
-            cb.log("  ↳ 多尺度旗子模板 " + list.size() + " 份（" + bm.getWidth() + "→" + list.get(list.size() - 1).w + "px 宽）");
+            cb.log("  ↳ 多尺度旗子模板 " + list.size() + " 份（" + bw + "→" + list.get(list.size() - 1).w + "px 宽）");
         } catch (Throwable t) {
             cb.log("  ↳ 多尺度旗子生成失败，沿用单尺度：" + t);
         }
     }
 
+    /** 找圆形色块：按颜色分类 → 连通域 → 尺寸/圆度/填充率过滤；visited 用 255 标记，白点不受第一轮影响 */
+    private static void scanBlobs(byte[] cls, int W, int H, int lo, int hi, int[] stack,
+                                  List<double[]> out, boolean colored,
+                                  int bx0, int by0, int bx1, int by1) {
+        for (int y = Math.max(0, by0); y < Math.min(H, by1); y++) {
+            int row = y * W;
+            for (int x = Math.max(0, bx0); x < Math.min(W, bx1); x++) {
+                int i = row + x;
+                byte color = cls[i];
+                if (color == 0 || color == (byte) 255) continue;
+                if (colored ? color == 4 : color != 4) continue;
+                int sp = 0;
+                stack[sp++] = i;
+                cls[i] = (byte) 255;
+                int cnt = 0, minx = x, maxx = x, miny = y, maxy = y;
+                boolean big = false;
+                while (sp > 0) {
+                    int q = stack[--sp];
+                    int qx = q % W, qy = q / W;
+                    cnt++;
+                    if (qx < minx) minx = qx;
+                    if (qx > maxx) maxx = qx;
+                    if (qy < miny) miny = qy;
+                    if (qy > maxy) maxy = qy;
+                    if (cnt > 60000) { big = true; break; }
+                    if (qx > 0 && cls[q - 1] == color) { cls[q - 1] = (byte) 255; if (sp < stack.length) stack[sp++] = q - 1; }
+                    if (qx < W - 1 && cls[q + 1] == color) { cls[q + 1] = (byte) 255; if (sp < stack.length) stack[sp++] = q + 1; }
+                    if (qy > 0 && cls[q - W] == color) { cls[q - W] = (byte) 255; if (sp < stack.length) stack[sp++] = q - W; }
+                    if (qy < H - 1 && cls[q + W] == color) { cls[q + W] = (byte) 255; if (sp < stack.length) stack[sp++] = q + W; }
+                }
+                if (big) continue;
+                int w = maxx - minx + 1, h = maxy - miny + 1;
+                if (w < lo || h < lo || w > hi || h > hi) continue;
+                double ar = w / (double) h;
+                if (ar < 0.60 || ar > 1.70) continue;
+                if (cnt / (double) (w * h) < 0.25) continue;
+                out.add(new double[]{(minx + maxx) / 2.0 / W, (miny + maxy) / 2.0 / H, color});
+            }
+        }
+    }
+
     /**
-     * 在一张全图上找地图节点：按颜色分紫/红/绿 → 连通域 → 按尺寸、圆度、填充率过滤 → 取最密集的一簇。
-     * 返回 {double[][]{x,y,色}, 说明}；色：1=紫(战斗) 2=红(boss) 0=绿(回复)。
+     * 在一张全图上找地图节点。第一步只找彩色（紫/红/绿）并聚成一片；
+     * 第二步只在那一簇的范围内补白点（没经过的点），避免把地图边上的白色边框当节点。
+     * 返回 {double[][]{x,y,色}, 说明}
      */
     private static Object[] detectNodes(Bitmap f, VdCore core) {
-        int W = f.getWidth(), H = f.getHeight();
-        int total = W * H;
+        int W = f.getWidth(), H = f.getHeight(), total = W * H;
         int[] px = new int[total];
         f.getPixels(px, 0, W, 0, 0, W, H);
         byte[] cls = new byte[total];
-        for (int i = 0; i < total; i++) {
-            int c = px[i];
-            int R = (c >> 16) & 0xFF, G = (c >> 8) & 0xFF, B = c & 0xFF;
-            if (B > 100 && B - R > 25 && B - G > 55) cls[i] = 1;            /* 紫 */
-            else if (R > 130 && G < 70 && B < 80) cls[i] = 2;               /* 红 boss */
-            else if (G > 90 && G - R > 40 && G - B > 40) cls[i] = 3;        /* 绿 */
-        }
+        for (int i = 0; i < total; i++) cls[i] = clsOf(px[i]);
         int lo = Math.max(6, (int) Math.round(0.0035 * W));
         int hi = Math.max(lo + 2, (int) Math.round(0.0260 * W));
         int[] stack = new int[1 << 20];
         List<double[]> cand = new ArrayList<>();
-        for (int i = 0; i < total; i++) {
-            if (cls[i] == 0) continue;
-            byte color = cls[i];
-            int sp = 0;
-            stack[sp++] = i;
-            cls[i] = 0;
-            int cnt = 0, minx = W, maxx = 0, miny = H, maxy = 0;
-            boolean big = false;
-            while (sp > 0) {
-                int q = stack[--sp];
-                int qx = q % W, qy = q / W;
-                cnt++;
-                if (qx < minx) minx = qx;
-                if (qx > maxx) maxx = qx;
-                if (qy < miny) miny = qy;
-                if (qy > maxy) maxy = qy;
-                if (cnt > 40000) { big = true; break; }
-                if (qx > 0 && cls[q - 1] == color) { cls[q - 1] = 0; if (sp < stack.length) stack[sp++] = q - 1; }
-                if (qx < W - 1 && cls[q + 1] == color) { cls[q + 1] = 0; if (sp < stack.length) stack[sp++] = q + 1; }
-                if (qy > 0 && cls[q - W] == color) { cls[q - W] = 0; if (sp < stack.length) stack[sp++] = q - W; }
-                if (qy < H - 1 && cls[q + W] == color) { cls[q + W] = 0; if (sp < stack.length) stack[sp++] = q + W; }
-            }
-            if (big) continue;
-            int w = maxx - minx + 1, h = maxy - miny + 1;
-            if (w < lo || h < lo || w > hi || h > hi) continue;
-            double ar = w / (double) h;
-            if (ar < 0.55 || ar > 1.80) continue;
-            if (cnt / (double) (w * h) < 0.25) continue;
-            cand.add(new double[]{(minx + maxx) / 2.0 / W, (miny + maxy) / 2.0 / H,
-                    color == 3 ? 0 : color, cnt});
-        }
+        scanBlobs(cls, W, H, lo, hi, stack, cand, true, 0, 0, W, H);
         if (cand.size() < 5) {
-            return new Object[]{null, "找到的候选点太少（" + cand.size() + " 个），不像一张完整地图"};
+            return new Object[]{null, "彩色节点太少（" + cand.size() + " 个），不像一张完整地图"};
         }
-        /* 单链聚合：节点彼此连在一起，界面上的紫色按钮/文字会被孤立掉，取最大的那一簇 */
+        /* 单链聚合：地图节点互相连在一起，界面上的彩色按钮/文字会被孤立掉，取最大的那一簇 */
         int n = cand.size();
         int[] grp = new int[n];
         for (int i = 0; i < n; i++) grp[i] = i;
@@ -1163,60 +1198,75 @@ public class Pilot {
                 }
             }
         }
-        java.util.Map<Integer, List<double[]>> map = new java.util.HashMap<>();
+        java.util.Map<Integer, List<double[]>> gs = new java.util.HashMap<>();
         for (int i = 0; i < n; i++) {
             int a = i;
             while (grp[a] != a) a = grp[a];
-            map.computeIfAbsent(a, k -> new ArrayList<>()).add(cand.get(i));
+            gs.computeIfAbsent(a, k -> new ArrayList<>()).add(cand.get(i));
         }
-        List<double[]> bestG = null;
-        for (List<double[]> g : map.values()) if (bestG == null || g.size() > bestG.size()) bestG = g;
-        if (bestG == null || bestG.size() < 5) {
-            return new Object[]{null, "节点没有聚成一片（最大一簇 " + (bestG == null ? 0 : bestG.size()) + " 个）"};
+        List<double[]> best = null;
+        for (List<double[]> g : gs.values()) if (best == null || g.size() > best.size()) best = g;
+        if (best == null || best.size() < 5) {
+            return new Object[]{null, "节点没聚成一片（最大一簇 " + (best == null ? 0 : best.size()) + " 个）"};
         }
         double x0 = 1, y0 = 1, x1 = 0, y1 = 0;
-        for (double[] d : bestG) {
+        for (double[] d : best) {
             x0 = Math.min(x0, d[0]); x1 = Math.max(x1, d[0]);
             y0 = Math.min(y0, d[1]); y1 = Math.max(y1, d[1]);
         }
         if ((x1 - x0) < 0.22 || (y1 - y0) < 0.15) {
             return new Object[]{null, String.format(Locale.US,
-                    "最大一簇只有 %d 个点、范围 %.2f×%.2f，不像整张地图", bestG.size(), x1 - x0, y1 - y0)};
+                    "最大一簇只有 %d 个点、范围 %.2f×%.2f，不像整张地图", best.size(), x1 - x0, y1 - y0)};
         }
-        double[][] nd = new double[bestG.size()][3];
-        int np = 0, nr = 0, ng = 0;
+        /* 补白点：只在这一簇围出的范围（外扩一点）里找 */
+        List<double[]> whis = new ArrayList<>();
+        int m = (int) Math.round(0.04 * W);
+        scanBlobs(cls, W, H, lo, hi, stack, whis, false,
+                (int) Math.round(x0 * W) - m, (int) Math.round(y0 * H) - m,
+                (int) Math.round(x1 * W) + m, (int) Math.round(y1 * H) + m);
+        List<double[]> all = new ArrayList<>(best);
+        int dup = 0;
+        for (double[] d : whis) {
+            boolean near = false;
+            for (double[] e : all) {
+                if (Math.hypot(d[0] - e[0], d[1] - e[1]) < 0.012) { near = true; break; }
+            }
+            if (near) { dup++; continue; }
+            all.add(d);
+        }
+        double[][] nd = new double[all.size()][3];
+        int np = 0, nr = 0, ng = 0, nw = 0;
         for (int i = 0; i < nd.length; i++) {
-            nd[i][0] = bestG.get(i)[0];
-            nd[i][1] = bestG.get(i)[1];
-            nd[i][2] = bestG.get(i)[2];
-            if (nd[i][2] == 1) np++; else if (nd[i][2] == 2) nr++; else ng++;
+            nd[i][0] = all.get(i)[0];
+            nd[i][1] = all.get(i)[1];
+            nd[i][2] = all.get(i)[2];
+            if (nd[i][2] == 1) np++;
+            else if (nd[i][2] == 2) nr++;
+            else if (nd[i][2] == 3) ng++;
+            else nw++;
         }
         return new Object[]{nd, String.format(Locale.US,
-                "节点 %d 个（紫 %d / 红 %d / 绿 %d），范围 x %.2f~%.2f y %.2f~%.2f",
-                nd.length, np, nr, ng, x0, x1, y0, y1)};
+                "节点 %d 个（紫/战斗 %d、红/boss %d、绿/资源 %d、白/没经过 %d；白点重码 %d），范围 x %.2f~%.2f y %.2f~%.2f",
+                nd.length, np, nr, ng, nw, dup, x0, x1, y0, y1)};
     }
 
-    /** 读节点颜色：在节点中心周围取 8 个点（躲开旗杆），按多数判定 */
+    /** 读节点当下的颜色：中心周围取 8 个点（躲开旗杆），按多数判定；1紫 2红 3绿 4白，0=看不准 */
     private static int nodeColor(Bitmap f, VdCore core, int idx) {
         int cx = (int) Math.round(NODES[idx][0] * core.curWidth());
         int cy = (int) Math.round(NODES[idx][1] * core.curHeight());
         int r = Math.max(5, (int) Math.round(0.0040 * core.curWidth()));
-        int[] votes = new int[4];
+        int[] votes = new int[5];
         for (int k = 0; k < 8; k++) {
             double ang = k * Math.PI / 4;
             int x = cx + (int) Math.round(Math.cos(ang) * r);
             int y = cy + (int) Math.round(Math.sin(ang) * r);
             if (x < 0 || y < 0 || x >= f.getWidth() || y >= f.getHeight()) continue;
-            int c = f.getPixel(x, y);
-            int R = (c >> 16) & 0xFF, G = (c >> 8) & 0xFF, B = c & 0xFF;
-            if (B > 90 && B - R > 20 && B - G > 50) votes[1]++;          /* 紫 */
-            else if (R > 120 && G < 70 && B < 70) votes[2]++;            /* 红 boss */
-            else if (G > 85 && G - R > 35 && G - B > 35) votes[0]++;      /* 绿 */
-            else if (Math.abs(R - G) < 18 && Math.abs(G - B) < 18 && R > 60 && R < 140) votes[0]++;  /* 灰 */
+            byte c = clsOf(f.getPixel(x, y));
+            if (c > 0) votes[c]++;
         }
-        int best = -1, bn = 0;
-        for (int i = 0; i < 4; i++) if (votes[i] > bn) { bn = votes[i]; best = i; }
-        return bn >= 2 ? best : -1;
+        int bi = 0, bn = 0;
+        for (int i = 1; i <= 4; i++) if (votes[i] > bn) { bn = votes[i]; bi = i; }
+        return bn >= 2 ? bi : 0;
     }
 
     /* ===== 出阵前按気力换队长 ===== */
