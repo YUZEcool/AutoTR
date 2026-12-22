@@ -135,6 +135,9 @@ public class Pilot {
     public static int MODE = 0;
     /** 战斗连点：开关 tap_auto、间隔 tap_gap（秒，界面 0.1~5）；认不出又画面在动时就按这个间隔点屏幕底部 */
     /** 流程三参数：经过战斗点次数、轮与轮之间休息（秒）、整套流程循环几次（0=一直刷） */
+    /** 行軍页右侧两个六边形按钮（实测 2772x1280）：本丸へ帰城、部隊を回復 */
+    static final double[] P_HOME = {0.9531, 0.6203};
+    static final double[] P_HEAL = {0.8484, 0.6203};
     static int PT_GOAL = 20, ROUND_REST = 1, LOOP_TIMES = 2;
     static int PT_DONE = 0, ROUND_DONE = 0;
     /** 刀装不全警告：0=照常出阵（点右）、1=取消并暂停（点左后停机） */
@@ -745,10 +748,10 @@ public class Pilot {
                     PT_DONE++;
                     cb.log("  ↳ 本轮第 " + PT_DONE + "/" + PT_GOAL + " 个战斗点");
                     if (PT_DONE >= PT_GOAL) {
-                        cb.log("本轮打满 " + PT_GOAL + " 个战斗点 → 点目録回本丸，准备进下一轮");
-                        int mx = (int) Math.round(0.9668 * core.curWidth());
-                        int my = (int) Math.round(0.0508 * core.curHeight());
-                        core.tapAt(mx, my);
+                        int hx = (int) Math.round(P_HOME[0] * core.curWidth());
+                        int hy = (int) Math.round(P_HOME[1] * core.curHeight());
+                        cb.log("本轮打满 " + PT_GOAL + " 个战斗点 → 点「本丸へ帰城」(" + hx + "," + hy + ")，准备进下一轮");
+                        core.tapAt(hx, hy);
                     }
                 }
                 if ("本丸".equals(page) && PT_DONE > 0) {
