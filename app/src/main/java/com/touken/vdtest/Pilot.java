@@ -364,6 +364,13 @@ public class Pilot {
                     + (LAST_PAGE.isEmpty() ? "" : "（当前看向：" + LAST_PAGE + "）"));
         }
         Map<String, List<Act>> flow = builtIn();
+        /* 战斗链优先集合：这几张一命中就直接用结果，不再跑全套 17 张（每张一次全图匹配）。
+           目的是让「行軍」这类一出现就点的按钮，识别→点击的间隔尽量短。 */
+        java.util.Set<String> PRIO = new java.util.HashSet<>(java.util.Arrays.asList(
+                "行軍", "陣形選択", "戦闘結果", "会話", "警告_重傷", "重傷", "警告_刀装"));
+        List<Matcher.Tpl> prioTpls = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) if (PRIO.contains(t.name)) prioTpls.add(t);
+        cb.log("快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + tpls.size() + " 张");
         cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH + "，最长 240 秒");
         try {
             while (running && System.currentTimeMillis() - t0 < 240_000) {
@@ -380,7 +387,14 @@ public class Pilot {
                     sleep(800);
                     continue;
                 }
-                List<Matcher.Hit> all = Matcher.all(f, tpls, S);
+                List<Matcher.Hit> all = null;
+                if (!prioTpls.isEmpty()) {
+                    List<Matcher.Hit> fast = Matcher.all(f, prioTpls, S);
+                    double fb = -2;
+                    for (Matcher.Hit h : fast) if (h.score > fb) fb = h.score;
+                    if (fb >= TH) all = fast;   /* 战斗链页面：直接拿去用 */
+                }
+                if (all == null) all = Matcher.all(f, tpls, S);
                 if (all.isEmpty()) { f.recycle(); cb.log("没有模板可用"); break; }
 
                 /* 多命中时按流程表顺序优先：目録面板打开后「本丸」和「出陣」都命中，出陣排前面才对 */
@@ -486,12 +500,13 @@ public class Pilot {
                             continue;
                         }
                         f.recycle();
-                        sleep(1200);
+                        sleep(200);   /* 快速轮询：画面在动说明马上要换页，别一次睡掉一整秒 */
                         continue;
                     }
                     movingSince = 0;   /* 画面停下来了，重新开始计时 */
 
                     fails++;
+
                     /* 认不出的页面：第一次马上存（带毫秒），之后 30 秒最多一张，免得把存储刷爆 */
                     if (fails == 1 || System.currentTimeMillis() - lastCapture > 30_000) {
                         lastCapture = System.currentTimeMillis();
@@ -529,7 +544,7 @@ public class Pilot {
                     } else {
                         core.tapAt(core.curWidth() / 2, core.curHeight() / 2);
                     }
-                    sleep(2000);
+                    sleep(700);
                     continue;
                 }
 
@@ -666,7 +681,8 @@ public class Pilot {
                         core.tapAt(act.x, act.y);
                         cb.log("  ↳ 第 " + (i + 1) + " 下：点 (" + act.x + "," + act.y + ")");
                     }
-                    sleep(i == acts.size() - 1 ? 2500 : 1200);
+                    /* 点完就赶紧回去认下一页：固定睡 2.5 秒是“行軍按钮反应慢”的主要来源 */
+                    sleep(i == acts.size() - 1 ? 700 : 900);
                 }
                 if (quit) break;
                 /* 编成页的动作跑完就是点了「いざ出陣」，出阵计数 +1（决定下一轮要不要换队长） */
