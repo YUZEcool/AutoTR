@@ -3059,10 +3059,11 @@ public class MainActivity extends Activity {
         return mode == 0 ? ERA_PAST.length : ERA_IKYO.length;
     }
 
-    /** 卡片上只写记忆名：去掉「时代一」这种编号，也去掉日文「の」 */
+    /** 卡片上：第一行「时代X」，第二行只写地名（去掉「の記憶 / 記憶」） */
     private String eraLabel(int mode, int i) {
-        String n = (mode == 0 ? ERA_PAST[i].substring(4) : ERA_IKYO[i]).replace("の記憶", "記憶");
-        return n.length() > 3 ? n.substring(0, 2) + "\n" + n.substring(2) : n;
+        String base = (mode == 0 ? ERA_PAST[i].substring(4) : ERA_IKYO[i])
+                .replace("の記憶", "").replace("記憶", "");
+        return "时代" + ERA_NUM[i] + "\n" + base;
     }
 
     private String eraFullName(int mode, int i) {
