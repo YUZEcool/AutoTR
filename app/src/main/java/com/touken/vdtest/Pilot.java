@@ -375,6 +375,8 @@ public class Pilot {
         java.util.Set<String> PRIO = new java.util.HashSet<>(java.util.Arrays.asList(
                 "行軍", "陣形選択", "戦闘結果", "会話", "警告_重傷", "重傷", "警告_刀装"));
         List<Matcher.Tpl> prioTpls = new ArrayList<>();
+        List<Matcher.Tpl> marchTpl = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) if ("行軍".equals(t.name)) marchTpl.add(t);
         for (Matcher.Tpl t : tpls) if (PRIO.contains(t.name)) prioTpls.add(t);
         cb.log("快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + tpls.size() + " 张");
         cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH + "，最长 240 秒");
@@ -395,10 +397,18 @@ public class Pilot {
                 }
                 List<Matcher.Hit> all = null;
                 if (!prioTpls.isEmpty()) {
+                    /* 「行軍」单独先认一次：这一页按钮带 3 秒倒计时，越早点到越省时间，
+                       所以只要能认到它就直接点，不再等另外几张匹配完。 */
+                    List<Matcher.Hit> onlyMarch = Matcher.all(f, marchTpl, S);
+                    Matcher.Hit mh = onlyMarch.isEmpty() ? null : onlyMarch.get(0);
+                    if (mh != null && mh.score >= TH) {
+                        all = onlyMarch;
+                    } else {
                     List<Matcher.Hit> fast = Matcher.all(f, prioTpls, S);
                     double fb = -2;
                     for (Matcher.Hit h : fast) if (h.score > fb) fb = h.score;
                     if (fb >= TH) all = fast;   /* 战斗链页面：直接拿去用 */
+                    }
                 }
                 if (all == null) all = Matcher.all(f, tpls, S);
                 if (all.isEmpty()) { f.recycle(); cb.log("没有模板可用"); break; }
