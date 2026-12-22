@@ -681,6 +681,59 @@ public class Pilot {
         }
     }
 
+    /**
+     * 测试用（不动主流程）：读当前部隊選択页六行的気力，
+     * 按「気力最高 = 疲劳最低，并列取最上面」的规则，把那把刀拖到队长位，再复读一遍验证。
+     * 需要：游戏已经停在「部隊選択」页，且中间那块是「装备/刀装列」显示模式。
+     */
+    public static void testFatigue(VdCore core, Cb cb) {
+        if (core == null || core.getDisplayId() < 0) { cb.log("测试换队长：虚拟屏还没起来，先建屏"); return; }
+        cb.log("===== 测试：读気力 + 换队长 =====");
+        core.capture("chg_before.png");
+
+        Bitmap b = core.snapshot();
+        if (b == null) { cb.log("抓帧失败：这块屏上没有画面"); return; }
+        StringBuilder dbg = new StringBuilder();
+        int[] v = Fatigue.read(b, dbg);
+        b.recycle();
+        cb.log("  六行気力：" + Fatigue.show(v));
+        cb.log("  原始字形识别：" + dbg);
+
+        int unknown = 0;
+        for (int x : v) if (x < 0) unknown++;
+        if (unknown >= 3) {
+            cb.log("  ↳ 一半以上读不出 → 多半不在「装备/刀装列」模式，或没停在部隊選択页。停手，不拖拽。");
+            return;
+        }
+
+        int best = -1, bv = -1;
+        for (int i = 0; i < 6; i++) if (v[i] > bv) { bv = v[i]; best = i; }   /* 严格大于：并列保留最上面 */
+        if (best < 0) { cb.log("  ↳ 一把都没读出来，停手"); return; }
+        cb.log(String.format(Locale.US, "  ↳ 気力最高 = 第 %d 行（%d）", best + 1, bv));
+        if (best == 0) { cb.log("  ↳ 已经是队长位，这次不用换"); return; }
+
+        int sx = (int) Math.round(Fatigue.PORTRAIT_X * core.curWidth());
+        int sy = (int) Math.round(Fatigue.ROW_Y[best] * core.curHeight());
+        int dy = (int) Math.round(Fatigue.ROW_Y[0] * core.curHeight());
+        cb.log(String.format(Locale.US, "  ↳ 拖拽：第 %d 行立绘 (%d,%d) → 队长位 (%d,%d)",
+                best + 1, sx, sy, sx, dy));
+        core.dragAt(sx, sy, sx, dy, 700, 12, 45);
+
+        sleep(1600);
+        core.capture("chg_after.png");
+        Bitmap b2 = core.snapshot();
+        if (b2 == null) { cb.log("  换完抓帧失败"); return; }
+        StringBuilder d2 = new StringBuilder();
+        int[] v2 = Fatigue.read(b2, d2);
+        b2.recycle();
+        cb.log("  换完再读：" + Fatigue.show(v2));
+        cb.log("  原始字形识别：" + d2);
+        if (v2[0] >= 0 && v2[0] == bv) cb.log("  ✔ 队长位已经是気力 " + bv + " 的那把，换成功");
+        else cb.log("  ✘ 队长位気力 = " + (v2[0] < 0 ? "读不出" : String.valueOf(v2[0]))
+                + "，没换成（按住时长或落点要调，看 chg_before / chg_after 两张图）");
+        cb.log("===== 测试结束 =====");
+    }
+
     /** 可中断的等待：点「停止」后最多 100ms 就退出 */
     private static void sleep(long ms) {
         long end = System.currentTimeMillis() + ms;

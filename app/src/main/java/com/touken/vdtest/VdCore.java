@@ -705,6 +705,51 @@ public class VdCore {
     }
 
     /**
+     * 长按拖动：按下 → 原地按住 holdMs → 分 steps 步移到终点 → 抬手。
+     * 游戏里的「拖拽换位」要求先按住不放，普通的 swipe 一按下就滑，容易被当成划屏。
+     * 走 Android 11+ 的 input motionevent；这台机器不支持就退回 swipe，并在日志里说明。
+     */
+    public String dragAt(int x1, int y1, int x2, int y2, int holdMs, int steps, int stepMs) {
+        if (displayId < 0) return "没建屏";
+        long t = System.currentTimeMillis();
+        String r = oneLine0(sh("input -d " + displayId + " motionevent DOWN " + x1 + " " + y1));
+        boolean ok = !badInject(r);
+        if (ok) {
+            quiet(holdMs);
+            for (int i = 1; i <= steps; i++) {
+                int x = x1 + (x2 - x1) * i / steps;
+                int y = y1 + (y2 - y1) * i / steps;
+                String m = oneLine0(sh("input -d " + displayId + " motionevent MOVE " + x + " " + y));
+                if (badInject(m)) { ok = false; L("  motionevent MOVE 失败：" + m); break; }
+                quiet(stepMs);
+            }
+            if (ok) {
+                String u = oneLine0(sh("input -d " + displayId + " motionevent UP " + x2 + " " + y2));
+                if (badInject(u)) { ok = false; L("  motionevent UP 失败：" + u); }
+            }
+        }
+        if (!ok) {
+            L("  motionevent 走不通，退回 swipe 一次性拖");
+            r = oneLine0(sh("input -d " + displayId + " swipe " + x1 + " " + y1 + " " + x2 + " " + y2
+                    + " " + (holdMs + steps * stepMs)));
+        }
+        L("注入 drag(" + x1 + "," + y1 + ")→(" + x2 + "," + y2 + ") 按住 " + holdMs
+                + "ms " + (ok ? "分 " + steps + " 步" : "swipe") + "，耗时 " + (System.currentTimeMillis() - t) + "ms");
+        return r;
+    }
+
+    private static boolean badInject(String r) {
+        if (r == null) return false;
+        String s = r.toLowerCase();
+        return s.contains("error") || s.contains("exception") || s.contains("unknown")
+                || s.contains("usage") || s.contains("unrecognized") || s.contains("no such");
+    }
+
+    private static void quiet(long ms) {
+        try { Thread.sleep(Math.max(1, ms)); } catch (Throwable ignored) {}
+    }
+
+    /**
      * 只关「屏幕面板」的电源，设备本身继续醒着（scrcpy 的 --turn-screen-off 就是这套）。
      * 和按键关屏的区别：按键关屏会让系统进入休眠态、把所有 Activity 停掉，游戏跟着暂停；
      * 这里只把面板输出关掉，系统仍是 awake，虚拟屏照常渲染，游戏不会掉帧。
