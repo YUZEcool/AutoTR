@@ -377,7 +377,7 @@ public class Pilot {
         List<Matcher.Tpl> prioTpls = new ArrayList<>();
         /* 快路径集合：行軍（要抢 3 秒倒计时）+ 伤情（重傷/警告_重傷，安全线不能漏）+ 刀装警告 */
         java.util.Set<String> CORE = new java.util.HashSet<>(java.util.Arrays.asList(
-                "行軍", "重傷", "警告_重傷", "警告_刀装"));
+                "行軍", "重傷", "警告_重傷", "警告_刀装", "軽傷", "中傷"));
         List<Matcher.Tpl> coreTpls = new ArrayList<>();
         for (Matcher.Tpl t : tpls) if (CORE.contains(t.name)) coreTpls.add(t);
         for (Matcher.Tpl t : tpls) if (PRIO.contains(t.name)) prioTpls.add(t);
@@ -647,6 +647,8 @@ public class Pilot {
 
                 List<Act> acts = flow.get(page);
                 int cx = hit.cx(), cy = hit.cy();
+                /* 行軍页：先伤情判定（左阵容上每把刀的标签），确认没有重傷才点行軍 —— 顺序不能反 */
+                if ("行軍".equals(page)) cb.log("  ↳ 行軍页：先伤情判定 " + injLine + " → 无重傷，立刻点行軍");
                 if ("編成".equals(page)) cb.log("  ↳ 出陣前检查 " + injLine.replace("，", "，") + " → 无重傷才点いざ出陣");
                 cb.log(String.format(Locale.US, "第 %d 步：识别到「%s」%.3f @(%d,%d) %dms → 动作 %s",
                         step, page, hit.score, hit.x, hit.y, hit.ms,
