@@ -410,6 +410,7 @@ public class Pilot {
            这段时间里的画面（黑屏、全体刀剑男士立绘墙、开场 PV、各种过渡）都不靠模板认——
            立绘墙每个版本人员会变，模板早晚失配；只认“能认出来就转入正常流程”，认不出就直接点屏幕往前推。 */
         boolean booting = BOOT_PUSH;
+        boolean teamReady = false;     /* 这一次出陣前是不是已经在「部隊選択」进入时就切好部队了 */
         boolean marchTapped = false;   /* 这一次停在行軍页有没有已经点过行軍 */
         boolean armRound = false;      /* 本轮是否已完成过一次出陣：只有出陣过再回本丸才算一轮，回本丸后立刻解除，绝不重复计数 */
         if (!booting) {
@@ -731,9 +732,13 @@ public class Pilot {
                    按开关和次数决定要不要先换队长。注意「部隊選択」那个模板是地域選択页右下角的红按钮，
                    那一页没有気力数字、右上也不是 ⇄，所以换队长必须挂在「編成」这一页。 */
                 if ("編成".equals(page) && pageHits == 1) {
-                    ensureTeam(core, cb);      /* 先切到参数选的那一队，再在这一队里挑队长 */
+                    if (!teamReady) {
+                        cb.log("  ↳ 部队确认：进「部隊選択」那一步没切成功，这里补切一次");
+                        ensureTeam(core, cb);
+                    }
                     maybeSwapLeader(core, cb);
                 }
+                if ("出陣".equals(page)) teamReady = false;
 
                 List<Act> acts = flow.get(page);
                 int cx = hit.cx(), cy = hit.cy();
@@ -806,6 +811,13 @@ public class Pilot {
                     }
                     /* 点完就赶紧回去认下一页：固定睡 2.5 秒是“行軍按钮反应慢”的主要来源 */
                     sleep(i == acts.size() - 1 ? 700 : 900);
+                }
+                /* 部队切换时机：点「部隊選択」进到选部队那一屏就开始切，不等走到编成页 */
+                if ("部隊選択".equals(page) && !quit) {
+                    sleep(800);
+                    cb.log("  ↳ 已点「部隊選択」进入选部队页 → 现在按参数切部队（第 " + (TEAM + 1) + " 队）");
+                    ensureTeam(core, cb);
+                    teamReady = true;
                 }
                 if (quit) break;
                 /* 编成页的动作跑完就是点了「いざ出陣」，出阵计数 +1（决定下一轮要不要换队长） */
