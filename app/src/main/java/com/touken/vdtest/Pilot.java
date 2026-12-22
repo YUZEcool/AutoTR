@@ -53,8 +53,9 @@ public class Pilot {
         for (Matcher.Tpl t : tpls) {
             if ("本丸".equals(t.name) || "标题".equals(t.name)) bt.add(t);
         }
-        int bx = (int) Math.round(0.496 * core.curWidth());
-        int by = (int) Math.round(0.723 * core.curHeight());
+        /* 标题页大「本丸」按钮实测外框 x 1087~1685、y 783~985（2772x1280），中心即此比例 */
+        int bx = (int) Math.round(0.500 * core.curWidth());
+        int by = (int) Math.round(0.691 * core.curHeight());
         if (bt.size() < 2) {
             cb.log("启动阶段：「本丸」/「标题」模板缺失（只剩 " + bt.size() + " 个），只能盲点按钮位置");
         }
@@ -78,12 +79,11 @@ public class Pilot {
                 return true;
             }
             if (ttl != null && ttl.score >= TH) {
-                int[] c = buttonCenter(f, ttl);
                 f.recycle();
                 cb.log(String.format(Locale.US,
-                        "启动阶段第 %d 轮：本丸大按钮可见（标题 %.3f @%d,%d，模板中心 %d,%d）→ 绿色按钮实测中心 (%d,%d) → 点下去",
-                        round, ttl.score, ttl.x, ttl.y, ttl.cx(), ttl.cy(), c[0], c[1]));
-                core.tapAt(c[0], c[1]);
+                        "启动阶段第 %d 轮：本丸大按钮可见（标题 %.3f @%d,%d，模板中心 %d,%d）→ 点按钮实测中心 (%d,%d)",
+                        round, ttl.score, ttl.x, ttl.y, ttl.cx(), ttl.cy(), bx, by));
+                core.tapAt(bx, by);
                 sleep(1200);
                 continue;
             }
@@ -100,37 +100,6 @@ public class Pilot {
         if (k != null) cb.log("  ↳ 已存图：" + core.saveFrame(k, "启动失败_"
                 + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
         return false;
-    }
-
-    /**
-     * 模板只在按钮上对上一部分，直接点模板中心会偏。这里在匹配位置四周扫出那块深绿色按钮
-     * （RGB≈32,115,26）的真实外框，点它的中心；扫不出来才退回模板中心。
-     */
-    private static int[] buttonCenter(Bitmap f, Matcher.Hit h) {
-        int W = f.getWidth(), H = f.getHeight();
-        int padX = Math.max(40, h.tw / 4), padY = Math.max(40, h.th / 2);
-        int x0 = Math.max(0, h.x - padX), y0 = Math.max(0, h.y - padY);
-        int x1 = Math.min(W, h.x + h.tw + padX), y1 = Math.min(H, h.y + h.th + padY);
-        int w = x1 - x0, hh = y1 - y0;
-        if (w < 8 || hh < 8) return new int[]{h.cx(), h.cy()};
-        int[] px = new int[w * hh];
-        f.getPixels(px, 0, w, x0, y0, w, hh);
-        int minX = Integer.MAX_VALUE, maxX = -1, minY = Integer.MAX_VALUE, maxY = -1, cnt = 0;
-        for (int r = 0; r < hh; r++) {
-            for (int c = 0; c < w; c++) {
-                int p = px[r * w + c];
-                int R = (p >> 16) & 0xFF, G = (p >> 8) & 0xFF, B = p & 0xFF;
-                if (Math.abs(R - 32) <= 26 && Math.abs(G - 115) <= 26 && Math.abs(B - 26) <= 26) {
-                    cnt++;
-                    if (c < minX) minX = c;
-                    if (c > maxX) maxX = c;
-                    if (r < minY) minY = r;
-                    if (r > maxY) maxY = r;
-                }
-            }
-        }
-        if (cnt < Math.max(400, h.tw * h.th / 8) || maxX < 0) return new int[]{h.cx(), h.cy()};
-        return new int[]{(x0 + minX + x0 + maxX) / 2, (y0 + minY + y0 + maxY) / 2};
     }
 
     /** “画面连续在动”多久算异常（毫秒）。正常战斗/行军动画 10~20 秒，40 秒还在动就是 PV 循环或动画卡死 */
