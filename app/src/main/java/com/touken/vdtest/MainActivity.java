@@ -3192,7 +3192,6 @@ public class MainActivity extends Activity {
                     sp.edit().putInt("ev_diff", i).apply();
                     evSave("難易度", diffs[i]);
                 }));
-        cDiff.addView(cardNote("四档常规难度，另有一档隐藏难度（乱）不在常规里。"));
         p.addView(cDiff);
 
         /* 卡片：选择部队 */
