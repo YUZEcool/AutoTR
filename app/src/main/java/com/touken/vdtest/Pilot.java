@@ -410,6 +410,8 @@ public class Pilot {
            这段时间里的画面（黑屏、全体刀剑男士立绘墙、开场 PV、各种过渡）都不靠模板认——
            立绘墙每个版本人员会变，模板早晚失配；只认“能认出来就转入正常流程”，认不出就直接点屏幕往前推。 */
         boolean booting = BOOT_PUSH;
+        boolean homing = false;        /* 是否刚点了「本丸へ帰城」正在回本丸（路上可能弹「遠征終了」，连点画面即可回本丸） */
+        long homingAt = 0;
         boolean teamReady = false;     /* 这一次出陣前是不是已经在「部隊選択」进入时就切好部队了 */
         boolean marchTapped = false;   /* 这一次停在行軍页有没有已经点过行軍 */
         boolean armRound = false;      /* 本轮是否已完成过一次出陣：只有出陣过再回本丸才算一轮，回本丸后立刻解除，绝不重复计数 */
@@ -584,6 +586,24 @@ public class Pilot {
                     }
                     movingSince = 0;   /* 画面停下来了，重新开始计时 */
 
+                    /* 回本丸路上（刚点了本丸へ帰城）：可能出现「遠征終了」这类弹窗画面，认不出时按规则连点画面推进 */
+                    if (homing) {
+                        if (System.currentTimeMillis() - homingAt > 90_000) {
+                            cb.log("  ↳ 回本丸路上已经 90 秒还没回到本丸 → 不猜了，停下存图（可能碰上没做过的画面）");
+                            cb.log("  ↳ 已存图：" + core.saveFrame(f, "回本丸超时_"
+                                    + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
+                            f.recycle();
+                            break;
+                        }
+                        int tx = (int) Math.round(0.5 * core.curWidth());
+                        int ty = (int) Math.round(0.5 * core.curHeight());
+                        core.tapAt(tx, ty);
+                        cb.log("  ↳ 回本丸路上：认不出的画面（多为「遠征終了」等弹窗）→ 连点画面中央 (" + tx + "," + ty + ") 回到本丸");
+                        f.recycle();
+                        sleep(600);
+                        continue;
+                    }
+
                     fails++;
 
                     /* 认不出的页面：第一次马上存（带毫秒），之后 30 秒最多一张，免得把存储刷爆 */
@@ -664,6 +684,8 @@ public class Pilot {
                         int hx = (int) Math.round(P_HOME[0] * core.curWidth());
                         int hy = (int) Math.round(P_HOME[1] * core.curHeight());
                         cb.log("本轮打满 " + PT_GOAL + " 个战斗点 → 点「本丸へ帰城」(" + hx + "," + hy + ")");
+                        homing = true;
+                        homingAt = System.currentTimeMillis();
                         core.tapAt(hx, hy);
                         f.recycle();
                         sleep(1500);
@@ -739,6 +761,10 @@ public class Pilot {
                     maybeSwapLeader(core, cb);
                 }
                 if ("出陣".equals(page)) teamReady = false;
+                if ("本丸".equals(page) && homing) {
+                    homing = false;
+                    cb.log("  ↳ 已回到本丸界面（回城耗时 " + ((System.currentTimeMillis() - homingAt) / 1000) + " 秒）");
+                }
 
                 List<Act> acts = flow.get(page);
                 int cx = hit.cx(), cy = hit.cy();
