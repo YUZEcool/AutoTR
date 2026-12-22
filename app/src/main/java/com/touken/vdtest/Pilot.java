@@ -375,8 +375,11 @@ public class Pilot {
         java.util.Set<String> PRIO = new java.util.HashSet<>(java.util.Arrays.asList(
                 "行軍", "陣形選択", "戦闘結果", "会話", "警告_重傷", "重傷", "警告_刀装"));
         List<Matcher.Tpl> prioTpls = new ArrayList<>();
-        List<Matcher.Tpl> marchTpl = new ArrayList<>();
-        for (Matcher.Tpl t : tpls) if ("行軍".equals(t.name)) marchTpl.add(t);
+        /* 快路径集合：行軍（要抢 3 秒倒计时）+ 伤情（重傷/警告_重傷，安全线不能漏）+ 刀装警告 */
+        java.util.Set<String> CORE = new java.util.HashSet<>(java.util.Arrays.asList(
+                "行軍", "重傷", "警告_重傷", "警告_刀装"));
+        List<Matcher.Tpl> coreTpls = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) if (CORE.contains(t.name)) coreTpls.add(t);
         for (Matcher.Tpl t : tpls) if (PRIO.contains(t.name)) prioTpls.add(t);
         cb.log("快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + tpls.size() + " 张");
         cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH + "，最长 240 秒");
@@ -397,12 +400,13 @@ public class Pilot {
                 }
                 List<Matcher.Hit> all = null;
                 if (!prioTpls.isEmpty()) {
-                    /* 「行軍」单独先认一次：这一页按钮带 3 秒倒计时，越早点到越省时间，
-                       所以只要能认到它就直接点，不再等另外几张匹配完。 */
-                    List<Matcher.Hit> onlyMarch = Matcher.all(f, marchTpl, S);
-                    Matcher.Hit mh = onlyMarch.isEmpty() ? null : onlyMarch.get(0);
-                    if (mh != null && mh.score >= TH) {
-                        all = onlyMarch;
+                    /* 快路径：只运行軍 + 伤情 + 刀装这几张。行軍按钮带 3 秒倒计时，越早点到越省时间；
+                       伤情必须在这一步一起查，否则快路径命中时会把重傷漏掉（绝不允许）。 */
+                    List<Matcher.Hit> coreHits = Matcher.all(f, coreTpls, S);
+                    double cb0 = -2;
+                    for (Matcher.Hit h : coreHits) if (h.score > cb0) cb0 = h.score;
+                    if (cb0 >= TH) {
+                        all = coreHits;
                     } else {
                     List<Matcher.Hit> fast = Matcher.all(f, prioTpls, S);
                     double fb = -2;
