@@ -38,6 +38,9 @@ public class Pilot {
     private static final double TH_INJ = 0.85;
     /** 启动阶段最多等多久（秒）：界面「开始唤醒」里可调，默认 45 秒 */
     public static volatile int BOOT_TIMEOUT_SEC = 45;
+    /** 本次要执行的页（按界面列表拖拽顺序排好的页序号 0~7）；PLAN 就是勾了且有执行器的那些 */
+    public static volatile int[] PLAN = new int[0];
+
     /** 出阵前按気力换队长：开关 / 每刷几次图换一次 / 本次任务已经出阵几次 */
     public static volatile boolean CHG_ON = false;
     public static volatile int CHG_EVERY = 1;
@@ -173,6 +176,26 @@ public class Pilot {
         for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
         cb.log("勾选页：" + (ck.length() == 0 ? "一个都没勾" : ck.toString())
                 + (CHK[1] ? "" : "　→ 没勾「部队出阵」，唤醒完就停，不点目録、不刷图"));
+
+        /* 执行顺序 = 界面列表拖拽出来的顺序（pages_<配置号>），不是代码里写死的顺序。
+           只在「勾了」且「有执行器」的页里排；现在有执行器的只有部队出阵，其余页会在日志里标成跳过。 */
+        java.util.List<Integer> order = pageOrder(ctx);
+        java.util.List<Integer> plan = new java.util.ArrayList<>();
+        StringBuilder ord = new StringBuilder(), skip = new StringBuilder();
+        for (int idx : order) {
+            if (idx < 0 || idx >= pg.length) continue;
+            ord.append(ord.length() == 0 ? "" : " → ").append(pg[idx]);
+            if (!CHK[idx]) continue;
+            if (hasRunner(idx)) plan.add(idx);
+            else skip.append(skip.length() == 0 ? "" : "、").append(pg[idx]);
+        }
+        PLAN = new int[plan.size()];
+        for (int i = 0; i < PLAN.length; i++) PLAN[i] = plan.get(i);
+        StringBuilder pl = new StringBuilder();
+        for (int idx : PLAN) pl.append(pl.length() == 0 ? "" : " → ").append(pg[idx]);
+        cb.log("列表顺序（可拖拽调整）：" + (ord.length() == 0 ? "-" : ord.toString()));
+        cb.log("本次执行计划：" + (pl.length() == 0 ? "无（没有可执行的页）" : pl.toString())
+                + (skip.length() == 0 ? "" : "　｜　勾了但还没做执行器、本次跳过：" + skip));
         cb.log("作战目标：时代第 " + (ERA + 1) + " 张卡 / 地图第 " + (MAP + 1) + " 张卡"
                 + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
         cb.log(CHG_ON
@@ -265,6 +288,32 @@ public class Pilot {
             sb.append(a.kind);
         }
         return sb.toString();
+    }
+
+    /** 读界面「编辑任务」拖出来的页顺序；没存过就按默认 0~7 */
+    private static java.util.List<Integer> pageOrder(Context ctx) {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        try {
+            android.content.SharedPreferences sp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
+            int cur = sp.getInt("cfg_cur", 0);
+            String raw = sp.getString("pages_" + cur, "");
+            if (raw == null || raw.trim().isEmpty()) raw = sp.getString("order_" + cur, "");
+            if (raw != null && !raw.trim().isEmpty()) {
+                for (String x : raw.split(",")) {
+                    try {
+                        int v = Integer.parseInt(x.trim());
+                        if (v >= 0 && v < 8 && !out.contains(v)) out.add(v);
+                    } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (out.isEmpty()) for (int i = 0; i < 8; i++) out.add(i);
+        return out;
+    }
+
+    /** 这一页有没有执行器。现在只有 1=部队出阵；其余页等各自的流程接上后再返回 true */
+    private static boolean hasRunner(int pageIdx) {
+        return pageIdx == 1;
     }
 
     private static void loop(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb) {
