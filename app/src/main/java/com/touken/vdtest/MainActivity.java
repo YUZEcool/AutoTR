@@ -2370,40 +2370,69 @@ public class MainActivity extends Activity {
         getSharedPreferences(PREF, MODE_PRIVATE).edit().putString("cfg_names", sb.toString()).apply();
     }
 
-    /** 当前所有参数的快照串 */
-    /** 当前所有参数的快照串：分页勾选 + 各页参数，全部热保存的现值 */
+    /** 每份配置要热保存的所有参数：键 / 类型 / 默认值。
+     *  分页勾选 + 唤醒页 + 出阵页 + 限时活动页，各页各存各的，互不覆盖。 */
+    private static final String[] CFG_SPEC = {
+            /* 分页勾选 */
+            "chk_1:b:false", "chk_2:b:false", "chk_3:b:false", "chk_4:b:false",
+            "chk_5:b:false", "chk_6:b:false", "chk_7:b:false",
+            /* 开始唤醒 */
+            "wake_on:b:true", "wake_mode:i:1", "wake_timeout:i:0", "q_mute_launch:b:false",
+            /* 部队出阵 */
+            "mode:i:0", "era:i:0", "era_ikyo:i:0", "map:i:0", "map_ikyo:i:0", "team:i:0",
+            "rep_on:b:false", "rep_count:f:1", "rep_states:i:4",
+            "battle_points:f:20", "round_rest:f:1", "loop_times:f:2",
+            "kasou_policy:i:0", "form:i:0", "tap_auto:b:true", "tap_gap:f:0.5",
+            "chg_cap:b:true", "chg_every:f:1",
+            /* 限时活动（陸地連隊戦） */
+            "ev_kind:i:0", "ev_diff:i:3", "ev_team:i:0", "ev_chg_cap:b:true", "ev_chg_every:f:1",
+            "ev_kasou:i:1", "ev_rest:f:1", "ev_loop:f:2", "ev_ticket_on:b:false", "ev_ticket_num:f:99"
+    };
+
+    /** 当前所有参数的快照串（按 CFG_SPEC 逐项记下类型正确的值） */
     private String cfgSnapshotNow() {
         android.content.SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
         StringBuilder sb = new StringBuilder();
-        sb.append("wake_on=").append(sp.getBoolean(KEY_WAKE, true)).append(';');
-        for (int i = 1; i <= 7; i++) {
-            sb.append("chk_").append(i).append('=').append(sp.getBoolean("chk_" + i, false)).append(';');
+        for (String spec : CFG_SPEC) {
+            String[] t = spec.split(":");
+            String k = t[0];
+            if (t[1].equals("b")) sb.append(k).append('=').append(sp.getBoolean(k, t[2].equals("true")));
+            else if (t[1].equals("i")) sb.append(k).append('=').append(sp.getInt(k, Integer.parseInt(t[2])));
+            else sb.append(k).append('=').append(sp.getFloat(k, Float.parseFloat(t[2])));
+            sb.append(';');
         }
-        sb.append("mode=").append(sp.getInt("mode", 0)).append(';');
-        sb.append("era=").append(sp.getInt("era", 0)).append(';');
-        sb.append("map=").append(sp.getInt("map", 0)).append(';');
-        sb.append("team=").append(sp.getInt("team", 0)).append(';');
-        sb.append("form=").append(sp.getInt("form", 0)).append(';');
         return sb.toString();
     }
 
-    /** 全新配置的默认快照：所有分页都不勾选，参数全为初始值 */
+    /** 全新配置的默认快照：各页参数回到各自的默认值 */
     private String cfgSnapshotDefault() {
-        return "wake_on=false;chk_1=false;chk_2=false;chk_3=false;chk_4=false;"
-                + "chk_5=false;chk_6=false;chk_7=false;"
-                + "mode=0;era=0;map=0;team=0;form=0;";
+        StringBuilder sb = new StringBuilder();
+        for (String spec : CFG_SPEC) {
+            String[] t = spec.split(":");
+            sb.append(t[0]).append('=').append(t[2]).append(';');
+        }
+        return sb.toString();
     }
 
     private void cfgApply(String snap) {
         android.content.SharedPreferences.Editor e = getSharedPreferences(PREF, MODE_PRIVATE).edit();
         try {
+            java.util.HashMap<String, String> map = new java.util.HashMap<>();
             for (String seg : snap.split(";")) {
                 int i = seg.indexOf('=');
                 if (i <= 0) continue;
                 String k = seg.substring(0, i).trim(), v = seg.substring(i + 1).trim();
-                if (k.isEmpty() || v.isEmpty()) continue;
-                if (v.equals("true") || v.equals("false")) e.putBoolean(k, Boolean.parseBoolean(v));
-                else e.putInt(k, Integer.parseInt(v));
+                if (!k.isEmpty() && !v.isEmpty()) map.put(k, v);
+            }
+            /* 快照里没有的键（老配置、或后来新加的参数）一律按默认值落回去，
+               这样每份配置、每一页的参数都各归各的，不会被上一份残留污染 */
+            for (String spec : CFG_SPEC) {
+                String[] t = spec.split(":");
+                String k = t[0];
+                String v = map.containsKey(k) ? map.get(k) : t[2];
+                if (t[1].equals("b")) e.putBoolean(k, v.equals("true"));
+                else if (t[1].equals("i")) e.putInt(k, Integer.parseInt(v));
+                else e.putFloat(k, Float.parseFloat(v));
             }
             e.apply();
             Pilot.ERA = getSharedPreferences(PREF, MODE_PRIVATE).getInt("era", 0);
