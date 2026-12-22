@@ -463,11 +463,14 @@ public class VdService extends Service {
                     return true;
                 case android.view.MotionEvent.ACTION_MOVE:
                     if (downX < 0) return true;
-                    dragX = Math.max(0f, Math.min(w * 0.62f, x - downX));
+                    /* 拖着走：最多只能拖到条的最右端，滑到底才算数 */
+                    dragX = Math.max(0f, Math.min(Math.max(1f, barW - barH), x - downX));
                     invalidate();
                     return true;
                 case android.view.MotionEvent.ACTION_UP:
-                    boolean slid = downX >= 0 && dragX > w * 0.20f;
+                    /* 必须一路滑到右端才解锁，中途松手一律回弹 */
+                    boolean slid = downX >= 0
+                            && dragX >= Math.max(1f, barW - barH) - w * 0.015f;
                     downX = -1f;
                     dragX = 0f;
                     if (slid) {
