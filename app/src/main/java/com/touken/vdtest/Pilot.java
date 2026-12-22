@@ -159,6 +159,12 @@ public class Pilot {
     /** 旗子模板（assets/tpl/旗.png），loop 开始时填好，供 countByFlag 用 */
     static List<Matcher.Tpl> FLAG_TPL = new ArrayList<>();
 
+    /** 部隊選択页顶部五个部队标签（实测 2772x1280 的 部队标签条）：灰色=当前选中，红色=未选中 */
+    static final double TEAM_TAB_Y = 0.1328;
+    static final double[] TEAM_TAB_X = {0.1872, 0.2652, 0.3431, 0.4210, 0.4989};
+    /** 参数「部队」：0~4 = 第 1~5 队 */
+    static int TEAM = 0;
+
     /** 行軍页右侧两个六边形按钮（实测 2772x1280）：本丸へ帰城、部隊を回復 */
     static final double[] P_HOME = {0.9531, 0.6203};
     static final double[] P_HEAL = {0.8484, 0.6203};
@@ -209,6 +215,7 @@ public class Pilot {
                以前这里从 1 开始读，把「部队出阵」错读成了「限时活动」，所以勾了也当没勾。 */
             CHK[0] = sp.getBoolean("wake_on", true);
             for (int i = 1; i <= 7; i++) CHK[i] = sp.getBoolean("chk_" + i, false);
+            TEAM = Math.max(0, Math.min(4, sp.getInt("team", 0)));
             CHG_ON = sp.getBoolean("chg_cap", true);
             CHG_EVERY = Math.max(1, Math.min(99, sp.getInt("chg_every", 1)));
             KASOU = sp.getInt("kasou_policy", 0) == 1 ? 1 : 0;
@@ -262,7 +269,7 @@ public class Pilot {
         cb.log("本次流程顺序：归位（目録 → 本丸 → 出陣）→ 合戦場 → 過去/異去 → 时代卡 → 決定 → 地域卡"
                 + " → 部隊選択 → 编成（换队长）→ いざ出陣 → 行軍 → 陣形選択 → 战斗 → 回城 → 轮间休息");
         cb.log("作战目标：出阵区域「" + (MODE == 1 ? "異去" : "過去") + "」／时代第 " + (ERA + 1)
-                + " 张卡 / 地图第 " + (MAP + 1) + " 张卡"
+                + " 张卡 / 地图第 " + (MAP + 1) + " 张卡 / 部队第 " + (TEAM + 1) + " 队"
                 + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
         cb.log(CHG_ON
                 ? "换队长：出阵前按気力换（每 " + CHG_EVERY + " 次出阵换一次，第 1 次出阵必换）"
@@ -723,7 +730,10 @@ public class Pilot {
                 /* 编成页第一次命中（= 这一轮出阵前真正能读気力、能拖头像的页面）：
                    按开关和次数决定要不要先换队长。注意「部隊選択」那个模板是地域選択页右下角的红按钮，
                    那一页没有気力数字、右上也不是 ⇄，所以换队长必须挂在「編成」这一页。 */
-                if ("編成".equals(page) && pageHits == 1) maybeSwapLeader(core, cb);
+                if ("編成".equals(page) && pageHits == 1) {
+                    ensureTeam(core, cb);      /* 先切到参数选的那一队，再在这一队里挑队长 */
+                    maybeSwapLeader(core, cb);
+                }
 
                 List<Act> acts = flow.get(page);
                 int cx = hit.cx(), cy = hit.cy();
@@ -1267,6 +1277,83 @@ public class Pilot {
         int bi = 0, bn = 0;
         for (int i = 1; i <= 4; i++) if (votes[i] > bn) { bn = votes[i]; bi = i; }
         return bn >= 2 ? bi : 0;
+    }
+
+    /* ===== 出阵前确认部队（顶部五个标签，灰色=当前选中） ===== */
+
+    /** 读当前选中（灰底）的是第几队：返回 0~4，读不准返回 -1 */
+    private static int readTeam(VdCore core, Cb cb) {
+        Bitmap f = core.snapshot();
+        if (f == null) { cb.log("  ↳ 部队标签：抓帧失败，读不了当前选中"); return -1; }
+        try {
+            int W = f.getWidth(), H = f.getHeight();
+            int cy = (int) Math.round(TEAM_TAB_Y * H);
+            int grayTeam = -1, seen = 0;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < TEAM_TAB_X.length; i++) {
+                int cx = (int) Math.round(TEAM_TAB_X[i] * W);
+                int dx1 = (int) Math.round(0.0162 * W), dx2 = (int) Math.round(0.0253 * W);
+                int dy = (int) Math.round(0.0156 * H);
+                int[] g = new int[1], r = new int[1], other = new int[1];
+                int[][] pts = {{cx - dx2, cy}, {cx + dx2, cy}, {cx - dx1, cy}, {cx + dx1, cy},
+                        {cx - dx1, cy - dy}, {cx + dx1, cy - dy}, {cx - dx1, cy + dy}, {cx + dx1, cy + dy}};
+                for (int[] pt : pts) {
+                    int x = pt[0], y = pt[1];
+                    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+                    int c = f.getPixel(x, y);
+                    int R = (c >> 16) & 0xFF, G = (c >> 8) & 0xFF, B = c & 0xFF;
+                    int mx = Math.max(R, Math.max(G, B)), mn = Math.min(R, Math.min(G, B));
+                    if (mx - mn < 40 && R > 140) g[0]++;                 /* 灰底 = 选中 */
+                    else if (R > 110 && G < 90 && B < 90) r[0]++;         /* 红底 = 未选中 */
+                    else other[0]++;
+                }
+                String tag = g[0] >= 4 ? "灰(选中)" : r[0] >= 4 ? "红" : "看不清";
+                sb.append("第").append(i + 1).append("队 ").append(tag)
+                        .append("(灰").append(g[0]).append("/红").append(r[0]).append("/其它").append(other[0]).append(") ");
+                if (g[0] >= 4 && g[0] > r[0]) { if (grayTeam < 0) grayTeam = i; seen++; }
+            }
+            cb.log("  ↳ 部队标签：" + sb.toString().trim());
+            if (seen > 1) {
+                cb.log("  ↳ 部队标签：同时读到 " + seen + " 个灰底（灰 " + grayTeam + "），按第一个灰底算");
+            }
+            return grayTeam;
+        } catch (Throwable t) {
+            cb.log("  ↳ 部队标签读取出错：" + t);
+            return -1;
+        } finally {
+            f.recycle();
+        }
+    }
+
+    /** 出阵前把部队切到参数选的那一队：读灰标 → 不是就点那一队的标签 → 复测确认 */
+    private static void ensureTeam(VdCore core, Cb cb) {
+        int cur = readTeam(core, cb);
+        if (cur == TEAM) {
+            cb.log("  ↳ 部队确认：当前就是第 " + (TEAM + 1) + " 队 ✔（点いざ出陣前不再切换）");
+            return;
+        }
+        if (cur < 0) {
+            cb.log("  ↳ 部队确认：读不出当前选中（可能不在部队页），按参数点第 " + (TEAM + 1) + " 队标签");
+        } else {
+            cb.log("  ↳ 部队确认：当前第 " + (cur + 1) + " 队 ≠ 参数第 " + (TEAM + 1) + " 队 → 点标签切换");
+        }
+        int x = (int) Math.round(TEAM_TAB_X[TEAM] * core.curWidth());
+        int y = (int) Math.round(TEAM_TAB_Y * core.curHeight());
+        core.tapAt(x, y);
+        cb.log("  ↳ 点第 " + (TEAM + 1) + " 队标签 (" + x + "," + y + ")");
+        sleep(700);
+        int after = readTeam(core, cb);
+        if (after == TEAM) {
+            cb.log("  ↳ 部队确认：已切到第 " + (TEAM + 1) + " 队 ✔");
+        } else {
+            cb.log("  ↳ 部队确认：点完再读是第 " + (after < 0 ? "?" : (after + 1)) + " 队，和参数的 "
+                    + (TEAM + 1) + " 队不一致 → 再点一次");
+            core.tapAt(x, y);
+            sleep(700);
+            int a2 = readTeam(core, cb);
+            cb.log("  ↳ 部队确认：第二次点完读到第 " + (a2 < 0 ? "?" : (a2 + 1)) + " 队"
+                    + (a2 == TEAM ? " ✔" : "（仍不一致，先继续，日志留证）"));
+        }
     }
 
     /* ===== 出阵前按気力换队长 ===== */
