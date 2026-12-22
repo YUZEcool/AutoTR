@@ -375,26 +375,48 @@ public class VdService extends Service {
             float barH = w * 0.125f, barW = w * 0.80f;
             float barL = (w - barW) / 2f, barT = h - barH - w * 0.085f;
             this.barL = barL; this.barT = barT; this.barW = barW; this.barH = barH;
+            float barR2 = barH / 2f;
+            android.graphics.RectF barRect =
+                    new android.graphics.RectF(barL, barT, barL + barW, barT + barH);
             p.setStyle(Paint.Style.FILL);
             p.setColor(0xFF1C1C1C);
-            c.drawRoundRect(new android.graphics.RectF(barL, barT, barL + barW, barT + barH),
-                    barH / 2f, barH / 2f, p);
+            c.drawRoundRect(barRect, barR2, barR2, p);
 
             float knob = barH * 0.86f;
             float knobX = barL + (barH - knob) / 2f + dragX;
-            p.setColor(0xFF969696);
-            c.drawCircle(knobX + knob / 2f, barT + barH / 2f, knob / 2f, p);
+            float knobCx = knobX + knob / 2f;
+            float fillR = Math.min(barL + barW, knobCx + knob / 2f);
 
+            /* 滑过的这一段填成主色，把底下的文字盖掉，形成“被擦除”的效果 */
+            if (dragX > 0.5f) {
+                android.graphics.Path barPath = new android.graphics.Path();
+                barPath.addRoundRect(barRect, barR2, barR2, android.graphics.Path.Direction.CW);
+                int save1 = c.save();
+                c.clipPath(barPath);
+                p.setColor(0xFFC9788E);
+                c.drawRect(barL, barT, fillR, barT + barH, p);
+                c.restoreToCount(save1);
+            }
+
+            /* 文字只画在填充区右侧：滑到哪里，哪里的字就消失 */
             p.setTextAlign(Paint.Align.CENTER);
-            p.setColor(0xFF141414);
-            p.setTextSize(knob * 0.52f);
-            p.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            c.drawText("\u203A", knobX + knob / 2f, barT + barH / 2f + knob * 0.19f, p);
-
-            p.setColor(0xFFAEAEAE);
             p.setTextSize(w * 0.040f);
             p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            p.setColor(0xFFAEAEAE);
+            int save2 = c.save();
+            c.clipRect(fillR, barT, barL + barW, barT + barH);
             c.drawText("向 右 滑 动 解 锁", barL + barW * 0.58f, barT + barH * 0.63f, p);
+            c.restoreToCount(save2);
+
+            /* 圆钮压在填充之上，拖动时提亮 */
+            p.setColor(dragX > 0f ? 0xFFF7EFF2 : 0xFF969696);
+            c.drawCircle(knobCx, barT + barH / 2f, knob / 2f, p);
+
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setColor(0xFF8A5566);
+            p.setTextSize(knob * 0.52f);
+            p.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            c.drawText("\u203A", knobCx, barT + barH / 2f + knob * 0.19f, p);
 
             postDelayed(tick, 1000);
         }
