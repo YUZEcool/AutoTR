@@ -1,7 +1,10 @@
 package com.touken.vdtest;
 
 import android.content.Context;
+
+import java.io.File;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
@@ -144,6 +147,13 @@ public class Pilot {
             {0.8287, 0.3394, 1}, {0.8373, 0.2887, 1}, {0.8965, 0.2735, 1}, {0.8748, 0.3318, 1},
             {0.9219, 0.3523, 0}, {0.8217, 0.4030, 1}, {0.8774, 0.4418, 1}, {0.8533, 0.3912, 2},
             {0.7824, 0.4452, 0}, {0.8262, 0.4785, 1}, {0.9114, 0.4769, 1}};
+    /** 运行时节点表：第一次进图时自动标定成功后换成自动表；标定不成才用上面这张固定表 */
+    static double[][] NODES = MAP_AZ;
+    static int[] NODE_COLOR = new int[0];
+    static boolean CALIB_TRIED = false;
+    /** 多尺度旗子模板（全屏地图上的旗子比小地图大，需要按比例放几份） */
+    static java.util.List<Matcher.Tpl> FLAG_MULTI = new ArrayList<>();
+
     /** 上一次旗子停靠的节点号、以及是否已经为它计过点（同一节点只计一次） */
     static int lastFlagNode = -1, countedNode = -1;
     /** 旗子模板（assets/tpl/旗.png），loop 开始时填好，供 countByFlag 用 */
@@ -633,6 +643,11 @@ public class Pilot {
                 if ("会話".equals(page) || "戦闘結果".equals(page) || "行軍".equals(page)) hitLimit = 8;
                 if (!"行軍".equals(page)) marchTapped = false;
                 if ("行軍".equals(page)) {
+                    /* 第一次进图：先用这一页等倒计时的时间把全屏地图标定出来（只做一次） */
+                    if (!CALIB_TRIED) {
+                        CALIB_TRIED = true;
+                        calibrateMap(core, ctx, cb);
+                    }
                     /* 行軍页的处理：每帧都在整块小地图上找旗子 → 旗子第一次压到紫点/红点就立刻计一个战斗点。
                        点过行軍之后就不再重复点（这一页要等旗子走位和 3 秒倒计时），只继续盯旗子；
                        点数打满就点「本丸へ帰城」。 */
@@ -925,7 +940,10 @@ public class Pilot {
         Bitmap f = core.snapshot();
         if (f == null) { cb.log("  ↳ 战斗点判定：抓帧失败，跳过本次判定"); return; }
         try {
-            List<Matcher.Hit> hs = Matcher.allIn(f, FLAG_TPL, S, 0.60, 0.10, 0.98, 0.55);
+            List<Matcher.Tpl> tps = FLAG_MULTI.isEmpty() ? FLAG_TPL : FLAG_MULTI;
+            double[] bb = nodesBBox();
+            List<Matcher.Hit> hs = Matcher.allIn(f, tps, S,
+                    bb[0] - 0.03, bb[1] - 0.03, bb[2] + 0.03, bb[3] + 0.03);
             if (hs.isEmpty() || hs.get(0).score < 0.70) {
                 cb.log(String.format(Locale.US, "  ↳ 战斗点判定：小地图里没找到旗子（最高 %.3f）→ 本次不计点",
                         hs.isEmpty() ? 0 : hs.get(0).score));
@@ -936,8 +954,8 @@ public class Pilot {
             double fy = h.cy() / (double) core.curHeight();
             int best = -1;
             double bd = 9;
-            for (int i = 0; i < MAP_AZ.length; i++) {
-                double d = Math.hypot(MAP_AZ[i][0] - fx, MAP_AZ[i][1] - fy);
+            for (int i = 0; i < NODES.length; i++) {
+                double d = Math.hypot(NODES[i][0] - fx, NODES[i][1] - fy);
                 if (d < bd) { bd = d; best = i; }
             }
             if (best < 0) {
@@ -951,7 +969,7 @@ public class Pilot {
                 countedNode = best;
                 PT_DONE++;
                 cb.log(String.format(Locale.US, "  ↳ 战斗点判定：旗子停在第 %d 号节点 (%.3f,%.3f)，%s（%.3f）→ 计 1 个点",
-                        best + 1, MAP_AZ[best][0], MAP_AZ[best][1], cn, bd));
+                        best + 1, NODES[best][0], NODES[best][1], cn, bd));
             } else if (col >= 1) {
                 cb.log("  ↳ 战斗点判定：旗子仍停在第 " + (best + 1) + " 号节点（" + cn + "），已计过，不重复");
             } else {
@@ -965,11 +983,224 @@ public class Pilot {
         }
     }
 
+    /** 节点表的外接矩形（比例坐标）：找旗子只在这个范围里扫，省时间 */
+    private static double[] nodesBBox() {
+        double x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+        for (double[] n : NODES) {
+            x0 = Math.min(x0, n[0]); x1 = Math.max(x1, n[0]);
+            y0 = Math.min(y0, n[1]); y1 = Math.max(y1, n[1]);
+        }
+        if (x1 <= x0) return new double[]{0.55, 0.05, 0.99, 0.75};
+        return new double[]{x0, y0, x1, y1};
+    }
+
+    /**
+     * 首次进图自动标定：出陣后地图完整展开的那一两秒里连续抓帧，
+     * 用颜色 + 连通域把紫点/红点/绿点全找出来，连续两帧数量一致就认为动画停了 → 存成节点表并落盘。
+     * 落盘的图（maps/*.png）是原始全图，标定不对可以直接拿它排查；节点表 maps/*.json 下次可复用。
+     */
+    private static void calibrateMap(VdCore core, Context ctx, Cb cb) {
+        cb.log("===== 地图标定：出陣后盯地图展开，抓一张完整地图 =====");
+        long t0 = System.currentTimeMillis();
+        double[][] acc = null;
+        Bitmap accFrame = null;
+        double[][] prev = null;
+        String desc = "";
+        int frames = 0;
+        while (System.currentTimeMillis() - t0 < 3000) {
+            Bitmap f = core.snapshot();
+            frames++;
+            if (f == null) { sleep(100); continue; }
+            Object[] r = detectNodes(f, core);
+            double[][] nd = (double[][]) r[0];
+            desc = (String) r[1];
+            if (nd != null && nd.length >= 5) {
+                if (prev != null && Math.abs(prev.length - nd.length) <= 1) {
+                    acc = nd; accFrame = f; break;     /* 连续两帧一致：地图已完整展开 */
+                }
+                prev = nd;
+                if (accFrame != null) accFrame.recycle();
+                accFrame = f;
+                f = null;
+            }
+            if (f != null) f.recycle();
+            sleep(100);
+        }
+        cb.log("  ↳ 标定抓帧 " + frames + " 张（" + (System.currentTimeMillis() - t0) + "ms）：" + desc);
+        if (acc == null || accFrame == null) {
+            cb.log("  ↳ 标定失败：没能抓到一张完整的全屏地图 → 本次仍用内置节点表（阿津賀志山），战斗点照常判定");
+            if (accFrame != null) accFrame.recycle();
+            return;
+        }
+        /* 先存原始全图，标定对不对都能回看 */
+        String dir = "/storage/emulated/0/AutoTR/maps";
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US);
+        String stamp = fmt.format(new java.util.Date());
+        String png = dir + "/map_" + stamp + ".png";
+        String json = dir + "/map_" + stamp + ".json";
+        try {
+            new File(dir).mkdirs();
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(png);
+            accFrame.compress(Bitmap.CompressFormat.PNG, 100, fo);
+            fo.close();
+            StringBuilder sb = new StringBuilder("[");
+            int np = 0, nr = 0, ng = 0;
+            for (int i = 0; i < acc.length; i++) {
+                if (i > 0) sb.append(",");
+                sb.append(String.format(Locale.US, "{\"x\":%.4f,\"y\":%.4f,\"c\":%d}",
+                        acc[i][0], acc[i][1], (int) acc[i][2]));
+                if (acc[i][2] == 1) np++; else if (acc[i][2] == 2) nr++; else ng++;
+            }
+            sb.append("]");
+            java.io.FileWriter fw = new java.io.FileWriter(json);
+            fw.write("{\"source\":\"" + png + "\",\"nodes\":" + sb + "}");
+            fw.close();
+            cb.log("  ↳ 标定成功：节点 " + acc.length + " 个（紫 " + np + " / 红 " + nr + " / 绿 " + ng + "）");
+            cb.log("  ↳ 已存全屏地图 " + png);
+            cb.log("  ↳ 已存节点表 " + json);
+        } catch (Throwable t) {
+            cb.log("  ↳ 标定存盘失败（不影响判定）：" + t);
+        }
+        NODES = acc;
+        buildFlagMulti(ctx, cb);
+        if (accFrame != null) accFrame.recycle();
+    }
+
+    /** 按全屏地图的尺寸，把旗子模板放成几个比例，供 Matcher 多尺度找旗 */
+    private static void buildFlagMulti(Context ctx, Cb cb) {
+        try {
+            Bitmap bm = BitmapFactory.decodeStream(ctx.getAssets().open("tpl/旗.png"));
+            if (bm == null) { cb.log("  ↳ 多尺度旗子：assets 里没有 旗.png，沿用单尺度"); return; }
+            java.util.List<Matcher.Tpl> list = new ArrayList<>();
+            double[] sc = {1.0, 1.2, 1.45, 1.75, 2.1};
+            for (double k : sc) {
+                int w = Math.max(8, (int) Math.round(bm.getWidth() * k));
+                int h = Math.max(8, (int) Math.round(bm.getHeight() * k));
+                Bitmap sb = Bitmap.createScaledBitmap(bm, w, h, true);
+                int[] pa = new int[w * h];
+                sb.getPixels(pa, 0, w, 0, 0, w, h);
+                Matcher.Tpl t = new Matcher.Tpl();
+                t.name = String.format(Locale.US, "旗x%.2f", k);
+                t.w = w; t.h = h; t.g = Matcher.gray(pa, w, h);
+                list.add(t);
+                sb.recycle();
+            }
+            bm.recycle();
+            FLAG_MULTI = list;
+            cb.log("  ↳ 多尺度旗子模板 " + list.size() + " 份（" + bm.getWidth() + "→" + list.get(list.size() - 1).w + "px 宽）");
+        } catch (Throwable t) {
+            cb.log("  ↳ 多尺度旗子生成失败，沿用单尺度：" + t);
+        }
+    }
+
+    /**
+     * 在一张全图上找地图节点：按颜色分紫/红/绿 → 连通域 → 按尺寸、圆度、填充率过滤 → 取最密集的一簇。
+     * 返回 {double[][]{x,y,色}, 说明}；色：1=紫(战斗) 2=红(boss) 0=绿(回复)。
+     */
+    private static Object[] detectNodes(Bitmap f, VdCore core) {
+        int W = f.getWidth(), H = f.getHeight();
+        int total = W * H;
+        int[] px = new int[total];
+        f.getPixels(px, 0, W, 0, 0, W, H);
+        byte[] cls = new byte[total];
+        for (int i = 0; i < total; i++) {
+            int c = px[i];
+            int R = (c >> 16) & 0xFF, G = (c >> 8) & 0xFF, B = c & 0xFF;
+            if (B > 100 && B - R > 25 && B - G > 55) cls[i] = 1;            /* 紫 */
+            else if (R > 130 && G < 70 && B < 80) cls[i] = 2;               /* 红 boss */
+            else if (G > 90 && G - R > 40 && G - B > 40) cls[i] = 3;        /* 绿 */
+        }
+        int lo = Math.max(6, (int) Math.round(0.0035 * W));
+        int hi = Math.max(lo + 2, (int) Math.round(0.0260 * W));
+        int[] stack = new int[1 << 20];
+        List<double[]> cand = new ArrayList<>();
+        for (int i = 0; i < total; i++) {
+            if (cls[i] == 0) continue;
+            byte color = cls[i];
+            int sp = 0;
+            stack[sp++] = i;
+            cls[i] = 0;
+            int cnt = 0, minx = W, maxx = 0, miny = H, maxy = 0;
+            boolean big = false;
+            while (sp > 0) {
+                int q = stack[--sp];
+                int qx = q % W, qy = q / W;
+                cnt++;
+                if (qx < minx) minx = qx;
+                if (qx > maxx) maxx = qx;
+                if (qy < miny) miny = qy;
+                if (qy > maxy) maxy = qy;
+                if (cnt > 40000) { big = true; break; }
+                if (qx > 0 && cls[q - 1] == color) { cls[q - 1] = 0; if (sp < stack.length) stack[sp++] = q - 1; }
+                if (qx < W - 1 && cls[q + 1] == color) { cls[q + 1] = 0; if (sp < stack.length) stack[sp++] = q + 1; }
+                if (qy > 0 && cls[q - W] == color) { cls[q - W] = 0; if (sp < stack.length) stack[sp++] = q - W; }
+                if (qy < H - 1 && cls[q + W] == color) { cls[q + W] = 0; if (sp < stack.length) stack[sp++] = q + W; }
+            }
+            if (big) continue;
+            int w = maxx - minx + 1, h = maxy - miny + 1;
+            if (w < lo || h < lo || w > hi || h > hi) continue;
+            double ar = w / (double) h;
+            if (ar < 0.55 || ar > 1.80) continue;
+            if (cnt / (double) (w * h) < 0.25) continue;
+            cand.add(new double[]{(minx + maxx) / 2.0 / W, (miny + maxy) / 2.0 / H,
+                    color == 3 ? 0 : color, cnt});
+        }
+        if (cand.size() < 5) {
+            return new Object[]{null, "找到的候选点太少（" + cand.size() + " 个），不像一张完整地图"};
+        }
+        /* 单链聚合：节点彼此连在一起，界面上的紫色按钮/文字会被孤立掉，取最大的那一簇 */
+        int n = cand.size();
+        int[] grp = new int[n];
+        for (int i = 0; i < n; i++) grp[i] = i;
+        double link = 0.12;
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 1; j < n; j++) {
+                if (Math.hypot(cand.get(i)[0] - cand.get(j)[0], cand.get(i)[1] - cand.get(j)[1]) < link) {
+                    int a = i, b = j;
+                    while (grp[a] != a) a = grp[a];
+                    while (grp[b] != b) b = grp[b];
+                    if (a != b) grp[a] = b;
+                }
+            }
+        }
+        java.util.Map<Integer, List<double[]>> map = new java.util.HashMap<>();
+        for (int i = 0; i < n; i++) {
+            int a = i;
+            while (grp[a] != a) a = grp[a];
+            map.computeIfAbsent(a, k -> new ArrayList<>()).add(cand.get(i));
+        }
+        List<double[]> bestG = null;
+        for (List<double[]> g : map.values()) if (bestG == null || g.size() > bestG.size()) bestG = g;
+        if (bestG == null || bestG.size() < 5) {
+            return new Object[]{null, "节点没有聚成一片（最大一簇 " + (bestG == null ? 0 : bestG.size()) + " 个）"};
+        }
+        double x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+        for (double[] d : bestG) {
+            x0 = Math.min(x0, d[0]); x1 = Math.max(x1, d[0]);
+            y0 = Math.min(y0, d[1]); y1 = Math.max(y1, d[1]);
+        }
+        if ((x1 - x0) < 0.22 || (y1 - y0) < 0.15) {
+            return new Object[]{null, String.format(Locale.US,
+                    "最大一簇只有 %d 个点、范围 %.2f×%.2f，不像整张地图", bestG.size(), x1 - x0, y1 - y0)};
+        }
+        double[][] nd = new double[bestG.size()][3];
+        int np = 0, nr = 0, ng = 0;
+        for (int i = 0; i < nd.length; i++) {
+            nd[i][0] = bestG.get(i)[0];
+            nd[i][1] = bestG.get(i)[1];
+            nd[i][2] = bestG.get(i)[2];
+            if (nd[i][2] == 1) np++; else if (nd[i][2] == 2) nr++; else ng++;
+        }
+        return new Object[]{nd, String.format(Locale.US,
+                "节点 %d 个（紫 %d / 红 %d / 绿 %d），范围 x %.2f~%.2f y %.2f~%.2f",
+                nd.length, np, nr, ng, x0, x1, y0, y1)};
+    }
+
     /** 读节点颜色：在节点中心周围取 8 个点（躲开旗杆），按多数判定 */
     private static int nodeColor(Bitmap f, VdCore core, int idx) {
-        int cx = (int) Math.round(MAP_AZ[idx][0] * core.curWidth());
-        int cy = (int) Math.round(MAP_AZ[idx][1] * core.curHeight());
-        int r = Math.max(5, (int) Math.round(0.0028 * core.curWidth()));
+        int cx = (int) Math.round(NODES[idx][0] * core.curWidth());
+        int cy = (int) Math.round(NODES[idx][1] * core.curHeight());
+        int r = Math.max(5, (int) Math.round(0.0040 * core.curWidth()));
         int[] votes = new int[4];
         for (int k = 0; k < 8; k++) {
             double ang = k * Math.PI / 4;
