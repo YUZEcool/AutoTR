@@ -379,7 +379,7 @@ public class Pilot {
            这段时间里的画面（黑屏、全体刀剑男士立绘墙、开场 PV、各种过渡）都不靠模板认——
            立绘墙每个版本人员会变，模板早晚失配；只认“能认出来就转入正常流程”，认不出就直接点屏幕往前推。 */
         boolean booting = BOOT_PUSH;
-        boolean leftHonmaru = false;   /* 是否已离开过本丸：用来判断“回到本丸”算不算新的一轮 */
+        boolean armRound = false;      /* 本轮是否已完成过一次出陣：只有出陣过再回本丸才算一轮，回本丸后立刻解除，绝不重复计数 */
         if (!booting) {
             cb.log("未勾选「登录本丸」→ 不推启动链，按当前画面直接开始"
                     + (LAST_PAGE.isEmpty() ? "" : "（当前看向：" + LAST_PAGE + "）"));
@@ -758,7 +758,8 @@ public class Pilot {
                 /* 轮数口径（用户定）：不看战斗点，只要回到本丸就算一轮。
                    开跑时本来就在本丸，那次不算；离开本丸之后再回来才 +1。 */
                 if ("本丸".equals(page)) {
-                    if (leftHonmaru) {
+                    if (armRound) {
+                        armRound = false;   /* 计完立刻解除：停在本丸再被认到也不会重复 +1 */
                         ROUND_DONE++;
                         PT_DONE = 0;
                         cb.log("===== 第 " + ROUND_DONE + " 轮完成（回到本丸）====="
@@ -772,11 +773,11 @@ public class Pilot {
                             sleep(ROUND_REST * 1000L);
                         }
                     } else {
-                        leftHonmaru = true;
-                        cb.log("  ↳ 起点就是本丸，这一屏不算一轮；等打满 " + PT_GOAL + " 个战斗点帰城后再计数");
+                        cb.log("  ↳ 本丸（还没出陣过或本轮已计过）→ 不加轮数，等下一次出陣后再算");
                     }
                 }
-                if ("出陣".equals(page) || "決定".equals(page) || "部隊選択".equals(page)) leftHonmaru = true;
+                /* 只有真的出陣了，才允许下一次回到本丸时 +1 */
+                if ("出陣".equals(page)) armRound = true;
                 if ("編成".equals(page)) {
                     SORTIE_CNT++;
                     cb.log("  ↳ 已出阵第 " + SORTIE_CNT + " 次"
