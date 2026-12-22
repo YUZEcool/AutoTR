@@ -243,7 +243,7 @@ public class Pilot {
         cb.log(CHG_ON
                 ? "换队长：出阵前按気力换（每 " + CHG_EVERY + " 次出阵换一次，第 1 次出阵必换）"
                 : "换队长：开关关着，出阵前不做这一步");
-        cb.log("流程：每轮打满 " + PT_GOAL + " 个战斗点 → 回本丸，"
+        cb.log("流程：轮数按「回到本丸」算，每轮打满 " + PT_GOAL + " 个战斗点就点本丸へ帰城；"
                 + (LOOP_TIMES == 0 ? "一直循环到你点停止" : "循环 " + LOOP_TIMES + " 轮")
                 + (ROUND_REST > 0 ? "，轮间休息 " + ROUND_REST + " 秒" : ""));
         cb.log(KASOU == 0
@@ -379,6 +379,7 @@ public class Pilot {
            这段时间里的画面（黑屏、全体刀剑男士立绘墙、开场 PV、各种过渡）都不靠模板认——
            立绘墙每个版本人员会变，模板早晚失配；只认“能认出来就转入正常流程”，认不出就直接点屏幕往前推。 */
         boolean booting = BOOT_PUSH;
+        boolean leftHonmaru = false;   /* 是否已离开过本丸：用来判断“回到本丸”算不算新的一轮 */
         if (!booting) {
             cb.log("未勾选「登录本丸」→ 不推启动链，按当前画面直接开始"
                     + (LAST_PAGE.isEmpty() ? "" : "（当前看向：" + LAST_PAGE + "）"));
@@ -754,20 +755,28 @@ public class Pilot {
                         core.tapAt(hx, hy);
                     }
                 }
-                if ("本丸".equals(page) && PT_DONE > 0) {
-                    ROUND_DONE++;
-                    PT_DONE = 0;
-                    cb.log("===== 第 " + ROUND_DONE + " 轮完成 ====="
-                            + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
-                    if (LOOP_TIMES > 0 && ROUND_DONE >= LOOP_TIMES) {
-                        cb.log("已跑满 " + LOOP_TIMES + " 轮 → 自动驾驶结束");
-                        break;
-                    }
-                    if (ROUND_REST > 0) {
-                        cb.log("  ↳ 轮间休息 " + ROUND_REST + " 秒");
-                        sleep(ROUND_REST * 1000L);
+                /* 轮数口径（用户定）：不看战斗点，只要回到本丸就算一轮。
+                   开跑时本来就在本丸，那次不算；离开本丸之后再回来才 +1。 */
+                if ("本丸".equals(page)) {
+                    if (leftHonmaru) {
+                        ROUND_DONE++;
+                        PT_DONE = 0;
+                        cb.log("===== 第 " + ROUND_DONE + " 轮完成（回到本丸）====="
+                                + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
+                        if (LOOP_TIMES > 0 && ROUND_DONE >= LOOP_TIMES) {
+                            cb.log("已跑满 " + LOOP_TIMES + " 轮 → 自动驾驶结束");
+                            break;
+                        }
+                        if (ROUND_REST > 0) {
+                            cb.log("  ↳ 轮间休息 " + ROUND_REST + " 秒");
+                            sleep(ROUND_REST * 1000L);
+                        }
+                    } else {
+                        leftHonmaru = true;
+                        cb.log("  ↳ 起点就是本丸，这一屏不算一轮；等打满 " + PT_GOAL + " 个战斗点帰城后再计数");
                     }
                 }
+                if ("出陣".equals(page) || "決定".equals(page) || "部隊選択".equals(page)) leftHonmaru = true;
                 if ("編成".equals(page)) {
                     SORTIE_CNT++;
                     cb.log("  ↳ 已出阵第 " + SORTIE_CNT + " 次"
