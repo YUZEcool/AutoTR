@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
     }
 
 
-    /** 唤醒方式：0=启动软件（只打开），1=登录本丸（打开并进本丸）。默认 1 */
+    /** 唤醒方式：0=启动游戏（只打开），1=登录本丸（打开并进本丸）。默认 1 */
     public static int wakeModeOf(android.content.Context c) {
         int m = c.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
                 .getInt(KEY_WAKE_MODE, 1);
@@ -2823,9 +2823,9 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    /** 唤醒方式 = 二选一。0=启动软件（只把游戏拉起来），1=登录本丸（拉起来并进到本丸） */
+    /** 唤醒方式 = 二选一。0=启动游戏（只把游戏打开），1=登录本丸（打开并进到本丸） */
     public static final String KEY_WAKE_MODE = "wake_mode";
-    private static final String[] WAKE_MODE_NAME = {"启动软件", "登录本丸"};
+    private static final String[] WAKE_MODE_NAME = {"启动游戏", "登录本丸"};
 
     /** 唤醒方式前面的圆形选择键：球面渐变 + 按下缩小回弹 + 选中时向外扩散一圈光环 */
     private class WakeDot extends View {
@@ -2979,8 +2979,8 @@ public class MainActivity extends Activity {
 
         /* 两个选项下方统一说明各自的作用（不再逐行挂说明） */
         TextView wakeHelp = new TextView(this);
-        wakeHelp.setText("启动软件 ＝ 把游戏打开就停手，停在哪个画面就是哪个画面，不做任何点击。\n"
-                + "登录本丸 ＝ 打开游戏后继续点过标题、公告，一直进到本丸主界面。");
+        wakeHelp.setText("启动游戏：只是打开游戏，不做任何操作。\n"
+                + "登录本丸：启动游戏后登录到本丸界面。");
         wakeHelp.setTextSize(11);
         wakeHelp.setTextColor(C_SUB);
         wakeHelp.setLineSpacing(dp(4), 1f);
@@ -3559,7 +3559,7 @@ public class MainActivity extends Activity {
                     }
                 }
                 if (!starting) { VdService.logS("启动被取消（建屏后），退出"); return; }
-                /* 唤醒按「启动软件」「登录本丸」两个勾选执行：
+                /* 唤醒按「启动游戏」「登录本丸」二选一执行：
                    启动 = 把游戏拉起来；登录 = 再一路推到本丸。两个都不勾就完全不动游戏。 */
                 boolean doLaunch = wakeNeedsLaunch();
                 boolean doLogin = isWakeLogin(this);
@@ -3570,7 +3570,7 @@ public class MainActivity extends Activity {
                     } else {
                         VdService.logS("任务启动：「启动时关闭游戏声音」未勾选 → 不静音");
                     }
-                    VdService.logS("唤醒：唤醒方式 = " + (doLogin ? "登录本丸" : "启动软件")
+                    VdService.logS("唤醒：唤醒方式 = " + (doLogin ? "登录本丸" : "启动游戏")
                             + (doLogin ? " → 打开游戏并推进到本丸主界面" : " → 打开游戏，之后不做任何点击"));
                     core.launchGame();
                 } else {

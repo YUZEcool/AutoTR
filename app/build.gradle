@@ -8,8 +8,8 @@ android {
         applicationId "com.touken.vdtest"
         minSdk 30
         targetSdk 33
-        versionCode 166
-        versionName "0.152"
+        versionCode 167
+        versionName "0.153"
     }
 
     buildTypes {
