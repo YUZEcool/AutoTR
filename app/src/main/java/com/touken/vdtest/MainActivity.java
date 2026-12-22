@@ -2827,10 +2827,9 @@ public class MainActivity extends Activity {
     public static final String KEY_WAKE_MODE = "wake_mode";
     private static final String[] WAKE_MODE_NAME = {"启动游戏", "登录本丸"};
 
-    /** 唤醒方式前面的圆形选择键：球面渐变 + 按下缩小回弹 + 选中时向外扩散一圈光环 */
+    /** 唤醒方式前面的圆形选择键：一颗浮起来的小圆钮，点下去立刻缩一下再弹回（快、无多余动画） */
     private class WakeDot extends View {
         private boolean on;
-        private float ringT = 1f;      /* 0→1：光环从键身扩到最大并淡出 */
         private final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
         WakeDot() {
@@ -2843,48 +2842,34 @@ public class MainActivity extends Activity {
             invalidate();
         }
 
-        /** 按下反馈：先缩到 0.84 再弹性回 1.0；toOn 为 true 时额外放一圈光环 */
-        void pulse(boolean toOn) {
+        /** 按下反馈：45ms 缩到 0.88，110ms 弹回 1.0，不做光环、不做回弹过冲 */
+        void pulse() {
             animate().cancel();
-            animate().scaleX(0.84f).scaleY(0.84f).setDuration(70)
+            animate().scaleX(0.88f).scaleY(0.88f).setDuration(45)
                     .withEndAction(() -> animate().scaleX(1f).scaleY(1f)
-                            .setDuration(210)
-                            .setInterpolator(new android.view.animation.OvershootInterpolator(2.4f))
+                            .setDuration(110)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator())
                             .start())
                     .start();
-            if (toOn) {
-                android.animation.ValueAnimator va =
-                        android.animation.ValueAnimator.ofFloat(0f, 1f);
-                va.setDuration(380);
-                va.addUpdateListener(a -> {
-                    ringT = (float) a.getAnimatedValue();
-                    invalidate();
-                });
-                va.start();
-            }
         }
 
         @Override
         protected void onDraw(android.graphics.Canvas c) {
             float r = Math.min(getWidth(), getHeight()) / 2f;
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
-            float base = r * 0.76f;
+            float base = r * 0.74f;
 
-            /* 选中光环：从键身边缘往外扩，越来越淡 */
-            if (ringT < 1f) {
-                pt.setStyle(android.graphics.Paint.Style.STROKE);
-                pt.setShader(null);
-                pt.setStrokeWidth(r * 0.14f * (1f - ringT));
-                pt.setColor(((int) ((1f - ringT) * 110) << 24) | 0x00C9788E);
-                c.drawCircle(cx, cy, base + r * 0.55f * ringT, pt);
-            }
-
-            /* 键身：左上亮、右下暗的球面渐变，像一颗有厚度的珠子 */
+            /* 底下垫一层很淡的投影，让它看起来是浮在卡片上的 */
             pt.setStyle(android.graphics.Paint.Style.FILL);
+            pt.setShader(null);
+            pt.setColor(0x1A000000);
+            c.drawCircle(cx, cy + r * 0.09f, base, pt);
+
+            /* 键身：左上亮、右下暗的球面渐变 */
             pt.setShader(new android.graphics.RadialGradient(
-                    cx - base * 0.4f, cy - base * 0.45f, base * 1.75f,
-                    on ? 0xFFFFDCE5 : 0xFFFFFFFF,
-                    on ? 0xFFC9788E : 0xFFE6DFE2,
+                    cx - base * 0.42f, cy - base * 0.46f, base * 1.8f,
+                    on ? 0xFFFFD4DF : 0xFFFFFFFF,
+                    on ? 0xFFC9788E : 0xFFE4DDE0,
                     android.graphics.Shader.TileMode.CLAMP));
             c.drawCircle(cx, cy, base, pt);
             pt.setShader(null);
@@ -2894,16 +2879,6 @@ public class MainActivity extends Activity {
             pt.setStrokeWidth(r * 0.11f);
             pt.setColor(on ? 0xFFB04A63 : 0xFFCFC4C8);
             c.drawCircle(cx, cy, base, pt);
-
-            /* 选中时的白色内点，也带一点高光 */
-            if (on) {
-                pt.setStyle(android.graphics.Paint.Style.FILL);
-                pt.setShader(new android.graphics.RadialGradient(
-                        cx - base * 0.18f, cy - base * 0.2f, base * 0.7f,
-                        0xFFFFFFFF, 0xFFFDF2F5, android.graphics.Shader.TileMode.CLAMP));
-                c.drawCircle(cx, cy, base * 0.42f, pt);
-                pt.setShader(null);
-            }
         }
     }
 
@@ -2959,12 +2934,12 @@ public class MainActivity extends Activity {
             row.addView(col);
             row.setOnClickListener(v -> {
                 boolean changed = cur[0] != mode;
+                /* 先把界面反馈做完，再落盘 —— 以前先写配置，手感上会顿一下 */
                 cur[0] = mode;
+                for (Runnable r : repaints) r.run();
+                dot.pulse();
                 getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt(KEY_WAKE_MODE, mode).apply();
                 hotSaveCfg();
-                for (Runnable r : repaints) r.run();
-                /* 按键反馈：刚切过来就弹一下并放光环，点已选中的那颗只做轻微回弹 */
-                dot.pulse(changed);
                 VdService.logS("开始唤醒 · 唤醒方式 = " + WAKE_MODE_NAME[mode]
                         + (changed ? "（已切换）" : "（已是当前选项）")
                         + "（已热保存到「" + cfgCurName() + "」）");
