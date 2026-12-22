@@ -565,8 +565,10 @@ public class Pilot {
                             + "），上一次点完画面没变 → 照流程表再点一遍，还不走就停");
                 }
 
-                /* 部队選択页第一次命中（= 这一轮出阵前的编成界面）：按开关和次数决定要不要先换队长 */
-                if ("部隊選択".equals(page) && pageHits == 1) maybeSwapLeader(core, cb);
+                /* 编成页第一次命中（= 这一轮出阵前真正能读気力、能拖头像的页面）：
+                   按开关和次数决定要不要先换队长。注意「部隊選択」那个模板是地域選択页右下角的红按钮，
+                   那一页没有気力数字、右上也不是 ⇄，所以换队长必须挂在「編成」这一页。 */
+                if ("編成".equals(page) && pageHits == 1) maybeSwapLeader(core, cb);
 
                 List<Act> acts = flow.get(page);
                 int cx = hit.cx(), cy = hit.cy();
@@ -627,8 +629,8 @@ public class Pilot {
                     sleep(i == acts.size() - 1 ? 2500 : 1200);
                 }
                 if (quit) break;
-                /* 部隊選択页的动作跑完就是点了「いざ出陣」，出阵计数 +1（决定下一轮要不要换队长） */
-                if ("部隊選択".equals(page)) {
+                /* 编成页的动作跑完就是点了「いざ出陣」，出阵计数 +1（决定下一轮要不要换队长） */
+                if ("編成".equals(page)) {
                     SORTIE_CNT++;
                     cb.log("  ↳ 已出阵第 " + SORTIE_CNT + " 次"
                             + (CHG_ON ? "，下次出阵" + ((SORTIE_CNT % CHG_EVERY == 0) ? "要" : "不要")
