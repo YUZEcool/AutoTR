@@ -1,12 +1,14 @@
 # AutoTR
 
+**English** | [中文](README.zh.md)
+
 An Android automation helper for **Touken Ranbu Online (Japanese server)**.
 
 AutoTR drives the game through a virtual display, so the game keeps running while the
 app stays in the background, and provides a full-screen blackout overlay for unattended
 farming sessions.
 
-> Status: early development (`v0.141`). Built and tested on real devices, not on emulators.
+> Status: early development (`v0.239`). Built and tested on real devices, not on emulators.
 
 ---
 
@@ -36,6 +38,10 @@ farming sessions.
 - Shizuku integration for privileged input injection and shell access
 - Heavy-damage guard: the party condition tags are matched on **every frame**, and the run
   stops the moment 重傷 (heavy damage) is seen, so いざ出陣 is never tapped with a damaged party
+- Battle-point counting: the flag is located on every frame and mapped back to the map node
+  it stands on; a point is counted once the flag sits on a purple (battle) or red (boss) node
+- Dialogue / cutscene skipping: whenever a dialogue box or cutscene appears, the bottom of the
+  screen is tapped and the run moves on
 - Crash log: the stack trace is stored and replayed into the log on the next launch, without
   needing a PC
 - Abnormal stops save a screenshot named down to the millisecond (`MMdd_HHmmss_SSS`), and the
@@ -70,25 +76,18 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 1. The pilot captures the virtual display roughly every second.
 2. Template matching identifies the current screen (`編成`, `行軍`, `戦闘結果`, `本丸`, …).
-3. Each recognised screen is looked up in a **flow table** and its action list is executed.
+3. The task module that owns the current screen runs its own action list — every module
+   (sortie, limited events, drills, …) drives its own flow and reads its parameters directly.
 4. The loop repeats from step 1.
-
-The flow table ships inside the APK (`app/src/main/assets/flow.txt`) and can be overridden
-without rebuilding:
-
-```
-/storage/emulated/0/刀剑新版脚本/流程.txt
-```
-
-Entries in the external file replace built-in entries with the same screen name, and new
-screen names are appended. Restart the pilot for changes to take effect.
 
 Behaviour worth knowing:
 
 - One run is capped at **240 seconds**; when the cap is reached the pilot stops by itself and
   has to be started again.
-- An unrecognised screen, or a recognised screen with no actions in the flow table, stops the
-  loop and saves a screenshot instead of guessing.
+- An unrecognised screen, or a recognised screen with no action for it, stops the loop and
+  saves a screenshot instead of guessing.
+- Automatic march (自動行軍) is a game-side switch that may not always be available. Nothing in
+  AutoTR depends on it, and the run loop is never interrupted because of it.
 
 ## Project layout
 
@@ -98,27 +97,28 @@ app/src/main/java/com/touken/vdtest/
   VdService.java        foreground service, virtual display driver, blackout controller
   BlackoutActivity.java full-screen overlay activity (clock, log, swipe unlock)
   Pilot.java            task state machine and per-step actions
+  Fatigue.java          fatigue reading and leader switching
   VdCore.java           virtual display, input and storage helpers
   Matcher.java          template matching / OCR entry points
   State.java            shared runtime state
   RemoteActivity.java   remote control activity
   Crash.java            crash handler and screenshot capture
 app/src/main/assets/tpl/  image templates used for matching (file names are Chinese)
-app/src/main/assets/flow.txt  built-in flow table (screen -> actions)
 ```
 
 ## Versioning
 
-- `versionName` follows `v0.0xx` and increases by one for every delivered build
+- `versionName` follows `v0.xxx` and increases by one for every delivered build
 - `versionCode` increases monotonically and is independent of `versionName`
-- Every released build is tagged in git (`v0.141`) and attached to a GitHub Release,
-  so a tag always maps to one specific APK
+- Every released build is tagged in git and attached to a GitHub Release, so a tag always maps
+  to one specific APK
 
 ## Roadmap
 
 - [x] Virtual display skeleton, Shizuku input injection
 - [x] Configuration management, task page editing, blackout overlay
-- [x] Sortie loop driven by the flow table: era / map selection, formation injury guard, battle screens
+- [x] Sortie loop driven by task modules: era / map selection, team switch, fatigue-based leader
+      swap, formation injury guard, battle screens, battle-point counting
 - [ ] Team rotation, expedition, daily mission and reward claiming automation
 - [ ] Resource lookup and guide pages (currently placeholder screens)
 
@@ -127,9 +127,6 @@ app/src/main/assets/flow.txt  built-in flow table (screen -> actions)
 - The template images under `app/src/main/assets/tpl/` keep their original Chinese file
   names because those names are referenced directly from the matching code. Renaming them
   requires a coordinated change in the source.
-- The external flow directory is still called `刀剑新版脚本` (the project's former name). The
-  path is kept on purpose so existing installations keep working; it will be aligned with the
-  new name in a later version.
 - Screen-off mode does not power off the panel. A non-root app cannot cut panel power on
   modern Android, and letting the system sleep pauses the game, so AutoTR keeps the screen
   awake behind a black overlay instead.
