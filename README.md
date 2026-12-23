@@ -8,7 +8,7 @@ AutoTR drives the game through a virtual display, so the game keeps running whil
 app stays in the background, and provides a full-screen blackout overlay for unattended
 farming sessions.
 
-> Status: early development (`v0.240`). Built and tested on real devices, not on emulators.
+> Status: early development (`v0.241`). Built and tested on real devices, not on emulators.
 
 ---
 

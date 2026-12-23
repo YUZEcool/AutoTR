@@ -755,7 +755,7 @@ public class MainActivity extends Activity {
         sv.addView(c);
 
         TextView t = new TextView(this);
-        t.setText("AutoTR");
+        t.setText(Seal.brand());
         t.setTextSize(26);
         t.setTypeface(null, Typeface.BOLD);
         t.setTextColor(C_TITLE);
