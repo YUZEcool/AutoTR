@@ -470,6 +470,8 @@ public class Pilot {
         long homingAt = 0;
         boolean teamReady = false;     /* 这一次出陣前是不是已经在「部隊選択」进入时就切好部队了 */
         boolean marchTapped = false;   /* 这一次停在行軍页有没有已经点过行軍 */
+        int marchTaps = 0;             /* 这一轮点了多少次行軍：用来发现“一个战斗点都没判到” */
+        boolean noPointWarned = false; /* 这轮已经提醒过一次“没判到战斗点” */
         long marchTapAt = 0;           /* 上一次点行軍的时间：没开自動行軍时每一步都要重按 */
         boolean armRound = false;      /* 本轮是否已完成过一次出陣：只有出陣过再回本丸才算一轮，回本丸后立刻解除，绝不重复计数 */
         if (!booting) {
@@ -779,6 +781,14 @@ public class Pilot {
                         core.tapAt(hit.cx(), hit.cy());
                         marchTapped = true;
                         marchTapAt = System.currentTimeMillis();
+                        marchTaps++;
+                        /* 点了好几次行軍却一个点都没计到 → 旗子判定没工作。不改变任何流程，只喊一声，
+                           否则这一轮永远打不满「经过战斗点次数」，也就永远不会自动回城，看着像“一直在打不结束”。 */
+                        if (marchTaps >= 4 && PT_DONE == 0 && !noPointWarned) {
+                            noPointWarned = true;
+                            cb.log("⚠ 已经点了 " + marchTaps + " 次行軍，但一个战斗点都没判到 —— 旗子判定没工作，"
+                                    + "本轮不会按「打满 " + PT_GOAL + " 点」自动回城（去看上面的「地图标定 / 疑似旗子」日志）");
+                        }
                         cb.log("  ↳ 行軍页：伤情 " + injLine + " → 无重傷，点行軍 (" + hit.cx() + "," + hit.cy() + ")"
                                 + (retap ? "（停了 6 秒没走，没开自動行軍时每一步都得点）" : ""));
                     }
@@ -941,6 +951,8 @@ public class Pilot {
                         armRound = false;   /* 计完立刻解除：停在本丸再被认到也不会重复 +1 */
                         ROUND_DONE++;
                         PT_DONE = 0;
+                        marchTaps = 0;
+                        noPointWarned = false;
                         lastFlagNode = -1;
                         countedNode = -1;
                         cb.log("===== 第 " + ROUND_DONE + " 轮完成（回到本丸）====="
