@@ -291,6 +291,10 @@ public class Pilot {
                 : "战斗连点：关，战斗动画只等不点");
         cb.log("伤害规则：普通图（含過去 / 異去）一律按真伤害处理 —— 出现重傷立刻停机，绝不点いざ出陣"
                 + "（连队战那种回城全恢复的虚拟伤害图不在这条线上，要跑请提前说，单独接）");
+        /* 旗子模板必须在这里建一次：v0.232 改流程时把这一句弄丢了，
+           FLAG_FULL/FLAG_MINI 一直是空表 → flagWatch 每帧都在空表上匹配、永远判不出旗子，
+           所以「战斗点」从头到尾一次都没计过（日志里从来见不到「戦闘点判定」）。 */
+        buildFlagMulti(ctx, cb);
         running = true;
         new Thread(() -> loop(core, ctx, tpls, cb), "pilot").start();
     }

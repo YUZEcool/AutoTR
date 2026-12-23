@@ -394,12 +394,6 @@ public class VdCore {
         }
     }
 
-    /** 试一次触摸注入（v0.1 只是验证「能不能往这块屏里点」） */
-    public void testTap(int x, int y) {
-        if (displayId < 0) { L("还没建屏"); return; }
-        L("试注入一次触摸到 display " + displayId + "：" + sh("input -d " + displayId + " tap " + x + " " + y));
-    }
-
     /**
      * 每次打开 App 时把输出目录【整个清空】，只留下三样还活着的东西：
      *   模板/           —— 识别用的模板图，删了就没法认画面
@@ -530,16 +524,6 @@ public class VdCore {
         return sb.toString();
     }
 
-    /** 打开「强制可调整大小」再重开游戏，看能不能让游戏铺满虚拟屏而不是被塞进 16:9 */
-    public void forceFillRetry() {
-        if (displayId < 0) { L("先建屏"); return; }
-        L("打开宽松模式：" + oneLine0(sh("settings put global force_resizable_activities 1")));
-        L("当前值 force_resizable_activities=" + oneLine0(sh("settings get global force_resizable_activities")));
-        launchGame();
-        try { Thread.sleep(7000); } catch (Throwable ignored) {}
-        capture("虚拟屏截图.png");
-    }
-
     public int getDisplayId() { return displayId; }
 
     public int frameCount() { return frameCount; }
@@ -564,38 +548,6 @@ public class VdCore {
             if (p.x != curW || p.y != curH) L("  ⚠ 实际尺寸和要求不一致，模板和坐标都会偏");
         } catch (Throwable t) {
             L("方向自检失败：" + t);
-        }
-    }
-
-    /** 把当前整帧存到缓存目录下的「底图」（不再写 /storage/emulated/0/刀剑新版脚本） */
-    public File saveBase() {
-        Bitmap b = snapshot();
-        if (b == null) { L("还没拿到帧，先确认游戏画面在虚拟屏上"); return null; }
-        File tmp = null;
-        try {
-            File appDir = act.getExternalFilesDir(null);
-            if (appDir == null) appDir = act.getFilesDir();
-
-            /* 编号：问 shell 目录里已经有几张，避免覆盖 */
-            String ls = oneLine0(sh("ls " + OUT_DIR + "/底图 2>/dev/null"));
-            int n = 1;
-            while (ls.contains(String.format(java.util.Locale.US, "底图_%02d.png", n)) && n < 200) n++;
-            String name = String.format(java.util.Locale.US, "底图_%02d.png", n);
-
-            tmp = new File(appDir, name);
-            FileOutputStream fo = new FileOutputStream(tmp);
-            b.compress(Bitmap.CompressFormat.PNG, 100, fo);
-            fo.close();
-
-            long size = tmp.length() / 1024;
-            L("底图已存 → " + publish(tmp, "底图", name) + "（" + size + " KB，帧 "
-                    + b.getWidth() + "x" + b.getHeight() + "）");
-            return tmp;
-        } catch (Throwable t) {
-            L("存底图失败：" + t + (tmp != null ? "（临时文件：" + tmp.getAbsolutePath() + "）" : ""));
-            return null;
-        } finally {
-            b.recycle();
         }
     }
 

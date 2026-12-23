@@ -221,29 +221,6 @@ public class VdService extends Service {
         log("已清理 Download 里的旧日志（" + (n > 0 ? "删掉 " + n + " 条" : "没有或已被 shell 清掉") + "）");
     }
 
-    /** 不依赖任何权限，直接写 内部存储/Download/<name>（重名覆盖） */
-    private void saveDownload(String name, String text) {
-        try {
-            android.content.ContentResolver cr = getContentResolver();
-            android.net.Uri col = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-            try {
-                cr.delete(col, android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
-                        new String[]{name});
-            } catch (Throwable ignored) {}
-            android.content.ContentValues v = new android.content.ContentValues();
-            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
-            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain");
-            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
-                    android.os.Environment.DIRECTORY_DOWNLOADS);
-            android.net.Uri u = cr.insert(col, v);
-            if (u == null) return;
-            java.io.OutputStream os = cr.openOutputStream(u);
-            os.write(text.getBytes("UTF-8"));
-            os.flush();
-            os.close();
-        } catch (Throwable ignored) {}
-    }
-
     /** 接管屏幕常亮：超时设成无限 + 持 SCREEN_BRIGHT 锁；只有服务结束时才恢复 */
     private void screenOn() {
         try {
@@ -655,56 +632,6 @@ public class VdService extends Service {
             String r = i.enterBlackout();
             i.log("熄屏挂机：" + r);
         });
-    }
-
-    /* ============ 真·熄屏（关屏幕电源） ============ */
-
-    /**
-     * 真关屏：必须先把 SCREEN_BRIGHT 锁放掉。
-     * SCREEN_BRIGHT_WAKE_LOCK 的作用就是「强制屏幕保持点亮」，只要它还被持有，
-     * input keyevent 26 按下电源键的瞬间屏幕就会被这把锁重新点亮 —— 这就是
-     * 「勾了关闭屏幕电源却熄不掉」的根本原因。放掉它、只留 PARTIAL_WAKE_LOCK，
-     * CPU 不睡、虚拟屏继续渲染，屏幕才能真正黑下去。
-     */
-    public String trueScreenOff() {
-        try {
-            boolean had = screenWl != null && screenWl.isHeld();
-            if (had) screenWl.release();
-            log("真关屏：SCREEN_BRIGHT 锁" + (had ? "已放开" : "本来就没持有") + "（不放会被它当场点亮）");
-
-            /* 首选：只断屏幕面板电源，系统仍然醒着 —— 这是 scrcpy 那套，游戏不会被暂停 */
-            String panel = core == null ? "没有 core" : core.panelPower(0);
-            log("真关屏：面板断电方案 → " + panel);
-            if ("ok".equals(panel)) {
-                log("真关屏：面板已断电，系统仍在唤醒态（PARTIAL_WAKE_LOCK="
-                        + (wl != null && wl.isHeld()) + "），虚拟屏照常渲染");
-                return "面板已断电（系统保持唤醒）";
-            }
-
-            /* 面板接口被系统挡了就不要再按电源键：那会让系统休眠、游戏暂停，比不关还糟。
-               退回「黑屏保活」：遮罩已经铺上、亮度 1%，屏幕看着是黑的，游戏照常跑。 */
-            log("真关屏：本机不让调用面板接口（日志里的 NoSuchMethodException 就是证据），"
-                    + "不再按电源键，改为黑屏保活");
-            screenOn();      /* 常亮锁必须拿回来，否则遮罩期间可能被系统自动锁屏 */
-            log("真关屏：已重新接管常亮（超时=永不 + SCREEN_BRIGHT），遮罩期间不会被系统锁屏");
-            return "黑屏保活（面板接口不可用）";
-        } catch (Throwable t) {
-            log("真关屏失败：" + t + "，改为黑屏保活");
-            return "黑屏保活（异常：" + t + "）";
-        }
-    }
-
-    /** 真亮屏：面板点亮 + 重新持 SCREEN_BRIGHT */
-    public String trueScreenOn() {
-        try {
-            if (core != null) {
-                String panel = core.panelPower(1);
-                log("亮屏：面板点亮方案 → " + panel
-                        + ("ok".equals(panel) ? "" : "（不需要按电源键，屏幕一直是亮着的）"));
-            }
-        } catch (Throwable ignored) {}
-        screenOn();
-        return "已亮屏";
     }
 
     public static VdService me() { return INSTANCE; }
