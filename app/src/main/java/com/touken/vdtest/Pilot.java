@@ -959,8 +959,16 @@ public class Pilot {
                     break;
                 }
 
+                /* 最后一轮刚好回到本丸：这一轮已经跑完，别再点目録把目录面板打开，
+                   否则就会停成「回到本丸 → 又开了目録才停止」。这里直接在本丸这屏停住。 */
+                boolean lastRoundHere = "本丸".equals(page) && armRound
+                        && LOOP_TIMES > 0 && ROUND_DONE + 1 >= LOOP_TIMES;
+                if (lastRoundHere) {
+                    cb.log("  ↳ 这是最后一轮（第 " + (ROUND_DONE + 1) + "/" + LOOP_TIMES
+                            + " 轮）回到本丸 → 不点目録，直接停在这一屏");
+                }
                 boolean quit = false;
-                for (int i = 0; i < acts.size(); i++) {
+                for (int i = 0; i < acts.size() && !lastRoundHere; i++) {
                     Act act = acts.get(i);
                     if (!running) break;
                     if ("stop".equals(act.kind)) {
