@@ -122,7 +122,9 @@ public class MainActivity extends Activity {
     private LinearLayout[] subPanel = new LinearLayout[8];
     private LinearLayout panelHolder;
     private LinearLayout logCard;
-    private TextView tvLog;
+    private TextView tvState;
+    private LinearLayout logCards;
+    private int lastCardsVer = -1;
     private ScrollView logScroll;
     private Button btnStart;
     /** 运行中盖在参数页上的锁：参数只在点「开始任务」那一刻读一次，跑起来就不许再改 */
@@ -3838,28 +3840,26 @@ public class MainActivity extends Activity {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
 
-        /* 卡片里不再重复写「运行日志」，只把右侧两个按钮顶到右边 */
+        /* 面板只放客户要看的东西：一行状态 + 每个任务一张卡；详细日志只进 log/ 的文件 */
         View spacer = new View(this);
         head.addView(spacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
-
-        TextView copy = miniBtn("复制日志", false);
-        copy.setOnClickListener(v -> {
-            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(ClipData.newPlainText("运行日志", VdService.dump()));
-            toast("已复制");
-        });
-        head.addView(copy);
 
         TextView clear = miniBtn("清除所有日志", true);
         clear.setOnClickListener(v -> confirmClear());
         head.addView(clear);
         c.addView(head);
 
-        tvLog = new TextView(this);
-        tvLog.setTextSize(10);
-        tvLog.setTextColor(0xFF2A2A2E);
-        tvLog.setLineSpacing(dp(2), 1f);
-        tvLog.setPadding(dp(2), dp(10), dp(2), dp(2));
+        tvState = new TextView(this);
+        tvState.setTextSize(13);
+        tvState.setTypeface(null, Typeface.BOLD);
+        tvState.setTextColor(C_MAIN_D);
+        tvState.setText("还没开始跑");
+        tvState.setPadding(dp(2), dp(10), dp(2), 0);
+        c.addView(tvState);
+
+        logCards = new LinearLayout(this);
+        logCards.setOrientation(LinearLayout.VERTICAL);
+        logCards.setPadding(dp(2), dp(8), dp(2), dp(2));
 
         /* 日志区：ScrollView + 右下角「↓ 最新」浮标。
            用户往上翻看历史时不能被新日志拽回底部；想回底部点浮标一次到位。 */
@@ -3870,7 +3870,7 @@ public class MainActivity extends Activity {
         logScroll = new ScrollView(this);
         logScroll.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        logScroll.addView(tvLog);
+        logScroll.addView(logCards);
         /* 只在「你自己往上翻」时才让浮标出现：
            程序自己滚到底、换文本时的中间态一律不参与判断，否则贴底看日志会一直闪。 */
         logScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> {
@@ -3958,7 +3958,8 @@ public class MainActivity extends Activity {
                         VdService.clearAllLogs();   /* 内存缓冲 + 私有目录那份一起清，否则日志会“复活” */
                         VdService.logS(r);
                         ui.post(() -> {
-                            if (tvLog != null) tvLog.setText(VdService.dump());
+                            lastCardsVer = -1;
+                            refreshLogText();
                             refreshSettings();
                             toast("已清除");
                         });
@@ -4177,10 +4178,30 @@ public class MainActivity extends Activity {
     private boolean logRefreshing = false;
 
     private void refreshLogText() {
-        if (tvLog == null) return;
+        if (logCards == null) return;
+        renderCards();
+    }
+
+    /** 按 VdService 里的任务卡片重画面板：运行中的卡展开，跑完的卡只留两行 */
+    private void renderCards() {
+        if (logCards == null) return;
+        if (tvState != null && !VdService.STATE.isEmpty()) tvState.setText(VdService.STATE);
+        if (VdService.CARDS_VER == lastCardsVer) return;
+        lastCardsVer = VdService.CARDS_VER;
         int keepY = logScroll == null ? 0 : logScroll.getScrollY();
         logRefreshing = true;
-        tvLog.setText(VdService.dump());
+        logCards.removeAllViews();
+        java.util.List<VdService.TaskCard> snap = new java.util.ArrayList<>();
+        synchronized (VdService.CARDS) { snap.addAll(VdService.CARDS); }
+        if (snap.isEmpty()) {
+            TextView t = new TextView(this);
+            t.setText("点「开始任务」后，按勾选的任务顺序一张一张出现卡片；跑完的会折叠成两行。");
+            t.setTextSize(11);
+            t.setTextColor(C_SUB);
+            t.setPadding(dp(2), dp(4), dp(2), dp(4));
+            logCards.addView(t);
+        }
+        for (VdService.TaskCard cc : snap) logCards.addView(taskCardView(cc));
         if (logScroll == null) { logRefreshing = false; return; }
         logScroll.post(() -> {
             if (logAtBottom) {
@@ -4199,6 +4220,57 @@ public class MainActivity extends Activity {
                 }
             });
         });
+    }
+
+    /** 一张任务卡：运行中展开列日志，跑完只留两行（任务名 + 完成状态） */
+    private View taskCardView(VdService.TaskCard tc) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(tc.done ? 0xFFFBF7F8 : 0xFFFFFFFF);
+        g.setCornerRadius(dp(10));
+        g.setStroke(dp(1), tc.done ? C_LINE : C_MAIN);
+        box.setBackground(g);
+        box.setPadding(dp(10), dp(8), dp(10), dp(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(4), 0, dp(4));
+        box.setLayoutParams(lp);
+
+        TextView title = new TextView(this);
+        title.setText(tc.title + (tc.done ? "" : "　·　运行中"));
+        title.setTextSize(13);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setTextColor(tc.done ? C_TEXT : C_MAIN_D);
+        box.addView(title);
+
+        if (tc.done) {
+            TextView st = new TextView(this);
+            st.setText(tc.status);
+            st.setTextSize(12);
+            st.setTextColor(C_SUB);
+            st.setPadding(0, dp(3), 0, 0);
+            box.addView(st);
+            return box;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        java.util.List<String> lines;
+        synchronized (tc.lines) { lines = new java.util.ArrayList<>(tc.lines); }
+        int from = Math.max(0, lines.size() - 12);
+        for (int i = from; i < lines.size(); i++) {
+            if (sb.length() > 0) sb.append("\n");
+            sb.append(lines.get(i));
+        }
+        if (sb.length() == 0) sb.append("刚开始…");
+        TextView body = new TextView(this);
+        body.setText(sb.toString());
+        body.setTextSize(11);
+        body.setTextColor(C_TEXT);
+        body.setLineSpacing(dp(2), 1f);
+        body.setPadding(0, dp(4), 0, 0);
+        box.addView(body);
+        return box;
     }
 
     /** 右下角「↓ 最新」：下面还有没看的新内容才显示 */
@@ -4223,7 +4295,7 @@ public class MainActivity extends Activity {
     private long lastLogAt = 0;
 
     private void appendLog(String line) {
-        if (tvLog == null) return;
+        if (logCards == null) return;
         long now = System.currentTimeMillis();
         if (now - lastLogAt < 400) return;
         lastLogAt = now;
@@ -4566,6 +4638,9 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 if (isFinishing() || isDestroyed()) return;
                 try { refreshRuntime(); } catch (Throwable ignored) {}
+                /* 卡片和状态行每秒对一次，Pilot 那边改了就直接重画（不靠日志行触发） */
+                if (tvState != null && !VdService.STATE.isEmpty()) tvState.setText(VdService.STATE);
+                if (VdService.CARDS_VER != lastCardsVer) { try { refreshLogText(); } catch (Throwable ignored) {} }
                 ui.postDelayed(this, 800);
             }
         }, 300);

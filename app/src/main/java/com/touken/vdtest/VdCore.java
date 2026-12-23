@@ -110,6 +110,11 @@ public class VdCore {
     }
 
     private void L(String s) {
+        /* 每次注入、每次轮询都打一行，只进详细日志（落盘那份），不刷运行日志面板 */
+        if (s != null && (s.startsWith("注入 ") || s.startsWith("轮询 "))) {
+            VdService.detail(s);
+            return;
+        }
         if (log != null) log.line(s);
     }
 

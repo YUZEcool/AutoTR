@@ -68,7 +68,7 @@ public class Pilot {
         int bx = (int) Math.round(0.500 * core.curWidth());
         int by = (int) Math.round(0.691 * core.curHeight());
         if (bt.size() < 2) {
-            cb.log("启动阶段：「本丸」/「标题」模板缺失（只剩 " + bt.size() + " 个），只能盲点按钮位置");
+            dt(cb, "启动阶段：「本丸」/「标题」模板缺失（只剩 " + bt.size() + " 个），只能盲点按钮位置");
         }
         long deadline = System.currentTimeMillis() + Math.max(15, BOOT_TIMEOUT_SEC) * 1000L;
         int round = 0;
@@ -76,7 +76,7 @@ public class Pilot {
             round++;
             Bitmap f = core.snapshot();
             if (f == null) {
-                cb.log("启动阶段第 " + round + " 轮：抓帧失败 → 点按钮位置 (" + bx + "," + by + ")");
+                dt(cb, "启动阶段第 " + round + " 轮：抓帧失败 → 点按钮位置 (" + bx + "," + by + ")");
                 core.tapAt(bx, by);
                 sleep(BOOT_WAKE_GAP);
                 continue;
@@ -86,12 +86,12 @@ public class Pilot {
 
             if (oni != null && oni.score >= TH) {
                 f.recycle();
-                cb.log(String.format(Locale.US, "启动阶段第 %d 轮：认出「本丸」%.3f → 已经进主界面", round, oni.score));
+                dt(cb, String.format(Locale.US, "启动阶段第 %d 轮：认出「本丸」%.3f → 已经进主界面", round, oni.score));
                 return true;
             }
             if (ttl != null && ttl.score >= TH) {
                 f.recycle();
-                cb.log(String.format(Locale.US,
+                dt(cb, String.format(Locale.US,
                         "启动阶段第 %d 轮：本丸大按钮可见（标题 %.3f @%d,%d，模板中心 %d,%d）→ 点按钮实测中心 (%d,%d)",
                         round, ttl.score, ttl.x, ttl.y, ttl.cx(), ttl.cy(), bx, by));
                 core.tapAt(bx, by);
@@ -104,7 +104,7 @@ public class Pilot {
             boolean pushDown = round > 8 && (round % 3 == 0);
             int tx = pushDown ? (int) Math.round(0.5 * core.curWidth()) : bx;
             int ty = pushDown ? (int) Math.round(0.95 * core.curHeight()) : by;
-            cb.log(String.format(Locale.US,
+            dt(cb, String.format(Locale.US,
                     "启动阶段第 %d 轮：按钮不在（标题 %s，本丸 %s）→ 点按钮位置 (%d,%d) 把它叫出来",
                     round, ttl == null ? "-" : String.format(Locale.US, "%.3f", ttl.score),
                     oni == null ? "-" : String.format(Locale.US, "%.3f", oni.score), bx, by)
@@ -112,9 +112,9 @@ public class Pilot {
             core.tapAt(tx, ty);
             sleep(BOOT_WAKE_GAP);
         }
-        cb.log("启动阶段等满 " + bootSecText(BOOT_TIMEOUT_SEC) + "（" + round + " 轮）还没进本丸 → 停下，把画面存下来");
+        dt(cb, "启动阶段等满 " + bootSecText(BOOT_TIMEOUT_SEC) + "（" + round + " 轮）还没进本丸 → 停下，把画面存下来");
         Bitmap k = core.snapshot();
-        if (k != null) cb.log("  ↳ 已存图：" + core.saveFrame(k, "启动失败_"
+        if (k != null) dt(cb, "  ↳ 已存图：" + core.saveFrame(k, "启动失败_"
                 + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
         return false;
     }
@@ -258,8 +258,8 @@ public class Pilot {
     }
 
     public static void start(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb) {
-        if (running) { cb.log("自动驾驶已经在跑了"); return; }
-        if (core == null || core.getDisplayId() < 0) { cb.log("先建屏再开自动驾驶"); return; }
+        if (running) { dt(cb, "自动驾驶已经在跑了"); return; }
+        if (core == null || core.getDisplayId() < 0) { dt(cb, "先建屏再开自动驾驶"); return; }
         VdService.onTaskStarted();   /* 停止任务时交还过屏幕常亮，这里重新接管 */
         try {
             android.content.SharedPreferences sp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
@@ -271,7 +271,7 @@ public class Pilot {
             ERA = Math.max(0, Math.min(eraCards().length - 1, rawEra));
             MAP = Math.max(0, Math.min(mapCards().length - 1, rawMap));
             if (rawEra != ERA || rawMap != MAP) {
-                cb.log("⚠ 时代/地图参数越界（era=" + rawEra + "、map=" + rawMap + "）→ 已夹到第 "
+                dt(cb, "⚠ 时代/地图参数越界（era=" + rawEra + "、map=" + rawMap + "）→ 已夹到第 "
                         + (ERA + 1) + " 张 / 第 " + (MAP + 1) + " 张");
             }
             int[] WTS = {300, 600, 900, 1200};
@@ -294,7 +294,7 @@ public class Pilot {
             TAP_GAP_MS = Math.max(100, Math.min(5000, gapMs));
             MAP_DUMP = gb(sp, "map_dump", true);
         } catch (Throwable t) {
-            cb.log("⚠ 读设置出错：" + t + " → 全部按默认值跑（这时请把日志发我，不要直接开刷）");
+            dt(cb, "⚠ 读设置出错：" + t + " → 全部按默认值跑（这时请把日志发我，不要直接开刷）");
             MODE = 0; ERA = 0; MAP = 0;
         }
         /* 每次开跑都把节点表清空、重试次数归零：
@@ -302,6 +302,7 @@ public class Pilot {
            计点会偏；而且之前那 5 次重试次数不清零，失败过一次就再也不会标定。 */
         NODES_FULL = null;
         CALIB_TRIES = 0;
+        VdService.cardsReset();
         SORTIE_CNT = 0;
         PT_DONE = 0;
         battleSeen = 0;
@@ -310,7 +311,7 @@ public class Pilot {
         String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "奖励领取", "实时状态", "本丸资产"};
         StringBuilder ck = new StringBuilder();
         for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
-        cb.log("勾选页：" + (ck.length() == 0 ? "一个都没勾" : ck.toString())
+        dt(cb, "勾选页：" + (ck.length() == 0 ? "一个都没勾" : ck.toString())
                 + (CHK[1] ? "" : "　→ 没勾「部队出阵」，唤醒完就停，不点目録、不刷图"));
 
         /* 执行顺序 = 界面列表拖拽出来的顺序（pages_<配置号>），不是代码里写死的顺序。
@@ -334,29 +335,29 @@ public class Pilot {
         for (int i = 0; i < PLAN.length; i++) PLAN[i] = plan.get(i);
         StringBuilder pl = new StringBuilder();
         for (int idx : PLAN) pl.append(pl.length() == 0 ? "" : " → ").append(pg[idx]);
-        cb.log("列表顺序（可拖拽调整）：" + (ord.length() == 0 ? "-" : ord.toString()));
-        cb.log("本次执行计划：" + (pl.length() == 0 ? "无（没有可执行的页）" : pl.toString())
+        dt(cb, "列表顺序（可拖拽调整）：" + (ord.length() == 0 ? "-" : ord.toString()));
+        dt(cb, "本次执行计划：" + (pl.length() == 0 ? "无（没有可执行的页）" : pl.toString())
                 + (pre.length() == 0 ? "" : "　｜　前置步骤：" + pre)
                 + (skip.length() == 0 ? "" : "　｜　勾了但还没做执行器、本次跳过：" + skip));
-        cb.log("本次流程顺序：归位（目録 → 本丸 → 出陣）→ 合戦場 → 過去/異去 → 时代卡 → 決定 → 地域卡"
+        dt(cb, "本次流程顺序：归位（目録 → 本丸 → 出陣）→ 合戦場 → 過去/異去 → 时代卡 → 決定 → 地域卡"
                 + " → 部隊選択 → 编成（换队长）→ いざ出陣 → 行軍 → 陣形選択 → 战斗 → 回城 → 轮间休息");
-        cb.log("作战目标：出阵区域「" + (MODE == 1 ? "異去" : "過去") + "」／时代第 " + (ERA + 1)
+        dt(cb, "作战目标：出阵区域「" + (MODE == 1 ? "異去" : "過去") + "」／时代第 " + (ERA + 1)
                 + " 张卡 / 地图第 " + (MAP + 1) + " 张卡 / 部队第 " + (TEAM + 1) + " 队"
                 + "（设置里读到的原始值 era=" + ERA_RAW + "、map=" + MAP_RAW + "）"
                 + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
-        cb.log(CHG_ON
+        dt(cb, CHG_ON
                 ? "换队长：出阵前按気力换（每 " + CHG_EVERY + " 次出阵换一次，第 1 次出阵必换）"
                 : "换队长：开关关着，出阵前不做这一步");
-        cb.log("流程：轮数按「回到本丸」算，每轮打满 " + PT_GOAL + " 个战斗点就点本丸へ帰城；"
+        dt(cb, "流程：轮数按「回到本丸」算，每轮打满 " + PT_GOAL + " 个战斗点就点本丸へ帰城；"
                 + (LOOP_TIMES == 0 ? "一直循环到你点停止" : "循环 " + LOOP_TIMES + " 轮")
                 + (ROUND_REST > 0 ? "，轮间休息 " + ROUND_REST + " 秒" : ""));
-        cb.log(KASOU == 0
+        dt(cb, KASOU == 0
                 ? "刀装不全警告：照常出阵 → 点右边那颗 (1639,911)"
                 : "刀装不全警告：取消并暂停 → 点左边那颗 (1129,912) 后停机");
-        cb.log(TAP_AUTO
+        dt(cb, TAP_AUTO
                 ? "战斗连点：开，每 " + TAP_GAP_MS + " 毫秒点屏幕底部一次（把演出推过去）"
                 : "战斗连点：关，战斗动画只等不点");
-        cb.log("伤害规则：普通图（含過去 / 異去）一律按真伤害处理 —— 出现重傷立刻停机，绝不点いざ出陣"
+        dt(cb, "伤害规则：普通图（含過去 / 異去）一律按真伤害处理 —— 出现重傷立刻停机，绝不点いざ出陣"
                 + "（连队战那种回城全恢复的虚拟伤害图不在这条线上，要跑请提前说，单独接）");
         /* 旗子模板必须在这里建一次：v0.232 改流程时把这一句弄丢了，
            FLAG_FULL 一直是空表 → flagWatch 每帧都在空表上匹配、永远判不出旗子，
@@ -491,6 +492,10 @@ public class Pilot {
            这段时间里的画面（黑屏、全体刀剑男士立绘墙、开场 PV、各种过渡）都不靠模板认——
            立绘墙每个版本人员会变，模板早晚失配；只认“能认出来就转入正常流程”，认不出就直接点屏幕往前推。 */
         boolean booting = BOOT_PUSH;
+        if (booting) {
+            VdService.cardOpen("wake", "开始唤醒");
+            VdService.cardLine("wake", "启动游戏 → 等进本丸（最多 " + bootSecText(BOOT_TIMEOUT_SEC) + "）");
+        }
         boolean homing = false;        /* 是否刚点了「本丸へ帰城」正在回本丸（路上可能弹「遠征終了」，连点画面即可回本丸） */
         long homingAt = 0;
         boolean teamReady = false;     /* 这一次出陣前是不是已经在「部隊選択」进入时就切好部队了 */
@@ -501,7 +506,7 @@ public class Pilot {
         boolean armRound = false;      /* 本轮是否已完成过一次出陣：只有出陣过再回本丸才算一轮，回本丸后立刻解除，绝不重复计数 */
         String endReason = null;       /* 循环靠 break 退出时记下真正原因，别再套用「12 小时上限」 */
         if (!booting) {
-            cb.log("未勾选「登录本丸」→ 不推启动链，按当前画面直接开始"
+            dt(cb, "未勾选「登录本丸」→ 不推启动链，按当前画面直接开始"
                     + (LAST_PAGE.isEmpty() ? "" : "（当前看向：" + LAST_PAGE + "）"));
         }
         Map<String, List<Act>> flow = builtIn();
@@ -532,25 +537,25 @@ public class Pilot {
            留在页面集合里会出现“旗子认出来了但流程表没动作 → 停机”这种情况（v0.241 实测踩过）。 */
         List<Matcher.Tpl> pageTpls = new ArrayList<>();
         for (Matcher.Tpl t : tpls) if (!t.name.startsWith("旗") && !"帰城确认".equals(t.name)) pageTpls.add(t);
-        cb.log("快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + pageTpls.size() + " 张");
-        cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH
+        dt(cb, "快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + pageTpls.size() + " 张");
+        dt(cb, "自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH
                     + "，最多跑 " + (RUN_LIMIT_MS / 3600000) + " 小时（随时点停止）");
         /* 来源水印：官方包只多这一行字，不改变任何流程；被重新打包的包会在这里露出来 */
         try {
-            cb.log(Official.stamp(ctx));
+            dt(cb, Official.stamp(ctx));
         } catch (Throwable ignored) {}
         try {
             while (running && System.currentTimeMillis() - t0 < RUN_LIMIT_MS) {
                 /* 勾选闸门：没勾「部队出阵」就只做唤醒，唤醒完成立刻停下 */
                 if (!CHK[1] && !booting) {
-                    cb.log("勾选里没有「部队出阵」→ 唤醒已完成，停在这里（不点目録、不刷图）");
+                    dt(cb, "勾选里没有「部队出阵」→ 唤醒已完成，停在这里（不点目録、不刷图）");
                     break;
                 }
                 step++;
                 Bitmap f = core.snapshot();
                 if (f == null) {
                     /* 抓不到帧就静默转圈的话，界面上看就是“点了没反应”，所以每 10 次必须留一行 */
-                    if (step % 10 == 1) cb.log("第 " + step + " 步：抓不到虚拟屏画面（屏还没出图 / 游戏没在虚拟屏上）→ 等 800ms 再抓");
+                    if (step % 10 == 1) dt(cb, "第 " + step + " 步：抓不到虚拟屏画面（屏还没出图 / 游戏没在虚拟屏上）→ 等 800ms 再抓");
                     sleep(800);
                     continue;
                 }
@@ -566,7 +571,7 @@ public class Pilot {
                     if (hc != null && hc.score >= TH) {
                         int hx = (int) Math.round(0.5924 * core.curWidth());
                         int hy = (int) Math.round(0.7125 * core.curHeight());
-                        cb.log(String.format(Locale.US,
+                        dt(cb, String.format(Locale.US,
                                 "  ↳ 回本丸路上认出「帰城」确认框 %.3f → 点「はい」(%d,%d)", hc.score, hx, hy));
                         core.tapAt(hx, hy);
                         f.recycle();
@@ -602,7 +607,7 @@ public class Pilot {
                     }
                 }
                 if (all == null) all = Matcher.all(f, pageTpls, S);
-                if (all.isEmpty()) { f.recycle(); cb.log("没有模板可用"); break; }
+                if (all.isEmpty()) { f.recycle(); dt(cb, "没有模板可用"); break; }
 
                 /* 多命中时按流程表顺序优先：目録面板打开后「本丸」和「出陣」都命中，出陣排前面才对 */
                 Matcher.Hit hit = null, top = null;
@@ -617,16 +622,18 @@ public class Pilot {
                 LAST_PAGE = hit.name;
                 LAST_SCORE = hit.score;
                 LAST_STEP = step;
+                pushState(hit.name);
 
                 /* ===== 伤情检查：每一帧都看，任何页面都生效 ===== */
                 Matcher.Hit hHeavy = pick(all, INJ_HEAVY);
                 if (hHeavy != null && hHeavy.score >= TH_HEAVY) {
-                    cb.log(String.format(Locale.US,
+                    dt(cb, String.format(Locale.US,
                             "!!!! 第 %d 步：检出「%s」%.3f @(%d,%d)（阈值 %.2f）→ 立即停止，绝不点いざ出陣、绝不继续",
                             step, INJ_HEAVY, hHeavy.score, hHeavy.x, hHeavy.y, TH_HEAVY));
                     String nm = "重伤停止_"
                             + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
-                    cb.log("  ↳ 已存图：" + core.saveFrame(f, nm));
+                    dt(cb, "  ↳ 已存图：" + core.saveFrame(f, nm));
+                    VdService.cardLine("sortie", "⚠ 检出「重傷」→ 立即停止，不再出陣");
                     f.recycle();
                     break;
                 }
@@ -648,10 +655,18 @@ public class Pilot {
                     boolean ok = bootPush(core, tpls, cb);
                     if (!ok) {
                         endReason = "启动阶段等满 " + bootSecText(BOOT_TIMEOUT_SEC) + "还没进本丸（画面停在某一页，已存图）";
+                        VdService.cardDone("wake", "没成功：等满 " + bootSecText(BOOT_TIMEOUT_SEC) + " 还没进本丸");
                         break;
                     }
                     booting = false;
-                    cb.log("启动阶段结束 → 已进入游戏主界面，转入正常流程");
+                    dt(cb, "启动阶段结束 → 已进入游戏主界面，转入正常流程");
+                    VdService.cardLine("wake", "已进入游戏主界面");
+                    VdService.cardDone("wake", "完成 · 用时 " + ((System.currentTimeMillis() - t0) / 1000) + " 秒");
+                    if (CHK[1]) {
+                        VdService.cardOpen("sortie", "部队出阵");
+                        VdService.cardLine("sortie", "准备出陣：共 "
+                                + (LOOP_TIMES <= 0 ? "一直刷" : LOOP_TIMES + " 轮") + " · 每轮点数上限 " + PT_GOAL);
+                    }
                     f.recycle();
                     continue;
                 }
@@ -664,7 +679,7 @@ public class Pilot {
                         long nowMap = System.currentTimeMillis();
                         if (nowMap - mapLogAt > 1500) {
                             mapLogAt = nowMap;
-                            cb.log("  ↳ 在全屏地图上（看到旗子）→ 紧贴画面判点，不乱点");
+                            dt(cb, "  ↳ 在全屏地图上（看到旗子）→ 紧贴画面判点，不乱点");
                         }
                         f.recycle();
                         /* 贴帧判点：小旗子在节点上只停很短一瞬，之前一轮要跑完整套模板匹配才回来看一眼
@@ -691,13 +706,13 @@ public class Pilot {
                            行军页 / 本丸 / 编成页在一轮刷图里会反复出现，中间隔着一整段战斗动画，
                            如果不清零，“行軍”第二次出现就会被当成“点了没反应”而停机 —— v0.042 就是这么停的。 */
                         if (pageHits > 0 || !lastPage.isEmpty()) {
-                            cb.log("  ↳ 画面动过，清掉「" + lastPage + "」的连续命中计数（" + pageHits + " → 0）");
+                            dt(cb, "  ↳ 画面动过，清掉「" + lastPage + "」的连续命中计数（" + pageHits + " → 0）");
                             pageHits = 0;
                             lastPage = "";
                         }
                         if (movingSince == 0) movingSince = System.currentTimeMillis();
                         long movingMs = System.currentTimeMillis() - movingSince;
-                        cb.log(String.format(Locale.US,
+                        dt(cb, String.format(Locale.US,
                                 "第 %d 步：认不出（最高 %s %.3f），但画面在动（变化点 %.1f%%，已连动 %d 秒）→ 判定为过场动画，只等不点",
                                 step, hit.name, hit.score, diff * 100, movingMs / 1000));
                         /* 战斗连点：认不出页面但画面在动（= 战斗演出/推进动画），按界面「连点间隔」点屏幕底部。
@@ -712,7 +727,7 @@ public class Pilot {
                             double mNowBest = -2;
                             for (Matcher.Hit h : mNow) if (h.score > mNowBest) mNowBest = h.score;
                             if (mNowBest >= TH) {
-                                cb.log(String.format(Locale.US,
+                                dt(cb, String.format(Locale.US,
                                         "  ↳ 画面在动，但行軍按钮已经在了（%.3f）→ 不点屏幕下方，直接去点行軍",
                                         mNowBest));
                                 f.recycle();
@@ -723,7 +738,7 @@ public class Pilot {
                             int ty = (int) Math.round(0.95 * core.curHeight());
                             lastTapBottom = now;
                             core.tapAt(tx, ty);
-                            cb.log("  ↳ 演出/对话：点屏幕最下方 (" + tx + "," + ty + ") 快速跳过，间隔 " + gap + "ms");
+                            dt(cb, "  ↳ 演出/对话：点屏幕最下方 (" + tx + "," + ty + ") 快速跳过，间隔 " + gap + "ms");
                             f.recycle();
                             sleep(120);
                             continue;
@@ -734,12 +749,12 @@ public class Pilot {
                         if (movingMs > MOVING_LIMIT) {
                             int bx = (int) Math.round(0.496 * core.curWidth());
                             int by = (int) Math.round(0.723 * core.curHeight());
-                            cb.log("  ↳ 连动超过 " + (MOVING_LIMIT / 1000) + " 秒还认不出：正常动画没这么长，"
+                            dt(cb, "  ↳ 连动超过 " + (MOVING_LIMIT / 1000) + " 秒还认不出：正常动画没这么长，"
                                     + "判断是循环播放的 PV 或卡住的动画 → 点 (" + bx + "," + by + ") 把它推过去");
                             byte[] keep = null;
                             String nm = "长动画_"
                                     + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
-                            cb.log("  ↳ 已存图：" + core.saveFrame(f, nm));
+                            dt(cb, "  ↳ 已存图：" + core.saveFrame(f, nm));
                             core.tapAt(bx, by);
                             movingSince = System.currentTimeMillis();
                             f.recycle();
@@ -755,8 +770,8 @@ public class Pilot {
                     /* 回本丸路上（刚点了本丸へ帰城）：可能出现「遠征終了」这类弹窗画面，认不出时按规则连点画面推进 */
                     if (homing) {
                         if (System.currentTimeMillis() - homingAt > 90_000) {
-                            cb.log("  ↳ 回本丸路上已经 90 秒还没回到本丸 → 不猜了，停下存图（可能碰上没做过的画面）");
-                            cb.log("  ↳ 已存图：" + core.saveFrame(f, "回本丸超时_"
+                            dt(cb, "  ↳ 回本丸路上已经 90 秒还没回到本丸 → 不猜了，停下存图（可能碰上没做过的画面）");
+                            dt(cb, "  ↳ 已存图：" + core.saveFrame(f, "回本丸超时_"
                                     + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
                             f.recycle();
                             break;
@@ -764,7 +779,7 @@ public class Pilot {
                         int tx = (int) Math.round(0.5 * core.curWidth());
                         int ty = (int) Math.round(0.5 * core.curHeight());
                         core.tapAt(tx, ty);
-                        cb.log("  ↳ 回本丸路上：认不出的画面（多为「遠征終了」等弹窗）→ 连点画面中央 (" + tx + "," + ty + ") 回到本丸");
+                        dt(cb, "  ↳ 回本丸路上：认不出的画面（多为「遠征終了」等弹窗）→ 连点画面中央 (" + tx + "," + ty + ") 回到本丸");
                         f.recycle();
                         sleep(600);
                         continue;
@@ -777,7 +792,7 @@ public class Pilot {
                         lastCapture = System.currentTimeMillis();
                         String name = "未认出_"
                                 + new SimpleDateFormat("HHmmss_SSS", Locale.US).format(new Date()) + ".png";
-                        cb.log("  ↳ 认不出第 " + fails + " 次，画面静止（变化点 "
+                        dt(cb, "  ↳ 认不出第 " + fails + " 次，画面静止（变化点 "
                                 + String.format(Locale.US, "%.1f%%", diff * 100) + "），存图：" + core.saveFrame(f, name));
                     }
                     /* 连续认不出太多次：按约定停在当前画面，存图等人确认，不再乱点
@@ -785,10 +800,10 @@ public class Pilot {
                     if (fails >= MAX_UNKNOWN) {
                         String nm = "认不出停机_"
                                 + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
-                        cb.log("连续 " + fails + " 次认不出（最高 " + hit.name + " "
+                        dt(cb, "连续 " + fails + " 次认不出（最高 " + hit.name + " "
                                 + String.format(Locale.US, "%.3f", hit.score) + "，阈值 " + String.format(Locale.US, "%.2f", TH)
                                 + "）→ 停在当前画面，不再乱点");
-                        cb.log("  ↳ 已存图：" + core.saveFrame(f, nm) + "（把这张发我，我裁模板接上）");
+                        dt(cb, "  ↳ 已存图：" + core.saveFrame(f, nm) + "（把这张发我，我裁模板接上）");
                         f.recycle();
                         break;
                     }
@@ -796,7 +811,7 @@ public class Pilot {
                     List<Act> unk = flow.get("陌生");
                     Act a0 = (unk == null || unk.isEmpty()) ? null : unk.get(0);
                     boolean useUnk = a0 != null && (fails == 1 || fails % 3 == 0);
-                    cb.log(String.format(Locale.US, "第 %d 步：不认识（最高 %s %.3f，连续 %d 次）→ %s",
+                    dt(cb, String.format(Locale.US, "第 %d 步：不认识（最高 %s %.3f，连续 %d 次）→ %s",
                             step, hit.name, hit.score, fails,
                             useUnk ? "走「陌生」兜底" : "点中央继续"));
                     if (fails % 3 == 0) core.verifyDisplay();
@@ -804,7 +819,7 @@ public class Pilot {
                     if (useUnk) {
                         int ux = "tap".equals(a0.kind) ? a0.x : (int) Math.round(a0.x / 10000.0 * core.curWidth());
                         int uy = "tap".equals(a0.kind) ? a0.y : (int) Math.round(a0.y / 10000.0 * core.curHeight());
-                        cb.log("  ↳ 兜底点击 (" + ux + "," + uy + ")");
+                        dt(cb, "  ↳ 兜底点击 (" + ux + "," + uy + ")");
                         core.tapAt(ux, uy);
                     } else {
                         core.tapAt(core.curWidth() / 2, core.curHeight() / 2);
@@ -829,7 +844,7 @@ public class Pilot {
                    所以“战斗链上的页 → 本丸”既可能是刷完一轮正常回城，也可能是被踢回来，两者目前分不开，
                    先只记一行日志解释现象；真正的安全网在编队页的伤情检查（那里一定会看到重傷标签）。 */
                 if ("本丸".equals(page) && inBattleChain(prevPage)) {
-                    cb.log("  ↳ 从「" + prevPage + "」直接回到本丸：可能队长重傷被游戏强制撤退，也可能刷完一轮正常回城"
+                    dt(cb, "  ↳ 从「" + prevPage + "」直接回到本丸：可能队长重傷被游戏强制撤退，也可能刷完一轮正常回城"
                             + "（队伍若仍有重傷，下次到编队页会被伤情检查拦住）");
                 }
 
@@ -845,7 +860,7 @@ public class Pilot {
                     if (PT_DONE >= PT_GOAL) {
                         int hx = (int) Math.round(P_HOME[0] * core.curWidth());
                         int hy = (int) Math.round(P_HOME[1] * core.curHeight());
-                        cb.log("本轮打满 " + PT_GOAL + " 个战斗点 → 点「本丸へ帰城」(" + hx + "," + hy + ")");
+                        dt(cb, "本轮打满 " + PT_GOAL + " 个战斗点 → 点「本丸へ帰城」(" + hx + "," + hy + ")");
                         homing = true;
                         homingAt = System.currentTimeMillis();
                         core.tapAt(hx, hy);
@@ -863,10 +878,10 @@ public class Pilot {
                            否则这一轮永远打不满「经过战斗点次数」，也就永远不会自动回城，看着像“一直在打不结束”。 */
                         if (marchTaps >= 4 && PT_DONE == 0 && !noPointWarned) {
                             noPointWarned = true;
-                            cb.log("⚠ 已经点了 " + marchTaps + " 次行軍，但一个战斗点都没判到 —— 旗子判定没工作，"
+                            dt(cb, "⚠ 已经点了 " + marchTaps + " 次行軍，但一个战斗点都没判到 —— 旗子判定没工作，"
                                     + "本轮不会按「打满 " + PT_GOAL + " 点」自动回城（去看上面的「地图标定 / 疑似旗子」日志）");
                         }
-                        cb.log("  ↳ 行軍页：伤情 " + injLine + " → 无重傷，点行軍 (" + hit.cx() + "," + hit.cy() + ")"
+                        dt(cb, "  ↳ 行軍页：伤情 " + injLine + " → 无重傷，点行軍 (" + hit.cx() + "," + hit.cy() + ")"
                                 + (retap ? "（停了 6 秒没走，没开自動行軍时每一步都得点）" : ""));
                     }
                     f.recycle();
@@ -874,12 +889,12 @@ public class Pilot {
                     continue;
                 }
                 if (pageHits >= hitLimit) {
-                    cb.log("「" + page + "」连续 " + pageHits + " 次没变化（" + String.format(Locale.US, "%.3f", hit.score)
+                    dt(cb, "「" + page + "」连续 " + pageHits + " 次没变化（" + String.format(Locale.US, "%.3f", hit.score)
                             + "）→ 不再重复点，可能是弹了面板/子菜单，先存图停下");
                     endReason = "「" + page + "」连续 " + pageHits + " 次点了没变化（可能弹了面板/子菜单）";
                     String nm = "面板_"
                             + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
-                    cb.log("  ↳ 已存图：" + core.saveFrame(f, nm) + "（把这张发我，我裁模板接下一步）");
+                    dt(cb, "  ↳ 已存图：" + core.saveFrame(f, nm) + "（把这张发我，我裁模板接下一步）");
                     f.recycle();
                     break;
                 }
@@ -891,7 +906,7 @@ public class Pilot {
                     String where;
                     if (pageHits == 2) { tx = (int) (0.90 * w); ty = (int) (0.93 * h); where = "右下角"; }
                     else { tx = w / 2; ty = h / 2; where = "屏幕正中"; }
-                    cb.log(String.format(Locale.US,
+                    dt(cb, String.format(Locale.US,
                             "结算页第 %d 次命中还没推进（%.3f）→ 点最下方这次没吃住，改点%s (%d,%d)",
                             pageHits, hit.score, where, tx, ty));
                     core.tapAt(tx, ty);
@@ -906,13 +921,13 @@ public class Pilot {
                     if ("警告_刀装".equals(page)) {
                         int bx = (int) Math.round(0.407 * core.curWidth());
                         int by = (int) Math.round(0.713 * core.curHeight());
-                        cb.log("  ↳ 刀装警告第 2 次出现：上次点「はい」没能出阵（游戏这次不放行）"
+                        dt(cb, "  ↳ 刀装警告第 2 次出现：上次点「はい」没能出阵（游戏这次不放行）"
                                 + " → 改点左边「いいえ」(" + bx + "," + by + ") 退出出陣，自动驾驶停下");
                         core.tapAt(bx, by);
                         sleep(1200);
                         String nm = "刀装未放行_" + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
                         Bitmap keep2 = core.snapshot();
-                        if (keep2 != null) cb.log("  ↳ 已存图：" + core.saveFrame(keep2, nm));
+                        if (keep2 != null) dt(cb, "  ↳ 已存图：" + core.saveFrame(keep2, nm));
                         f.recycle();
                         break;
                     }
@@ -920,7 +935,7 @@ public class Pilot {
                        （点太早，页面还在淡入；或按钮正在淡出）。
                        不再干等，直接照流程表再点一遍 —— 还不走第 3 次就停。
                        本丸页点目録 8 次里有 1 次落空，就是这么自愈的。 */
-                    cb.log("第 " + step + " 步：还停在「" + page + "」（" + String.format(Locale.US, "%.3f", hit.score)
+                    dt(cb, "第 " + step + " 步：还停在「" + page + "」（" + String.format(Locale.US, "%.3f", hit.score)
                             + "），上一次点完画面没变 → 照流程表再点一遍，还不走就停");
                 }
 
@@ -929,7 +944,7 @@ public class Pilot {
                    那一页没有気力数字、右上也不是 ⇄，所以换队长必须挂在「編成」这一页。 */
                 if ("編成".equals(page) && pageHits == 1) {
                     if (!teamReady) {
-                        cb.log("  ↳ 部队确认：进「部隊選択」那一步没切成功，这里补切一次");
+                        dt(cb, "  ↳ 部队确认：进「部隊選択」那一步没切成功，这里补切一次");
                         ensureTeam(core, cb);
                     }
                     maybeSwapLeader(core, cb);
@@ -937,13 +952,13 @@ public class Pilot {
                 if ("出陣".equals(page)) teamReady = false;
                 if ("本丸".equals(page) && homing) {
                     homing = false;
-                    cb.log("  ↳ 已回到本丸界面（回城耗时 " + ((System.currentTimeMillis() - homingAt) / 1000) + " 秒）");
+                    dt(cb, "  ↳ 已回到本丸界面（回城耗时 " + ((System.currentTimeMillis() - homingAt) / 1000) + " 秒）");
                 }
 
                 List<Act> acts = flow.get(page);
                 int cx = hit.cx(), cy = hit.cy();
-                if ("編成".equals(page)) cb.log("  ↳ 出陣前检查 " + injLine.replace("，", "，") + " → 无重傷才点いざ出陣");
-                cb.log(String.format(Locale.US, "第 %d 步：识别到「%s」%.3f @(%d,%d) %dms → 动作 %s",
+                if ("編成".equals(page)) dt(cb, "  ↳ 出陣前检查 " + injLine.replace("，", "，") + " → 无重傷才点いざ出陣");
+                dt(cb, String.format(Locale.US, "第 %d 步：识别到「%s」%.3f @(%d,%d) %dms → 动作 %s",
                         step, page, hit.score, hit.x, hit.y, hit.ms,
                         acts == null ? "未配置" : desc(acts)));
                 f.recycle();
@@ -954,8 +969,8 @@ public class Pilot {
                 if (acts == null || acts.isEmpty()) {
                     String nm = "未配置_" + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
                     Bitmap keep = core.snapshot();
-                    if (keep != null) cb.log("  ↳ 已存图：" + core.saveFrame(keep, nm));
-                    cb.log("  ↳ 「" + page + "」在流程表里没有动作，先停下并把画面存下来");
+                    if (keep != null) dt(cb, "  ↳ 已存图：" + core.saveFrame(keep, nm));
+                    dt(cb, "  ↳ 「" + page + "」在流程表里没有动作，先停下并把画面存下来");
                     break;
                 }
 
@@ -964,7 +979,7 @@ public class Pilot {
                 boolean lastRoundHere = "本丸".equals(page) && armRound
                         && LOOP_TIMES > 0 && ROUND_DONE + 1 >= LOOP_TIMES;
                 if (lastRoundHere) {
-                    cb.log("  ↳ 这是最后一轮（第 " + (ROUND_DONE + 1) + "/" + LOOP_TIMES
+                    dt(cb, "  ↳ 这是最后一轮（第 " + (ROUND_DONE + 1) + "/" + LOOP_TIMES
                             + " 轮）回到本丸 → 不点目録，直接停在这一屏");
                 }
                 boolean quit = false;
@@ -973,9 +988,9 @@ public class Pilot {
                     if (!running) break;
                     if ("stop".equals(act.kind)) {
                         if ("警告_重傷".equals(page))
-                            cb.log("  ↳ 出陣被拦下：队伍里有「重傷」刀剑，已点「戻る」退回，自动驾驶在这里停下"
+                            dt(cb, "  ↳ 出陣被拦下：队伍里有「重傷」刀剑，已点「戻る」退回，自动驾驶在这里停下"
                                     + "（下次进编队页还会再做一次伤情检查）");
-                        else cb.log("  ↳ 「" + page + "」配置了 stop，自动驾驶在这里停下");
+                        else dt(cb, "  ↳ 「" + page + "」配置了 stop，自动驾驶在这里停下");
                         quit = true;
                         break;
                     } else if ("sleep".equals(act.kind)) {
@@ -986,21 +1001,21 @@ public class Pilot {
                             int x = (int) Math.round(0.5913 * core.curWidth());
                             int y = (int) Math.round(0.7117 * core.curHeight());
                             core.tapAt(x, y);
-                            cb.log("  ↳ 第 " + (i + 1) + " 下：刀装不全 → 按参数「照常出阵」点右 (" + x + "," + y + ")");
+                            dt(cb, "  ↳ 第 " + (i + 1) + " 下：刀装不全 → 按参数「照常出阵」点右 (" + x + "," + y + ")");
                         } else {
                             int x = (int) Math.round(0.4073 * core.curWidth());
                             int y = (int) Math.round(0.7125 * core.curHeight());
                             core.tapAt(x, y);
-                            cb.log("  ↳ 第 " + (i + 1) + " 下：刀装不全 → 按参数「取消并暂停」点左 (" + x + "," + y + ")，随后停机");
+                            dt(cb, "  ↳ 第 " + (i + 1) + " 下：刀装不全 → 按参数「取消并暂停」点左 (" + x + "," + y + ")，随后停机");
                             quit = true;
                         }
                     } else if ("tapc".equals(act.kind)) {
                         core.tapAt(cx, cy);
-                        cb.log("  ↳ 第 " + (i + 1) + " 下：点模板中心 (" + cx + "," + cy + ")");
+                        dt(cb, "  ↳ 第 " + (i + 1) + " 下：点模板中心 (" + cx + "," + cy + ")");
                     } else if ("blind".equals(act.kind)) {
                         int x = (int) Math.round(act.x / 10000.0 * core.curWidth());
                         int y = (int) Math.round(act.y / 10000.0 * core.curHeight());
-                        cb.log("  ↳ 第 " + (i + 1) + " 下：先等 " + act.ms + "ms，再盲点 (" + x + "," + y + ")"
+                        dt(cb, "  ↳ 第 " + (i + 1) + " 下：先等 " + act.ms + "ms，再盲点 (" + x + "," + y + ")"
                                 + "（这页没模板，按 JS6 的 sortieGo 坐标点「いざ出陣」）");
                         sleep(act.ms);
                         core.tapAt(x, y);
@@ -1014,10 +1029,10 @@ public class Pilot {
                         int x = (int) Math.round(act.x / 10000.0 * core.curWidth());
                         int y = (int) Math.round(act.y / 10000.0 * core.curHeight());
                         core.tapAt(x, y);
-                        cb.log("  ↳ 第 " + (i + 1) + " 下：按比例点 (" + x + "," + y + ")");
+                        dt(cb, "  ↳ 第 " + (i + 1) + " 下：按比例点 (" + x + "," + y + ")");
                     } else {
                         core.tapAt(act.x, act.y);
-                        cb.log("  ↳ 第 " + (i + 1) + " 下：点 (" + act.x + "," + act.y + ")");
+                        dt(cb, "  ↳ 第 " + (i + 1) + " 下：点 (" + act.x + "," + act.y + ")");
                     }
                     /* 点完就赶紧回去认下一页：固定睡 2.5 秒是“行軍按钮反应慢”的主要来源 */
                     sleep(i == acts.size() - 1 ? 700 : 900);
@@ -1025,7 +1040,7 @@ public class Pilot {
                 /* 部队切换时机：点「部隊選択」进到选部队那一屏就开始切，不等走到编成页 */
                 if ("部隊選択".equals(page) && !quit) {
                     sleep(800);
-                    cb.log("  ↳ 已点「部隊選択」进入选部队页 → 现在按参数切部队（第 " + (TEAM + 1) + " 队）");
+                    dt(cb, "  ↳ 已点「部隊選択」进入选部队页 → 现在按参数切部队（第 " + (TEAM + 1) + " 队）");
                     ensureTeam(core, cb);
                     teamReady = true;
                 }
@@ -1047,54 +1062,77 @@ public class Pilot {
                         noPointWarned = false;
                         lastFlagNode = -1;
                         countedNode = -1;
-                        cb.log("===== 第 " + ROUND_DONE + " 轮完成（回到本丸，本轮共走过 "
+                        dt(cb, "===== 第 " + ROUND_DONE + " 轮完成（回到本丸，本轮共走过 "
                                 + ptsThisRound + " 个战斗点，点数是上限 " + PT_GOAL + "）====="
                                 + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
-                        cb.log("  ↳ 本轮核对：看到「戦闘結果」" + battlesThisRound + " 次，计了 "
+
+                        VdService.cardLine("sortie", "第 " + ROUND_DONE + " 轮完成：走过 "
+                                + ptsThisRound + " 个点 · 用时 "
+                                + ((System.currentTimeMillis() - roundT0) / 1000) + " 秒");
+                        dt(cb, "  ↳ 本轮核对：看到「戦闘結果」" + battlesThisRound + " 次，计了 "
                                 + ptsThisRound + " 个战斗点（节点 " + (nodesThisRound.isEmpty() ? "无" : nodesThisRound) + "）");
                         if (battlesThisRound > ptsThisRound) {
-                            cb.log("  ↳ ⚠ 有 " + (battlesThisRound - ptsThisRound) + " 次战斗没计到点：旗子停在那几帧没盯住"
+                            dt(cb, "  ↳ ⚠ 有 " + (battlesThisRound - ptsThisRound) + " 次战斗没计到点：旗子停在那几帧没盯住"
                                     + "（点数会偏低，把这段日志发我，我按帧补）");
                         }
                         if (ptsThisRound < PT_GOAL) {
-                            cb.log("  ↳ 没打满是正常的：这张图有沟率，可能走岔到别的分支、也可能没走到 boss 就走到底，"
+                            dt(cb, "  ↳ 没打满是正常的：这张图有沟率，可能走岔到别的分支、也可能没走到 boss 就走到底，"
                                     + "游戏都会自动回本丸；轮数只按「回到本丸」算，不看点数");
                         }
                         /* 检查点 3：每轮轻量核对一次，只在非官方包里多打一行，官方包不占日志 */
                         try {
-                            if (!Official.round(ctx)) cb.log(Official.warning());
+                            if (!Official.round(ctx)) dt(cb, Official.warning());
                         } catch (Throwable ignored) {}
                         if (LOOP_TIMES > 0 && ROUND_DONE >= LOOP_TIMES) {
-                            cb.log("已跑满 " + LOOP_TIMES + " 轮 → 自动驾驶结束");
+                            dt(cb, "已跑满 " + LOOP_TIMES + " 轮 → 自动驾驶结束");
                             endReason = "已跑满 " + LOOP_TIMES + " 轮";
                             break;
                         }
                         if (ROUND_REST > 0) {
-                            cb.log("  ↳ 轮间休息 " + ROUND_REST + " 秒");
+                            dt(cb, "  ↳ 轮间休息 " + ROUND_REST + " 秒");
                             sleep(ROUND_REST * 1000L);
                         }
                     } else {
-                        cb.log("  ↳ 本丸（还没出陣过或本轮已计过）→ 不加轮数，等下一次出陣后再算");
+                        dt(cb, "  ↳ 本丸（还没出陣过或本轮已计过）→ 不加轮数，等下一次出陣后再算");
                     }
                 }
                 /* 只有真的出陣了，才允许下一次回到本丸时 +1 */
-                if ("出陣".equals(page)) armRound = true;
+                if ("出陣".equals(page)) {
+                    armRound = true;
+                    roundT0 = System.currentTimeMillis();
+                    VdService.cardLine("sortie", "第 " + (ROUND_DONE + 1) + " 轮出陣（第 "
+                            + (TEAM + 1) + " 队）");
+                }
                 if ("編成".equals(page)) {
                     SORTIE_CNT++;
-                    cb.log("  ↳ 已出阵第 " + SORTIE_CNT + " 次"
+                    dt(cb, "  ↳ 已出阵第 " + SORTIE_CNT + " 次"
                             + (CHG_ON ? "，下次出阵" + ((SORTIE_CNT % CHG_EVERY == 0) ? "要" : "不要")
                             + "换队长" : ""));
                 }
             }
         } catch (Throwable t) {
-            cb.log("自动驾驶出错：" + t);
+            dt(cb, "自动驾驶出错：" + t);
         } finally {
+            /* 卡片收尾：唤醒没走完的也收掉；部队出阵卡按真正原因折叠成两行 */
+            try {
+                java.util.List<VdService.TaskCard> cs = new java.util.ArrayList<>();
+                synchronized (VdService.CARDS) { cs.addAll(VdService.CARDS); }
+                for (VdService.TaskCard cc : cs) {
+                    if (!cc.done) {
+                        if ("wake".equals(cc.key)) VdService.cardDone("wake", "未完成：流程提前停止");
+                        else VdService.cardDone(cc.key, "已停止：" + (endReason != null ? endReason
+                                : "跑到上限 / 主动停止") + " · 共走过 " + (ROUND_DONE > 0 ? ROUND_DONE : 0)
+                                + " 轮");
+                    }
+                }
+            } catch (Throwable ignored) {}
+            VdService.setState("");
             if (running) {
-                cb.log("自动驾驶结束：" + (endReason != null ? endReason
+                dt(cb, "自动驾驶结束：" + (endReason != null ? endReason
                         : "跑到 " + (RUN_LIMIT_MS / 3600000) + " 小时上限（正常刷图不会碰到，"
                         + "真碰到了说明循环卡在某一页）"));
             } else {
-                cb.log("自动驾驶已停止（点了停止、或已跑满设定轮数、或按规则主动停机 —— 上面最后一条日志就是原因）");
+                dt(cb, "自动驾驶已停止（点了停止、或已跑满设定轮数、或按规则主动停机 —— 上面最后一条日志就是原因）");
             }
             running = false;
         }
@@ -1146,7 +1184,7 @@ public class Pilot {
         double[] p = cards[idx];
         int x = (int) Math.round(p[0] * core.curWidth());
         int y = (int) Math.round(p[1] * core.curHeight());
-        cb.log(String.format(Locale.US, "  ↳ %s目标 = 第 %d 张（共 %d 张，比例 %.3f/%.3f）→ 点 (%d,%d)",
+        dt(cb, String.format(Locale.US, "  ↳ %s目标 = 第 %d 张（共 %d 张，比例 %.3f/%.3f）→ 点 (%d,%d)",
                 isEra ? "时代" : "地图", idx + 1, cards.length, p[0], p[1], x, y));
         core.tapAt(x, y);
     }
@@ -1162,10 +1200,10 @@ public class Pilot {
         if (f != null) {
             int c = State.cat(f);
             f.recycle();
-            cb.log("  ↳ 页签①：判断当前是" + State.catText(c) + " → 点一次「合戦場」保证在普通图 ("
+            dt(cb, "  ↳ 页签①：判断当前是" + State.catText(c) + " → 点一次「合戦場」保证在普通图 ("
                     + State.P_CAT_BATTLE[0] + "," + State.P_CAT_BATTLE[1] + ")");
         } else {
-            cb.log("  ↳ 页签①：抓帧失败 → 直接点「合戦場」(" + State.P_CAT_BATTLE[0] + "," + State.P_CAT_BATTLE[1] + ")");
+            dt(cb, "  ↳ 页签①：抓帧失败 → 直接点「合戦場」(" + State.P_CAT_BATTLE[0] + "," + State.P_CAT_BATTLE[1] + ")");
         }
         tapB(core, State.P_CAT_BATTLE[0], State.P_CAT_BATTLE[1]);
         sleep(1500);
@@ -1176,17 +1214,17 @@ public class Pilot {
             int c2 = State.cat(g);
             g.recycle();
             if (c2 != State.CAT_BATTLE) {
-                cb.log("  ↳ 页签①复测：" + State.catText(c2) + " → 再点一次「合戦場」");
+                dt(cb, "  ↳ 页签①复测：" + State.catText(c2) + " → 再点一次「合戦場」");
                 tapB(core, State.P_CAT_BATTLE[0], State.P_CAT_BATTLE[1]);
                 sleep(1500);
             } else {
-                cb.log("  ↳ 页签①复测：已在「合戦場」✔");
+                dt(cb, "  ↳ 页签①复测：已在「合戦場」✔");
             }
         }
 
         boolean iko = MODE == 1;
         int[] p = iko ? State.P_IKO : State.P_PAST;
-        cb.log("  ↳ 页签②：出阵区域=" + (iko ? "異去" : "過去") + " → 点对应按钮 (" + p[0] + "," + p[1] + ")");
+        dt(cb, "  ↳ 页签②：出阵区域=" + (iko ? "異去" : "過去") + " → 点对应按钮 (" + p[0] + "," + p[1] + ")");
         tapB(core, p[0], p[1]);
         sleep(1500);
     }
@@ -1209,7 +1247,7 @@ public class Pilot {
         long now = System.currentTimeMillis();
         if (now - convLogAt > 1500) {
             convLogAt = now;
-            cb.log(String.format(Locale.US, "  \u21b3 对话框/演出（会話 %.3f）→ 点屏幕最下方 (%d,%d) 快速跳过", h.score, tx, ty));
+            dt(cb, String.format(Locale.US, "  \u21b3 对话框/演出（会話 %.3f）→ 点屏幕最下方 (%d,%d) 快速跳过", h.score, tx, ty));
         }
         return true;
     }
@@ -1221,8 +1259,43 @@ public class Pilot {
     /** 全屏地图的节点表（85x44 横放圆角菱形）与小地图的节点表（28x30 圆形）；null = 还没标定 */
     static double[][] NODES_FULL = null;
     static int CALIB_TRIES = 0;
+    /** 本轮出陣的时刻，卡片上算「这一轮用了多久」 */
+    static long roundT0 = 0;
     /** 标定成功了要不要把整屏地图存到 maps/（设置页「保存地图标定图」，默认开） */
     static boolean MAP_DUMP = true;
+
+    /* ===== 日志两条通道 =====
+       dt(...) = 详细日志：逐步识别、模板分数、注入耗时全写进去，只在 log/ 的文件里，发给豆包排查用；
+       ky(...) = 关键日志：同时显示在界面「运行日志」面板，客户要看的就这几件事。 */
+    private static void dt(Cb cb, String s) { VdService.detail(s); }
+
+    private static void ky(String s) { VdService.status(s); }
+
+    /** 面板顶部状态行用的阶段中文名 */
+    static String stageCn(String page) {
+        if (page == null) return "等待";
+        if (page.startsWith("标题")) return "启动中";
+        if (page.startsWith("加载中")) return "启动中";
+        if (page.startsWith("本丸")) return "本丸";
+        if (page.startsWith("出陣")) return "出陣";
+        if (page.startsWith("編成")) return "编成";
+        if (page.startsWith("部隊選択")) return "选部队";
+        if (page.startsWith("行軍")) return "行军中";
+        if (page.startsWith("陣形選択")) return "选阵型";
+        if (page.startsWith("戦闘結果")) return "结算";
+        if (page.startsWith("会話")) return "剧情";
+        if (page.startsWith("帰城确认")) return "回本丸";
+        return page;
+    }
+
+    /** 面板状态行：第 N/共 M 轮 · 阶段 · 过了几个点 */
+    static void pushState(String page) {
+        String total = LOOP_TIMES <= 0 ? "" : (" / 共 " + LOOP_TIMES + " 轮");
+        String stage = running ? stageCn(page) : "已停止";
+        VdService.setState("第 " + Math.min(ROUND_DONE + 1, LOOP_TIMES <= 0 ? 9999 : LOOP_TIMES)
+                + total + " · " + stage
+                + " · 已过 " + PT_DONE + " 个点（上限 " + PT_GOAL + "）");
+    }
 
     /**
      * 每帧都跑一次：整屏找旗子 → 反算回它站的全屏地图节点 → 紫点/红点计 1 点（同一节点只计一次）。
@@ -1238,7 +1311,7 @@ public class Pilot {
             long nowF = System.currentTimeMillis();
             if (score >= 0.55 && nowF - flagLogAt > 2000) {
                 flagLogAt = nowF;
-                cb.log(String.format(Locale.US,
+                dt(cb, String.format(Locale.US,
                         "  ↳ 地图：看到疑似旗子 %.3f（未达 0.75，先不判战斗点）@(%d,%d)",
                         score, h == null ? -1 : h.cx(), h == null ? -1 : h.cy()));
             }
@@ -1268,7 +1341,7 @@ public class Pilot {
         if (best < 0 || bd > 0.0120) {
             if (mayLog) {
                 flagLogAt = now;
-                cb.log(String.format(Locale.US,
+                dt(cb, String.format(Locale.US,
                         "  ↳ 战斗点判定（%s）：旗子站在 (%.3f,%.3f)，离最近节点还差 %.3f → 在路上，不计点",
                         where, nx, ny, bd));
             }
@@ -1280,18 +1353,18 @@ public class Pilot {
             countedNode = best;
             PT_DONE++;
             ptNodes.append(ptNodes.length() == 0 ? "" : ",").append(best + 1);
-            cb.log(String.format(Locale.US,
+            dt(cb, String.format(Locale.US,
                     "  ↳ 战斗点判定（%s）：旗子停在第 %d 号节点 (%.3f,%.3f)，%s（距 %.3f）→ 计 1 个点（本轮第 %d 个）",
                     where, best + 1, tab[best][0], tab[best][1], cn, bd, PT_DONE));
         } else if (col == 1 || col == 2) {
             if (mayLog) { flagLogAt = now;
-                cb.log("  ↳ 战斗点判定（" + where + "）：旗子仍停在第 " + (best + 1) + " 号节点（" + cn + "），已计过，不重复"); }
+                dt(cb, "  ↳ 战斗点判定（" + where + "）：旗子仍停在第 " + (best + 1) + " 号节点（" + cn + "），已计过，不重复"); }
         } else if (col == 4) {
             if (mayLog) { flagLogAt = now;
-                cb.log("  ↳ 战斗点判定（" + where + "）：旗子在第 " + (best + 1) + " 号节点，还是白点（没经过）→ 等下一帧看它变什么色，本帧不计"); }
+                dt(cb, "  ↳ 战斗点判定（" + where + "）：旗子在第 " + (best + 1) + " 号节点，还是白点（没经过）→ 等下一帧看它变什么色，本帧不计"); }
         } else {
             if (mayLog) { flagLogAt = now;
-                cb.log("  ↳ 战斗点判定（" + where + "）：旗子停在第 " + (best + 1) + " 号节点，" + cn + " → 不计点"); }
+                dt(cb, "  ↳ 战斗点判定（" + where + "）：旗子停在第 " + (best + 1) + " 号节点，" + cn + " → 不计点"); }
         }
         lastFlagNode = best;
         return true;
@@ -1313,9 +1386,9 @@ public class Pilot {
         Object[] r = detectNodes(f);
         double[][] nd = (double[][]) r[0];
         String desc = (String) r[1];
-        cb.log("===== 地图标定（全屏地图，第 " + CALIB_TRIES + " 次尝试）：" + desc);
+        dt(cb, "===== 地图标定（全屏地图，第 " + CALIB_TRIES + " 次尝试）：" + desc);
         if (nd == null || nd.length < 5) {
-            cb.log("  ↳ 标定失败：这一帧没认出足够节点 → 本次不判点（重试上限 5 次）");
+            dt(cb, "  ↳ 标定失败：这一帧没认出足够节点 → 本次不判点（重试上限 5 次）");
             return false;
         }
         NODES_FULL = nd;
@@ -1333,13 +1406,13 @@ public class Pilot {
             else nw++;
         }
         sb.append("]");
-        cb.log("  ↳ 标定成功：" + nd.length + " 个节点（紫/战斗 " + np + "、红/boss " + nr
+        dt(cb, "  ↳ 标定成功：" + nd.length + " 个节点（紫/战斗 " + np + "、红/boss " + nr
                 + "、绿/资源 " + ng + "、白/没经过 " + nw + "）");
 
         /* 标定图存在输出目录下的 maps/（跟着「输出目录」走，不再写死成 /storage/emulated/0/AutoTR/maps）；
            只留最近 KEEP_MAP_DUMPS 组，不会越堆越多；设置里能关掉。 */
         if (!MAP_DUMP) {
-            cb.log("  ↳ 这次的标定图没存（设置里关了「保存地图标定图」），节点表只用内存里的这份");
+            dt(cb, "  ↳ 这次的标定图没存（设置里关了「保存地图标定图」），节点表只用内存里的这份");
         } else {
             String dir = VdCore.OUT_DIR + "/maps";
             java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US);
@@ -1354,10 +1427,10 @@ public class Pilot {
                 java.io.FileWriter fw = new java.io.FileWriter(json);
                 fw.write("{\"source\":\"" + png + "\",\"legend\":\"purple=battle,red=boss,green=resource,white=unvisited\",\"nodes\":" + sb + "}");
                 fw.close();
-                cb.log("  ↳ 已存标定图 " + png + " ；节点表 " + json);
+                dt(cb, "  ↳ 已存标定图 " + png + " ；节点表 " + json);
                 pruneMapDumps(dir, cb);
             } catch (Throwable t) {
-                cb.log("  ↳ 标定存盘失败（不影响判定）：" + t);
+                dt(cb, "  ↳ 标定存盘失败（不影响判定）：" + t);
             }
         }
 
@@ -1366,10 +1439,10 @@ public class Pilot {
            所以这里只做一件事：如果点数目标比这张图最多的战斗点还大，提前告诉你“打满回城”不会触发。 */
         int maxPts = np + nr + nw - 1;   /* 减掉起点的灰/白点 */
         if (PT_GOAL > maxPts) {
-            cb.log("  ⚠ 点数目标 " + PT_GOAL + " 超过本图最多可能的战斗点（约 " + maxPts
+            dt(cb, "  ⚠ 点数目标 " + PT_GOAL + " 超过本图最多可能的战斗点（约 " + maxPts
                     + " 个）→ 「打满点数回本丸」这条不会触发，只能等走到分支尽头由游戏送回本丸");
         } else {
-            cb.log("  ↳ 本图战斗点上限约 " + maxPts + " 个，点数目标 " + PT_GOAL + " 在范围内");
+            dt(cb, "  ↳ 本图战斗点上限约 " + maxPts + " 个，点数目标 " + PT_GOAL + " 在范围内");
         }
         return true;
     }
@@ -1397,16 +1470,16 @@ public class Pilot {
                 if (new File(dir, "map_full_" + s + ".png").delete()) gone++;
                 new File(dir, "map_full_" + s + ".json").delete();
             }
-            cb.log("  ↳ maps/ 只保留最近 " + KEEP_MAP_DUMPS + " 组，删掉最早 " + del + " 组（" + gone + " 张图）");
+            dt(cb, "  ↳ maps/ 只保留最近 " + KEEP_MAP_DUMPS + " 组，删掉最早 " + del + " 组（" + gone + " 张图）");
         } catch (Throwable t) {
-            cb.log("  ↳ maps/ 清理旧图失败（不影响判定）：" + t);
+            dt(cb, "  ↳ maps/ 清理旧图失败（不影响判定）：" + t);
         }
     }
 
     /** 按全屏地图的尺寸，把旗子模板放成几个比例，供 Matcher 多尺度找旗 */
     private static void buildFlagMulti(Context ctx, Cb cb) {
         FLAG_FULL = scaleFlag(ctx, "tpl/旗_全屏.png", new double[]{0.95, 1.00, 1.05}, cb);
-        cb.log("  ↳ 旗子模板：" + FLAG_FULL.size() + " 份（只在全屏大地图上判点）");
+        dt(cb, "  ↳ 旗子模板：" + FLAG_FULL.size() + " 份（只在全屏大地图上判点）");
     }
 
     private static java.util.List<Matcher.Tpl> scaleFlag(Context ctx, String asset, double[] sc, Cb cb) {
@@ -1415,9 +1488,9 @@ public class Pilot {
         try {
             bm = BitmapFactory.decodeStream(ctx.getAssets().open(asset));
         } catch (Throwable t) {
-            cb.log("  ↳ 旗子模板读不出来（" + asset + "）：" + t);
+            dt(cb, "  ↳ 旗子模板读不出来（" + asset + "）：" + t);
         }
-        if (bm == null) { cb.log("  ↳ 旗子模板缺失：" + asset); return list; }
+        if (bm == null) { dt(cb, "  ↳ 旗子模板缺失：" + asset); return list; }
         for (double k : sc) {
             try {
                 int w = Math.max(8, (int) Math.round(bm.getWidth() * k));
@@ -1434,7 +1507,7 @@ public class Pilot {
                    整组旗子模板全空、战斗点永远判不出来（v0.247 真机日志就是这么报的）。 */
                 if (sb != bm) sb.recycle();
             } catch (Throwable t) {
-                cb.log("  ↳ 旗子模板这一档缩放失败（" + asset + " x" + k + "）：" + t);
+                dt(cb, "  ↳ 旗子模板这一档缩放失败（" + asset + " x" + k + "）：" + t);
             }
         }
         try { bm.recycle(); } catch (Throwable ignored) {}
@@ -1615,7 +1688,7 @@ public class Pilot {
     /** 读当前选中（灰底）的是第几队：返回 0~4，读不准返回 -1 */
     private static int readTeam(VdCore core, Cb cb) {
         Bitmap f = core.snapshot();
-        if (f == null) { cb.log("  ↳ 部队标签：抓帧失败，读不了当前选中"); return -1; }
+        if (f == null) { dt(cb, "  ↳ 部队标签：抓帧失败，读不了当前选中"); return -1; }
         try {
             int W = f.getWidth(), H = f.getHeight();
             int cy = (int) Math.round(TEAM_TAB_Y * H);
@@ -1643,13 +1716,13 @@ public class Pilot {
                         .append("(灰").append(g[0]).append("/红").append(r[0]).append("/其它").append(other[0]).append(") ");
                 if (g[0] >= 4 && g[0] > r[0]) { if (grayTeam < 0) grayTeam = i; seen++; }
             }
-            cb.log("  ↳ 部队标签：" + sb.toString().trim());
+            dt(cb, "  ↳ 部队标签：" + sb.toString().trim());
             if (seen > 1) {
-                cb.log("  ↳ 部队标签：同时读到 " + seen + " 个灰底（灰 " + grayTeam + "），按第一个灰底算");
+                dt(cb, "  ↳ 部队标签：同时读到 " + seen + " 个灰底（灰 " + grayTeam + "），按第一个灰底算");
             }
             return grayTeam;
         } catch (Throwable t) {
-            cb.log("  ↳ 部队标签读取出错：" + t);
+            dt(cb, "  ↳ 部队标签读取出错：" + t);
             return -1;
         } finally {
             f.recycle();
@@ -1660,29 +1733,29 @@ public class Pilot {
     private static void ensureTeam(VdCore core, Cb cb) {
         int cur = readTeam(core, cb);
         if (cur == TEAM) {
-            cb.log("  ↳ 部队确认：当前就是第 " + (TEAM + 1) + " 队 ✔（点いざ出陣前不再切换）");
+            dt(cb, "  ↳ 部队确认：当前就是第 " + (TEAM + 1) + " 队 ✔（点いざ出陣前不再切换）");
             return;
         }
         if (cur < 0) {
-            cb.log("  ↳ 部队确认：读不出当前选中（可能不在部队页），按参数点第 " + (TEAM + 1) + " 队标签");
+            dt(cb, "  ↳ 部队确认：读不出当前选中（可能不在部队页），按参数点第 " + (TEAM + 1) + " 队标签");
         } else {
-            cb.log("  ↳ 部队确认：当前第 " + (cur + 1) + " 队 ≠ 参数第 " + (TEAM + 1) + " 队 → 点标签切换");
+            dt(cb, "  ↳ 部队确认：当前第 " + (cur + 1) + " 队 ≠ 参数第 " + (TEAM + 1) + " 队 → 点标签切换");
         }
         int x = (int) Math.round(TEAM_TAB_X[TEAM] * core.curWidth());
         int y = (int) Math.round(TEAM_TAB_Y * core.curHeight());
         core.tapAt(x, y);
-        cb.log("  ↳ 点第 " + (TEAM + 1) + " 队标签 (" + x + "," + y + ")");
+        dt(cb, "  ↳ 点第 " + (TEAM + 1) + " 队标签 (" + x + "," + y + ")");
         sleep(700);
         int after = readTeam(core, cb);
         if (after == TEAM) {
-            cb.log("  ↳ 部队确认：已切到第 " + (TEAM + 1) + " 队 ✔");
+            dt(cb, "  ↳ 部队确认：已切到第 " + (TEAM + 1) + " 队 ✔");
         } else {
-            cb.log("  ↳ 部队确认：点完再读是第 " + (after < 0 ? "?" : (after + 1)) + " 队，和参数的 "
+            dt(cb, "  ↳ 部队确认：点完再读是第 " + (after < 0 ? "?" : (after + 1)) + " 队，和参数的 "
                     + (TEAM + 1) + " 队不一致 → 再点一次");
             core.tapAt(x, y);
             sleep(700);
             int a2 = readTeam(core, cb);
-            cb.log("  ↳ 部队确认：第二次点完读到第 " + (a2 < 0 ? "?" : (a2 + 1)) + " 队"
+            dt(cb, "  ↳ 部队确认：第二次点完读到第 " + (a2 < 0 ? "?" : (a2 + 1)) + " 队"
                     + (a2 == TEAM ? " ✔" : "（仍不一致，先继续，日志留证）"));
         }
     }
@@ -1693,15 +1766,15 @@ public class Pilot {
     private static void maybeSwapLeader(VdCore core, Cb cb) {
         if (!CHG_ON) return;
         if (SORTIE_CNT % CHG_EVERY != 0) {
-            cb.log("  ↳ 换队长：这是第 " + (SORTIE_CNT + 1) + " 次出阵（每 " + CHG_EVERY + " 次换一次），本次不换");
+            dt(cb, "  ↳ 换队长：这是第 " + (SORTIE_CNT + 1) + " 次出阵（每 " + CHG_EVERY + " 次换一次），本次不换");
             return;
         }
         long sinceTap = System.currentTimeMillis() - sortieTapAt;
         if (sinceTap < 8000) {
-            cb.log("  ↳ 换队长：刚点过いざ出陣（" + (sinceTap / 1000) + " 秒前），这一帧还是过场，跳过本次读取");
+            dt(cb, "  ↳ 换队长：刚点过いざ出陣（" + (sinceTap / 1000) + " 秒前），这一帧还是过场，跳过本次读取");
             return;
         }
-        cb.log("===== 出阵前换队长（第 " + (SORTIE_CNT + 1) + " 次出阵）=====");
+        dt(cb, "===== 出阵前换队长（第 " + (SORTIE_CNT + 1) + " 次出阵）=====");
         swapLeader(core, cb);
     }
 
@@ -1711,14 +1784,14 @@ public class Pilot {
      * 两套都读不出才点右上 ⇄ 换模式再试（最多 3 轮）。读不到就放弃本次换人，绝不乱拖。
      */
     private static boolean swapLeader(VdCore core, Cb cb) {
-        if (core == null || core.getDisplayId() < 0) { cb.log("  ↳ 换队长：虚拟屏没起来，跳过"); return false; }
+        if (core == null || core.getDisplayId() < 0) { dt(cb, "  ↳ 换队长：虚拟屏没起来，跳过"); return false; }
         int[] v = null;
         boolean radar = false;
         /* 刚切到编成页时数字还没画出来，先等一帧再读 */
         sleep(700);
         for (int attempt = 1; attempt <= 3; attempt++) {
             Bitmap b = core.snapshot();
-            if (b == null) { cb.log("  ↳ 换队长：抓帧失败，跳过"); return false; }
+            if (b == null) { dt(cb, "  ↳ 换队长：抓帧失败，跳过"); return false; }
             StringBuilder d0 = new StringBuilder();
             int[] a = Fatigue.read(b, d0, Fatigue.MODE_MAIN);
             int u0 = 0;
@@ -1727,7 +1800,7 @@ public class Pilot {
                 b.recycle();
                 v = a;
                 radar = false;
-                cb.log("  ↳ 六行気力：" + Fatigue.show(a));
+                dt(cb, "  ↳ 六行気力：" + Fatigue.show(a));
                 break;
             }
             StringBuilder d1 = new StringBuilder();
@@ -1738,13 +1811,13 @@ public class Pilot {
             if (u1 < 3) {
                 v = c;
                 radar = true;
-                cb.log("  ↳ 六行気力（雷达页几何）：" + Fatigue.show(c));
+                dt(cb, "  ↳ 六行気力（雷达页几何）：" + Fatigue.show(c));
                 break;
             }
-            cb.log("  ↳ 第 " + attempt + " 次读：两种几何都读不出（" + Fatigue.show(a) + " ｜ " + Fatigue.show(c) + "）");
+            dt(cb, "  ↳ 第 " + attempt + " 次读：两种几何都读不出（" + Fatigue.show(a) + " ｜ " + Fatigue.show(c) + "）");
             if (attempt == 3) {
                 /* 不点右上 ⇄：这一帧很可能只是过场/别的页，盲点会把界面点乱 */
-                cb.log("  ↳ 换队长：这一帧读不到気力（画面还没画出来或不在编成页），"
+                dt(cb, "  ↳ 换队长：这一帧读不到気力（画面还没画出来或不在编成页），"
                         + "不切显示模式、不乱点，本次跳过");
                 return false;
             }
@@ -1754,14 +1827,14 @@ public class Pilot {
 
         int best = -1, bv = Integer.MAX_VALUE;
         for (int i = 0; i < 6; i++) if (v[i] >= 0 && v[i] < bv) { bv = v[i]; best = i; }
-        if (best < 0) { cb.log("  ↳ 换队长：一把都没读出来，跳过"); return false; }
-        cb.log(String.format(Locale.US, "  ↳ 気力最低（最累）= 第 %d 行（%d）", best + 1, bv));
-        if (best == 0) { cb.log("  ↳ 已经是队长位，不用换"); return false; }
+        if (best < 0) { dt(cb, "  ↳ 换队长：一把都没读出来，跳过"); return false; }
+        dt(cb, String.format(Locale.US, "  ↳ 気力最低（最累）= 第 %d 行（%d）", best + 1, bv));
+        if (best == 0) { dt(cb, "  ↳ 已经是队长位，不用换"); return false; }
 
         int sx = (int) Math.round(Fatigue.PORTRAIT_X * core.curWidth());
         int sy = (int) Math.round(Fatigue.ROW_Y[best] * core.curHeight());
         int dy = (int) Math.round(Fatigue.ROW_Y[0] * core.curHeight());
-        cb.log(String.format(Locale.US, "  ↳ 拖拽：第 %d 行立绘 (%d,%d) → 队长位 (%d,%d)",
+        dt(cb, String.format(Locale.US, "  ↳ 拖拽：第 %d 行立绘 (%d,%d) → 队长位 (%d,%d)",
                 best + 1, sx, sy, sx, dy));
         core.capture("chg_before.png");
         core.dragAt(sx, sy, sx, dy, 700, 12, 45);
@@ -1769,7 +1842,7 @@ public class Pilot {
         core.capture("chg_after.png");
 
         Bitmap b2 = core.snapshot();
-        if (b2 == null) { cb.log("  ↳ 换完抓帧失败"); return false; }
+        if (b2 == null) { dt(cb, "  ↳ 换完抓帧失败"); return false; }
         StringBuilder d2 = new StringBuilder();
         int[] v2 = Fatigue.read(b2, d2, radar ? Fatigue.MODE_RADAR : Fatigue.MODE_MAIN);
         if (v2[0] < 0) {
@@ -1779,10 +1852,10 @@ public class Pilot {
         }
         b2.recycle();
         if (v2[0] >= 0 && v2[0] == bv) {
-            cb.log("  ↳ ✔ 队长位已经是気力 " + bv + " 的那把，换成功");
+            dt(cb, "  ↳ ✔ 队长位已经是気力 " + bv + " 的那把，换成功");
             return true;
         }
-        cb.log("  ✘ 队长位気力 = " + (v2[0] < 0 ? "读不出" : String.valueOf(v2[0]))
+        dt(cb, "  ✘ 队长位気力 = " + (v2[0] < 0 ? "读不出" : String.valueOf(v2[0]))
                 + "，没换成（看 chg_before / chg_after 两张图）");
         return false;
     }

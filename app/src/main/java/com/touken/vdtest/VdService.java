@@ -195,11 +195,107 @@ public class VdService extends Service {
         super.onDestroy();
     }
 
-    public void log(String s) {
+    /** 界面「运行日志」顶部那行状态（第几轮 / 在哪个阶段 / 过了几个点），只由 Pilot 更新 */
+    public static volatile String STATE = "";
+
+    /* ===== 运行日志面板的「任务卡片」：一个任务一张卡，跑完折叠成两行 ===== */
+    public static class TaskCard {
+        public String key, title;
+        public volatile boolean done = false;
+        public volatile String status = "运行中";
+        public final java.util.List<String> lines =
+                java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+        public volatile long t0 = System.currentTimeMillis();
+        public volatile long t1 = 0;
+    }
+
+    public static final java.util.List<TaskCard> CARDS =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<TaskCard>());
+    /** 卡片有变化就 +1，界面据此重画（不做逐行刷新，省得每秒重排） */
+    public static volatile int CARDS_VER = 0;
+    /** 最新一条「关键日志」的正文（不带时间前缀），熄屏遮罩第二行就显示它 */
+    public static volatile String LAST_BRIEF = "";
+
+    /** 开跑前清空上一场的卡片 */
+    public static synchronized void cardsReset() {
+        CARDS.clear();
+        CARDS_VER++;
+    }
+
+    /** 开一张卡（同一个 key 已经存在就复用、重新展开） */
+    public static synchronized TaskCard cardOpen(String key, String title) {
+        for (TaskCard c : CARDS) {
+            if (c.key.equals(key)) {
+                c.done = false;
+                c.status = "运行中";
+                c.lines.clear();
+                c.t0 = System.currentTimeMillis();
+                c.t1 = 0;
+                CARDS_VER++;
+                return c;
+            }
+        }
+        TaskCard c = new TaskCard();
+        c.key = key;
+        c.title = title;
+        CARDS.add(c);
+        CARDS_VER++;
+        return c;
+    }
+
+    /** 往卡里加一行（最多留 60 行，避免长跑把内存撑大） */
+    public static synchronized void cardLine(String key, String line) {
+        for (TaskCard c : CARDS) {
+            if (!c.key.equals(key)) continue;
+            LAST_BRIEF = line;
+            c.lines.add("[" + new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + "] " + line);
+            if (c.lines.size() > 60) c.lines.remove(0);
+            CARDS_VER++;
+            return;
+        }
+    }
+
+    /** 关这张卡：折叠成两行（第一行任务名，第二行完成状态） */
+    public static synchronized void cardDone(String key, String status) {
+        for (TaskCard c : CARDS) {
+            if (!c.key.equals(key)) continue;
+            c.done = true;
+            c.status = status == null ? "完成" : status;
+            c.t1 = System.currentTimeMillis();
+            CARDS_VER++;
+            return;
+        }
+    }
+
+    public static void setState(String s) {
+        if (s != null) STATE = s;
+    }
+
+    /**
+     * 详细日志：进内存缓冲 + 落盘（用户要发给豆包排查的那份），不进运行日志面板。
+     * 面板只放「客户看得懂的循环状态」，所以逐步识别、模板分数、注入耗时都走这里。
+     */
+    public static void detail(String s) {
+        VdService i = INSTANCE;
+        if (i == null) { synchronized (PENDING) { PENDING.add(s); } return; }
+        i.logTo(s, false);
+    }
+
+    /** 关键日志：详细日志照写，同时显示在运行日志面板（用户要看的那几件事） */
+    public static void status(String s) {
+        VdService i = INSTANCE;
+        if (i == null) { synchronized (PENDING) { PENDING.add(s); } return; }
+        i.logTo(s, true);
+    }
+
+    public void log(String s) { logTo(s, true); }
+
+    private void logTo(String s, boolean toPanel) {
         String line = "[" + new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + "] " + s;
         ALL.append(line).append("\n");
         if (ALL.length() > 8000) ALL.delete(0, 3000);
-        Sink sk = SINK;
+        if (toPanel) LAST_BRIEF = s;
+        Sink sk = toPanel ? SINK : null;
         if (sk != null) try { sk.line(line); } catch (Throwable ignored) {}
         try {
             File f = new File(getExternalFilesDir(null), "运行日志.txt");
@@ -450,6 +546,24 @@ public class VdService extends Service {
             } catch (Throwable t) { return -1; }
         }
 
+        /** 现在正在跑的那个任务名（卡片里第一条还没折叠的） */
+        private String runningTaskTitle() {
+            try {
+                synchronized (CARDS) {
+                    for (TaskCard c : CARDS) if (!c.done) return c.title;
+                }
+            } catch (Throwable ignored) {}
+            return null;
+        }
+
+        /** 一行文字按宽度截断，超了加省略号 */
+        private String fit(String t, float maxW) {
+            if (t == null) return "";
+            if (p.measureText(t) <= maxW) return t;
+            while (t.length() > 4 && p.measureText(t + "…") > maxW) t = t.substring(0, t.length() - 1);
+            return t + "…";
+        }
+
         /** 取日志末尾几行，去掉 [HH:mm:ss] 前缀，超宽截断 */
         private java.util.List<String> recentLog(int n, float maxW) {
             java.util.List<String> out = new java.util.ArrayList<>();
@@ -490,31 +604,23 @@ public class VdService extends Service {
             p.setTextSize(w * 0.135f);
             c.drawText(hhmm, w / 2f, h * 0.165f, p);
 
-            /* ② 状态一行：电量 + 任务状态 */
+            /* ② 第一行：现在哪个任务在跑（只显示任务名，不堆细节） */
             int lvl = battery();
-            String st = Pilot.running
-                    ? String.format(Locale.US, "第 %d 步 · %s · 匹配 %.2f", Pilot.LAST_STEP, Pilot.LAST_PAGE, Pilot.LAST_SCORE)
-                    : "等待任务开始…";
-            String sub = (lvl >= 0 ? "电量 " + lvl + "%  ·  " : "") + st;
+            String cur = runningTaskTitle();
+            String l1 = cur == null ? "当前没有任务在跑" : "正在跑：" + cur;
             p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-            p.setTextSize(w * 0.034f);
-            p.setColor(0xFF686868);
-            c.drawText(sub, w / 2f, h * 0.215f, p);
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setTextSize(w * 0.040f);
+            p.setColor(0xFF9A9A9A);
+            c.drawText(fit(l1, w * 0.86f), w / 2f, h * 0.220f, p);
 
-            /* ③ 运行日志（循环滚动，最新在底部） */
-            p.setTextAlign(Paint.Align.LEFT);
-            p.setTextSize(w * 0.030f);
-            float lineH = w * 0.052f;
-            float maxW = w * 0.80f;
-            float bottom = h * 0.74f;
-            java.util.List<String> lines = recentLog(11, maxW);
-            float y = bottom;
-            for (int i = lines.size() - 1; i >= 0 && y > h * 0.28f; i--, y -= lineH) {
-                /* 越新的行越亮 */
-                int a = 0x6E + Math.min(60, (lines.size() - i) * 6);
-                p.setColor((0xFF << 24) | (a << 16) | (a << 8) | a);
-                c.drawText(lines.get(i), w * 0.10f, y, p);
-            }
+            /* ③ 第二行：实时最新一条运行日志（只这一行，超宽自动省略） */
+            String l2 = LAST_BRIEF == null || LAST_BRIEF.trim().isEmpty()
+                    ? "等着新消息…" : LAST_BRIEF.trim();
+            if (lvl >= 0) l2 = l2 + "　·　电量 " + lvl + "%";
+            p.setTextSize(w * 0.032f);
+            p.setColor(0xFF6E6E6E);
+            c.drawText(fit(l2, w * 0.88f), w / 2f, h * 0.275f, p);
 
             /* ④ 底部滑动解锁条 */
             float barH = w * 0.125f, barW = w * 0.80f;
@@ -821,6 +927,7 @@ public class VdService extends Service {
                     log("看门狗：连续 " + stall + " 次无新帧（约 " + (stall * 5) + " 秒），尝试唤醒游戏"
                             + (APP_FG || blackoutOn ? "" : "（App 在后台，只动虚拟屏，不碰你的界面）"));
                     log("  " + core.revive());
+                    cardLine("sortie", "卡住约 " + (stall * 5) + " 秒 → 已自动唤醒游戏（不用管）");
                 }
 
                 /* 后台运行时每 30 秒记一次「系统焦点在谁身上」：
