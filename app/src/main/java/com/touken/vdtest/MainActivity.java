@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
 
     public static final String PREF = "vd_pref";
     public static final String KEY_AUTO_CLEAN = "auto_clean";
+    public static final String KEY_MAP_DUMP = "map_dump";
     public static final String KEY_AUTO_BOOT = "auto_boot";
     public static final String KEY_WAKE = "wake_on";
     /* 快捷选项里的自动设置 */
@@ -4346,6 +4347,35 @@ public class MainActivity extends Activity {
         });
         autoRow.addView(swAutoClean);
         card1.addView(autoRow);
+
+        card1.addView(divider());
+
+        LinearLayout mapRow = new LinearLayout(this);
+        mapRow.setOrientation(LinearLayout.HORIZONTAL);
+        mapRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout ml = new LinearLayout(this);
+        ml.setOrientation(LinearLayout.VERTICAL);
+        TextView mt = new TextView(this);
+        mt.setText("保存地图标定图");
+        mt.setTextSize(14);
+        mt.setTextColor(C_TEXT);
+        TextView msub = new TextView(this);
+        msub.setTextSize(11);
+        msub.setTextColor(C_SUB);
+        msub.setText("maps/ 里只留最近 12 组，方便查计点问题；关掉就不存");
+        msub.setPadding(0, dp(3), 0, 0);
+        ml.addView(mt);
+        ml.addView(msub);
+        mapRow.addView(ml, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        android.widget.Switch swMap = themeSwitch();
+        swMap.setChecked(getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_MAP_DUMP, true));
+        swMap.setOnCheckedChangeListener((v, on) -> {
+            getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(KEY_MAP_DUMP, on).apply();
+            toast(on ? "会存标定图（最多 12 组）" : "不再存标定图");
+        });
+        mapRow.addView(swMap);
+        card1.addView(mapRow);
         c.addView(card1);
 
         TextView g2 = new TextView(this);

@@ -292,6 +292,7 @@ public class Pilot {
             TAP_AUTO = gb(sp, "tap_auto", true);
             long gapMs = Math.round(gf(sp, "tap_gap", 0.5f) * 1000);
             TAP_GAP_MS = Math.max(100, Math.min(5000, gapMs));
+            MAP_DUMP = gb(sp, "map_dump", true);
         } catch (Throwable t) {
             cb.log("⚠ 读设置出错：" + t + " → 全部按默认值跑（这时请把日志发我，不要直接开刷）");
             MODE = 0; ERA = 0; MAP = 0;
@@ -1207,6 +1208,8 @@ public class Pilot {
     /** 全屏地图的节点表（85x44 横放圆角菱形）与小地图的节点表（28x30 圆形）；null = 还没标定 */
     static double[][] NODES_FULL = null;
     static int CALIB_TRIES = 0;
+    /** 标定成功了要不要把整屏地图存到 maps/（设置页「保存地图标定图」，默认开） */
+    static boolean MAP_DUMP = true;
 
     /**
      * 每帧都跑一次：整屏找旗子 → 反算回它站的全屏地图节点 → 紫点/红点计 1 点（同一节点只计一次）。
@@ -1303,49 +1306,88 @@ public class Pilot {
             return false;
         }
         NODES_FULL = nd;
-        String dir = "/storage/emulated/0/AutoTR/maps";
-        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US);
-        String stamp = fmt.format(new java.util.Date());
-        String tag = "full";
-        String png = dir + "/map_" + tag + "_" + stamp + ".png";
-        String json = dir + "/map_" + tag + "_" + stamp + ".json";
-        try {
-            new File(dir).mkdirs();
-            java.io.FileOutputStream fo = new java.io.FileOutputStream(png);
-            f.compress(Bitmap.CompressFormat.PNG, 100, fo);
-            fo.close();
-            StringBuilder sb = new StringBuilder("[");
-            int np = 0, nr = 0, ng = 0, nw = 0;
-            for (int i = 0; i < nd.length; i++) {
-                if (i > 0) sb.append(",");
-                sb.append(String.format(Locale.US, "{\"x\":%.4f,\"y\":%.4f,\"c\":%d}",
-                        nd[i][0], nd[i][1], (int) nd[i][2]));
-                if (nd[i][2] == 1) np++;
-                else if (nd[i][2] == 2) nr++;
-                else if (nd[i][2] == 3) ng++;
-                else nw++;
+
+        /* 节点计数（不管存不存图都要先算出来，后面「本图战斗点上限」用得到） */
+        int np = 0, nr = 0, ng = 0, nw = 0;
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < nd.length; i++) {
+            if (i > 0) sb.append(",");
+            sb.append(String.format(Locale.US, "{\"x\":%.4f,\"y\":%.4f,\"c\":%d}",
+                    nd[i][0], nd[i][1], (int) nd[i][2]));
+            if (nd[i][2] == 1) np++;
+            else if (nd[i][2] == 2) nr++;
+            else if (nd[i][2] == 3) ng++;
+            else nw++;
+        }
+        sb.append("]");
+        cb.log("  ↳ 标定成功：" + nd.length + " 个节点（紫/战斗 " + np + "、红/boss " + nr
+                + "、绿/资源 " + ng + "、白/没经过 " + nw + "）");
+
+        /* 标定图存在输出目录下的 maps/（跟着「输出目录」走，不再写死成 /storage/emulated/0/AutoTR/maps）；
+           只留最近 KEEP_MAP_DUMPS 组，不会越堆越多；设置里能关掉。 */
+        if (!MAP_DUMP) {
+            cb.log("  ↳ 这次的标定图没存（设置里关了「保存地图标定图」），节点表只用内存里的这份");
+        } else {
+            String dir = VdCore.OUT_DIR + "/maps";
+            java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US);
+            String stamp = fmt.format(new java.util.Date());
+            String png = dir + "/map_full_" + stamp + ".png";
+            String json = dir + "/map_full_" + stamp + ".json";
+            try {
+                new File(dir).mkdirs();
+                java.io.FileOutputStream fo = new java.io.FileOutputStream(png);
+                f.compress(Bitmap.CompressFormat.PNG, 100, fo);
+                fo.close();
+                java.io.FileWriter fw = new java.io.FileWriter(json);
+                fw.write("{\"source\":\"" + png + "\",\"legend\":\"purple=battle,red=boss,green=resource,white=unvisited\",\"nodes\":" + sb + "}");
+                fw.close();
+                cb.log("  ↳ 已存标定图 " + png + " ；节点表 " + json);
+                pruneMapDumps(dir, cb);
+            } catch (Throwable t) {
+                cb.log("  ↳ 标定存盘失败（不影响判定）：" + t);
             }
-            sb.append("]");
-            java.io.FileWriter fw = new java.io.FileWriter(json);
-            fw.write("{\"source\":\"" + png + "\",\"legend\":\"purple=battle,red=boss,green=resource,white=unvisited\",\"nodes\":" + sb + "}");
-            fw.close();
-            cb.log("  ↳ 标定成功：" + nd.length + " 个节点（紫/战斗 " + np + "、红/boss " + nr
-                    + "、绿/资源 " + ng + "、白/没经过 " + nw + "）");
-            cb.log("  ↳ 已存图 " + png + " ；节点表 " + json);
-            /* 一张图能走到的战斗点，最多就是「紫 + 红 + 白」这些节点（白点是还没走到的，走上去可能变紫）。
-               地图是「起点 + 连线 + 若干分支，走到尽头自动回本丸」这种结构，各图都一样，
-               所以这里只做一件事：如果点数目标比这张图最多的战斗点还大，提前告诉你“打满回城”不会触发。 */
-            int maxPts = np + nr + nw - 1;   /* 减掉起点的灰/白点 */
-            if (PT_GOAL > maxPts) {
-                cb.log("  ⚠ 点数目标 " + PT_GOAL + " 超过本图最多可能的战斗点（约 " + maxPts
-                        + " 个）→ 「打满点数回本丸」这条不会触发，只能等走到分支尽头由游戏送回本丸");
-            } else {
-                cb.log("  ↳ 本图战斗点上限约 " + maxPts + " 个，点数目标 " + PT_GOAL + " 在范围内");
-            }
-        } catch (Throwable t) {
-            cb.log("  ↳ 标定存盘失败（不影响判定）：" + t);
+        }
+
+        /* 一张图能走到的战斗点，最多就是「紫 + 红 + 白」这些节点（白点是还没走到的，走上去可能变紫）。
+           地图是「起点 + 连线 + 若干分支，走到尽头自动回本丸」这种结构，各图都一样，
+           所以这里只做一件事：如果点数目标比这张图最多的战斗点还大，提前告诉你“打满回城”不会触发。 */
+        int maxPts = np + nr + nw - 1;   /* 减掉起点的灰/白点 */
+        if (PT_GOAL > maxPts) {
+            cb.log("  ⚠ 点数目标 " + PT_GOAL + " 超过本图最多可能的战斗点（约 " + maxPts
+                    + " 个）→ 「打满点数回本丸」这条不会触发，只能等走到分支尽头由游戏送回本丸");
+        } else {
+            cb.log("  ↳ 本图战斗点上限约 " + maxPts + " 个，点数目标 " + PT_GOAL + " 在范围内");
         }
         return true;
+    }
+
+    /** maps/ 里最多留多少组标定图（一组 = 一张 png + 一份 json）；超了从最旧的开始删 */
+    static final int KEEP_MAP_DUMPS = 12;
+
+    private static void pruneMapDumps(String dir, Cb cb) {
+        try {
+            File[] all = new File(dir).listFiles();
+            if (all == null) return;
+            java.util.List<String> stamps = new ArrayList<>();
+            for (File x : all) {
+                String n = x.getName();
+                if (!n.startsWith("map_full_") || !n.endsWith(".png")) continue;
+                String s = n.substring("map_full_".length(), n.length() - 4);
+                if (!stamps.contains(s)) stamps.add(s);
+            }
+            if (stamps.size() <= KEEP_MAP_DUMPS) return;
+            java.util.Collections.sort(stamps);            /* 时间戳前缀，字符串序 = 时间序 */
+            int del = stamps.size() - KEEP_MAP_DUMPS;
+            int gone = 0;
+            for (int i = 0; i < del; i++) {
+                String s = stamps.get(i);
+                if (new File(dir, "map_full_" + s + ".png").delete()) gone++;
+                new File(dir, "map_full_" + s + ".json").delete();
+            }
+            cb.log("  ↳ maps/ 只保留最近 " + KEEP_MAP_DUMPS + " 组，删掉最早 " + del + " 组（" + gone + " 张图）");
+        } catch (Throwable t) {
+            cb.log("  ↳ maps/ 清理旧图失败（不影响判定）：" + t);
+        }
     }
 
     /** 按全屏地图的尺寸，把旗子模板放成几个比例，供 Matcher 多尺度找旗 */
