@@ -67,6 +67,8 @@ public class VdCore {
     private VirtualDisplay vd;
     private ImageReader reader;
     private int displayId = -1;
+    /* true = 这块屏是私有的（没设 PUBLIC），别的 App 看不见，多任务界面也列不出来 */
+    private boolean privateDisplay = false;
 
     /* 画面预览：把虚拟屏的帧实时画到 App 界面上 */
     public interface Preview { void frame(Bitmap bmp); }
@@ -85,7 +87,8 @@ public class VdCore {
      * 后台挂机时在主屏一点输入框，键盘立刻被弹回去）。
      * 万一这台机器不允许把游戏拉进非公有屏，launchGame 会自动改回 PUBLIC 重建一次。
      */
-    /* 建屏方式固定为公有屏：真机验证过这种屏点得动。"不抢焦点"那种建法不出图，已整套删除。 */
+    /* 建屏默认私有屏（不设 PUBLIC）：别的 App 看不到这块屏，多任务界面就列不出那张黑卡。
+       万一某些系统不允许把别的 App 拉到私有屏上，launchGame 会自动退公有屏重建，保证能挂机。 */
     public static final String PREF = "vd_pref";
 
     public void setPreview(Preview p) { setPreview(p, null); }
@@ -184,7 +187,18 @@ public class VdCore {
     /** 建虚拟屏。返回 true 表示拿到 displayId */
     public boolean createDisplay() { return createDisplay(BASE_W, BASE_H, BASE_DPI); }
 
-    public boolean createDisplay(int w, int h, int dpi) {
+    public boolean createDisplay(int w, int h, int dpi) { return createDisplayInner(w, h, dpi, false); }
+
+    /**
+     * 兜底用：某些机型在私有屏上拉不起游戏时，退回公有屏重建一次。
+     * 尺寸/密度沿用当前值，内容不会变，只是这块屏重新对别的 App 可见。
+     */
+    public boolean recreateAsPublic() { return createDisplayInner(curW, curH, curDpi, true); }
+
+    /** 当前这块屏是不是私有屏（私有屏 = 别的 App 看不到，多任务界面里也就列不出来） */
+    public boolean isPrivateDisplay() { return privateDisplay; }
+
+    private boolean createDisplayInner(int w, int h, int dpi, boolean asPublic) {
         try {
             release();
             this.curW = w; this.curH = h; this.curDpi = dpi;
@@ -194,19 +208,23 @@ public class VdCore {
             frameCount = 0;
             reader.setOnImageAvailableListener(r -> onFrame(r), new Handler(Looper.getMainLooper()));
 
+            /* 默认建「私有」虚拟屏：不设 PUBLIC，系统就不把这块屏和屏上的任务暴露给别的 App，
+               多任务界面（vivo 那个最近任务列表）根本枚举不到，也就不会出现那张点不动的黑卡。
+               之前用 PUBLIC + --activity-exclude-from-recents 那套在你这台机器上不生效，换这一条。 */
             DisplayManager dm = (DisplayManager) act.getSystemService(Context.DISPLAY_SERVICE);
-            int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
-                    | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
+            int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                    | (asPublic ? DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC : 0);
             vd = dm.createVirtualDisplay("touken-vd", w, h, dpi, surface, flags, null, null);
 
             if (vd == null) {
                 L("createVirtualDisplay 返回 null（系统拒绝了）");
                 return false;
             }
+            privateDisplay = !asPublic;
             displayId = vd.getDisplay().getDisplayId();
             L("虚拟屏已建：id=" + displayId + "，尺寸 " + w + "x" + h + "，dpi " + dpi
                     + "，旋转 " + vd.getDisplay().getRotation()
-                    + "，建屏方式=公有屏（PUBLIC）");
+                    + "，建屏方式=" + (asPublic ? "公有屏（PUBLIC）" : "私有屏（PRIVATE，其他 App 看不到）"));
             verifyDisplay();
             return true;
         } catch (Throwable t) {
@@ -291,33 +309,56 @@ public class VdCore {
         L("先停掉旧进程：" + oneLine0(sh("am force-stop " + GAME_PKG)));
         try { Thread.sleep(1200); } catch (Throwable ignored) {}
 
-        /* --activity-new-task 不是合法参数，新任务要用 -f 0x10000000（FLAG_ACTIVITY_NEW_TASK）。
-           --activity-exclude-from-recents：游戏跑在虚拟屏时不要出现在「最近任务」里，
-           免得你在多任务界面误点到那张黑卡，把虚拟屏的游戏拉到主屏上来。 */
-        String r1 = sh("am start --display " + displayId + " --activity-exclude-from-recents"
-                + " -f 0x10000000 -n " + component);
+        /* 新任务要 FLAG_ACTIVITY_NEW_TASK（0x10000000）。
+           再叠加 FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS（0x00800000），直接写进 -f 的数值，
+           和 --activity-exclude-from-recents 一起上，双保险：某条参数被 am 吞了也还有另一条生效。
+           目的是让这个任务不要登记进「最近任务」，免得你在多任务界面误点到那张黑卡。 */
+        String launch = "am start --display " + displayId + " --activity-exclude-from-recents"
+                + " -f 0x10800000 -n " + component;
+        String r1 = sh(launch);
         L("am start --display " + displayId + " → " + oneLine0(r1));
         if (!r1.startsWith("[0]")) {
             L("换 cmd activity start-activity 再来一次");
             r1 = sh("cmd activity start-activity --display " + displayId
-                    + " --activity-exclude-from-recents -f 0x10000000 -n " + component);
+                    + " --activity-exclude-from-recents -f 0x10800000 -n " + component);
             L("start-activity → " + oneLine0(r1));
         }
         try { Thread.sleep(2500); } catch (Throwable ignored) {}
+
+        boolean ok = r1.contains("[0]") || r1.contains("Starting:");
+
+        /* 私有屏在一些系统上不允许 shell 把别的 App 拉上去（会直接拒绝）。
+           真遇到就直接退公有屏重建一次再拉，保证能挂机是第一位的，黑卡问题退居其次。 */
+        if (!ok && privateDisplay) {
+            L("私有屏拉不起来游戏，退回公有屏重建后再试（先保挂机，黑卡这条等后面再治）");
+            if (recreateAsPublic()) {
+                launch = "am start --display " + displayId + " --activity-exclude-from-recents"
+                        + " -f 0x10800000 -n " + component;
+                r1 = sh(launch);
+                L("公有屏 am start → " + oneLine0(r1));
+                if (!r1.startsWith("[0]")) {
+                    r1 = sh("cmd activity start-activity --display " + displayId
+                            + "--activity-exclude-from-recents -f 0x10800000 -n " + component);
+                    L("公有屏 start-activity → " + oneLine0(r1));
+                }
+                try { Thread.sleep(2500); } catch (Throwable ignored) {}
+                ok = r1.contains("[0]") || r1.contains("Starting:");
+            }
+        }
 
         L("前台/显示核对：" + oneLine0(sh(
                 "dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity|mDisplayId' | head -8")));
         L("屏幕列表：" + oneLine0(sh(
                 "dumpsys display | grep -E 'DisplayDeviceInfo|mDisplayId=' | head -12")));
 
-        boolean ok = r1.contains("[0]") || r1.contains("Starting:");
         if (!ok) L("am start 没成功（返回码不是 0），这一步就得换 VDM（虚拟设备）那档");
         else {
-            /* 核对「最近任务」里到底还挂着没有：0 次=没登记，能直接看到就说明这条参数没生效 */
+            /* 核对「最近任务」里到底还挂着没有：0 次=没登记，能直接看到就说明这条路没生效 */
             String rec = oneLine0(sh("dumpsys activity recents | grep -c " + GAME_PKG));
             L("最近任务核对：recents 里出现游戏 " + (rec == null ? "?" : rec.trim()) + " 次"
                     + "（0 = 没登记，多任务界面看不到它）");
-            L("  任务标记：" + oneLine0(sh(
+            L("  建屏=" + (privateDisplay ? "私有屏" : "公有屏")
+                    + "  任务标记：" + oneLine0(sh(
                     "dumpsys activity activities | grep -E 'excludeFromRecents=' | head -4")));
         }
         return ok;
@@ -552,7 +593,7 @@ public class VdCore {
         if (has) {
             sb.append(" 唤醒=").append(oneLine0(sh("input -d " + displayId + " keyevent KEYCODE_WAKEUP")));
             sb.append(" 拉起=").append(oneLine0(sh("am start --display " + displayId
-                    + " --activity-exclude-from-recents -f 0x10000000 -n "
+                    + " --activity-exclude-from-recents -f 0x10800000 -n "
                     + GAME_PKG + "/com.google.firebase.MessagingUnityPlayerActivity")));
         } else {
             sb.append(" 跳过唤醒/拉起（虚拟屏不在了，不能碰真机屏幕）");
