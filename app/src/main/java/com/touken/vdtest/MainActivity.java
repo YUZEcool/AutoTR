@@ -774,7 +774,7 @@ public class MainActivity extends Activity {
         tvRes = kvRow(c1, "屏幕分辨率", VdCore.BASE_W + " × " + VdCore.BASE_H);
         kvRow(c1, "安卓版本", "Android " + Build.VERSION.RELEASE);
         tvVer = kvRow(c1, "App 版本", ver);
-        tvTpl = kvRow(c1, "识图资源库", "17 个模板");
+        tvTpl = kvRow(c1, "识图资源库", "19 个模板");
         c.addView(c1);
 
         /* 卡片：服务状态 */
@@ -3946,10 +3946,10 @@ public class MainActivity extends Activity {
         String stat = "读取中…";
         try { stat = core == null ? "读取中…" : core.cacheStat(); } catch (Throwable ignored) {}
         new AlertDialog.Builder(this)
-                .setTitle("清除所有日志？")
-                .setMessage("将删除 log/ 下当前的运行日志和全部历史日志，\n"
-                        + "连同 shot/ 里所有截图。\n\n当前：" + stat
-                        + "\n\nAutoTR 目录、模板和配置都会保留。")
+                .setTitle("清除缓存？")
+                .setMessage("会删掉 log/ 里的运行日志、shot/ 里的全部截图，\n"
+                        + "以及目录里多出来的 maps/ 和其它临时文件。\n\n当前：" + stat
+                        + "\n\n模板、流程配置和 AutoTR 目录本身都会保留。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确认清除", (d, w) -> {
                     runBg(() -> {
@@ -4286,7 +4286,8 @@ public class MainActivity extends Activity {
         card1.addView(dirRow);
 
         TextView dirNote = new TextView(this);
-        dirNote.setText("这个目录放运行日志和出错截图；点下面的「清除缓存」删的也是这里的东西，模板和配置不受影响。");
+        dirNote.setText("这个目录放运行日志和出错截图；点下面的「清除缓存」会把这里的日志、截图、"
+                + "多出来的临时目录一起删掉，模板和配置不受影响。");
         dirNote.setTextSize(11);
         dirNote.setTextColor(C_SUB);
         dirNote.setLineSpacing(dp(3), 1f);
@@ -4360,7 +4361,7 @@ public class MainActivity extends Activity {
         kvRow(card2, "APP 版本", ver, true);
         card2.addView(divider());
         card2.addView(divider());
-        kvRow(card2, "识图资源库", "17 个模板", true);
+        kvRow(card2, "识图资源库", "19 个模板", true);
         c.addView(card2);
 
         return sv;

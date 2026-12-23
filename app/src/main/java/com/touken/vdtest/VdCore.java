@@ -421,22 +421,26 @@ public class VdCore {
     }
 
     /**
-     * 每次打开 App 时把输出目录【整个清空】，只留下三样还活着的东西：
-     *   模板/           —— 识别用的模板图，删了就没法认画面
-     *   流程.txt        —— 流程配置，不是日志
-     *   模板底图/       —— 空目录本身留着，方便下次直接存
-     * 其余（日志、截图、自动底图、手动底图、任何临时文件）全删，App 跑起来会自己重建。
+     * 清空输出目录（对应界面「清除缓存」）：
+     *   log/、shot/ 整目录内容清空（递归，含子目录里的残留）
+     *   maps/ 这类别的临时目录一起删掉（以前只清 log/shot，所以冒出来的 maps 一直清不掉）
+     *   目录根下散着的文件也删（日志、截图、临时文件），只留「流程.txt」
+     *   保留：模板/、模板底图/、流程.txt
+     * 清完把「还剩下什么」原样带回日志，用户能直接看出哪些是保留下来的。
      */
     public String cleanOutput() {
         if (!shizukuReady()) return "自动清理跳过：Shizuku 未授权";
         try {
             String cmd = "D='" + OUT_DIR + "'; "
                     + "mkdir -p \"$D/log\" \"$D/shot\"; "
-                    + "n=$(ls -1A \"$D/log\" 2>/dev/null | wc -l); "
-                    + "m=$(ls -1A \"$D/shot\" 2>/dev/null | wc -l); "
-                    + "sz=$(du -sk \"$D/log\" \"$D/shot\" 2>/dev/null | awk '{s+=$1} END{print s+0}'); "
+                    + "n=$(find \"$D/log\" -type f 2>/dev/null | wc -l); "
+                    + "m=$(find \"$D/shot\" -type f 2>/dev/null | wc -l); "
+                    + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
                     + "rm -rf \"$D/log\"/* \"$D/shot\"/* 2>/dev/null; "
-                    + "echo \"CLEANED:$n:$m:$sz\"";
+                    + "rm -rf \"$D/maps\" 2>/dev/null; "
+                    + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' -delete 2>/dev/null; "
+                    + "left=$(ls -1A \"$D\" 2>/dev/null | tr '\\n' '|'); "
+                    + "echo \"CLEANED:$n:$m:$sz:$left\"";
             String r = sh(cmd);
             if (r == null) return "自动清理失败：没有输出";
             int i = r.indexOf("CLEANED:");
@@ -445,22 +449,23 @@ public class VdCore {
             int n = parseInt(v.length > 0 ? v[0] : "0");
             int m = parseInt(v.length > 1 ? v[1] : "0");
             int kb = parseInt(v.length > 2 ? v[2] : "0");
-            if (n == 0 && m == 0) return "自动清理：log/ 和 shot/ 已经是空的";
-            return "自动清理完成：日志 " + n + " 个、截图 " + m + " 张，共 " + kb + " KB"
-                    + "（目录与配置都保留）";
+            String left = v.length > 3 ? v[3].replace("|", "、").trim() : "";
+            String keep = left.isEmpty() ? "" : "；目录里剩下的：" + left;
+            if (n == 0 && m == 0) return "自动清理：log/ 和 shot/ 本来就是空的" + keep;
+            return "自动清理完成：日志 " + n + " 个、截图 " + m + " 张，原占用 " + kb + " KB" + keep;
         } catch (Throwable t) {
             return "自动清理出错：" + t;
         }
     }
 
-    /** 设置页显示用：日志几个、截图几张、共多大 */
+    /** 设置页显示用：整个输出目录下有几个文件、几张贴图、共多大（递归统计，跳过节流的 .nomedia） */
     public String cacheStat() {
         if (!shizukuReady()) return "Shizuku 未连接";
         try {
             String cmd = "D='" + OUT_DIR + "'; "
-                    + "n=$(ls -1A \"$D/log\" 2>/dev/null | wc -l); "
-                    + "m=$(ls -1A \"$D/shot\" 2>/dev/null | wc -l); "
-                    + "sz=$(du -sk \"$D/log\" \"$D/shot\" 2>/dev/null | awk '{s+=$1} END{print s+0}'); "
+                    + "n=$(find \"$D\" -type f ! -name '.nomedia' 2>/dev/null | wc -l); "
+                    + "m=$(find \"$D\" -type f -name '*.png' ! -name '.nomedia' 2>/dev/null | wc -l); "
+                    + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
                     + "echo \"STAT:$n:$m:$sz\"";
             String r = sh(cmd);
             if (r == null) return "读取失败";
@@ -471,7 +476,7 @@ public class VdCore {
             int m = parseInt(v.length > 1 ? v[1] : "0");
             int kb = parseInt(v.length > 2 ? v[2] : "0");
             String sz = kb >= 1024 ? String.format(java.util.Locale.US, "%.1f MB", kb / 1024f) : (kb + " KB");
-            return "日志 " + n + " 个 · 截图 " + m + " 张 · " + sz;
+            return "文件 " + n + " 个 · 截图 " + m + " 张 · " + sz;
         } catch (Throwable t) {
             return "读取失败：" + t;
         }
