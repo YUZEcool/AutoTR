@@ -2974,8 +2974,8 @@ public class MainActivity extends Activity {
         /* 卡片二：启动耐心 */
         LinearLayout c2 = subCard();
         c2.addView(cardTitle("启动等待上限"));
-        final String[] opts = {"45 秒", "60 秒", "90 秒", "2 分钟"};
-        final int[] secs = {45, 60, 90, 120};
+        final String[] opts = {"5 分钟", "10 分钟", "15 分钟", "20 分钟"};
+        final int[] secs = {300, 600, 900, 1200};
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         final TextView[] btns = new TextView[opts.length];
@@ -2999,7 +2999,8 @@ public class MainActivity extends Activity {
         for (int k = 0; k < opts.length; k++) paintChipBtn(btns[k], k == at);
         c2.addView(row);
         c2.addView(cardNote("只在「登录本丸」时生效：超过这个时间还没进本丸，就停下、存图、不乱点。"
-                + "游戏冷启动慢、或者正卡在公告页，就往大了调；一般冷启动 15~25 秒就够。"));
+                + "时间给足了不会拖慢正常启动 —— 一进本丸就立刻往下走，只有真的卡住才会等满。"
+                + "冷启动、下载更新、公告页停留都可能拖时间，拿不准就往大了选。"));
         p.addView(c2);
 
         /* 账号安全声明：本 App 不碰账号密码、不代替登录 */

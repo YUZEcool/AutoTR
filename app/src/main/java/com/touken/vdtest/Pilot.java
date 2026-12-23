@@ -39,8 +39,8 @@ public class Pilot {
     private static final double TH_HEAVY = 0.70;
     /** 軽傷/中傷 只做日志参考的“算数线”：真标签实测 0.89~0.96，低过这条就是背景蹭到的分数 */
     private static final double TH_INJ = 0.85;
-    /** 启动阶段最多等多久（秒）：界面「开始唤醒」里可调，默认 45 秒 */
-    public static volatile int BOOT_TIMEOUT_SEC = 45;
+    /** 启动阶段最多等多久（秒）：界面「开始唤醒」里可调，默认 5 分钟（300 秒） */
+    public static volatile int BOOT_TIMEOUT_SEC = 300;
     /** 本次要执行的页（按界面列表拖拽顺序排好的页序号 0~7）；PLAN 就是勾了且有执行器的那些 */
     public static volatile int[] PLAN = new int[0];
 
@@ -112,7 +112,7 @@ public class Pilot {
             core.tapAt(tx, ty);
             sleep(BOOT_WAKE_GAP);
         }
-        cb.log("启动阶段等满 " + BOOT_TIMEOUT_SEC + " 秒（" + round + " 轮）还没进本丸 → 停下，把画面存下来");
+        cb.log("启动阶段等满 " + bootSecText(BOOT_TIMEOUT_SEC) + "（" + round + " 轮）还没进本丸 → 停下，把画面存下来");
         Bitmap k = core.snapshot();
         if (k != null) cb.log("  ↳ 已存图：" + core.saveFrame(k, "启动失败_"
                 + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
@@ -272,7 +272,7 @@ public class Pilot {
                 cb.log("⚠ 时代/地图参数越界（era=" + rawEra + "、map=" + rawMap + "）→ 已夹到第 "
                         + (ERA + 1) + " 张 / 第 " + (MAP + 1) + " 张");
             }
-            int[] WTS = {45, 60, 90, 120};
+            int[] WTS = {300, 600, 900, 1200};
             BOOT_TIMEOUT_SEC = WTS[Math.max(0, Math.min(WTS.length - 1, gi(sp, "wake_timeout", 0)))];
             /* 唤醒方式：0=启动游戏（只打开），1=登录本丸（打开并推到本丸） */
             int wm = gi(sp, "wake_mode", 1);
@@ -620,7 +620,7 @@ public class Pilot {
                          不在 → 点按钮所在的位置把它叫出来，0.6 秒后立刻再看 */
                     boolean ok = bootPush(core, tpls, cb);
                     if (!ok) {
-                        endReason = "启动阶段等满 " + BOOT_TIMEOUT_SEC + " 秒还没进本丸（画面停在某一页，已存图）";
+                        endReason = "启动阶段等满 " + bootSecText(BOOT_TIMEOUT_SEC) + "还没进本丸（画面停在某一页，已存图）";
                         break;
                     }
                     booting = false;
@@ -1717,5 +1717,11 @@ public class Pilot {
         while (running && System.currentTimeMillis() < end) {
             try { Thread.sleep(100); } catch (Throwable ignored) {}
         }
+    }
+
+    /** 秒数写成日志里好读的样子：整分钟的写「5 分钟（300 秒）」，其余照写秒 */
+    private static String bootSecText(int s) {
+        if (s >= 60 && s % 60 == 0) return (s / 60) + " 分钟（" + s + " 秒）";
+        return s + " 秒";
     }
 }
