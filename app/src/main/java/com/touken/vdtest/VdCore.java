@@ -312,6 +312,14 @@ public class VdCore {
 
         boolean ok = r1.contains("[0]") || r1.contains("Starting:");
         if (!ok) L("am start 没成功（返回码不是 0），这一步就得换 VDM（虚拟设备）那档");
+        else {
+            /* 核对「最近任务」里到底还挂着没有：0 次=没登记，能直接看到就说明这条参数没生效 */
+            String rec = oneLine0(sh("dumpsys activity recents | grep -c " + GAME_PKG));
+            L("最近任务核对：recents 里出现游戏 " + (rec == null ? "?" : rec.trim()) + " 次"
+                    + "（0 = 没登记，多任务界面看不到它）");
+            L("  任务标记：" + oneLine0(sh(
+                    "dumpsys activity activities | grep -E 'excludeFromRecents=' | head -4")));
+        }
         return ok;
     }
 
