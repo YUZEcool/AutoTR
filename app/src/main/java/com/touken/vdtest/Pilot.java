@@ -186,6 +186,8 @@ public class Pilot {
     /* 本轮交叉核对用：看到几次「戦闘結果」、计了哪些节点。两者差得多就说明有战斗没计到点。 */
     static int battleSeen = 0;
     static StringBuilder ptNodes = new StringBuilder();
+    /* 上一次点「いざ出陣」的时间：刚点完的几秒里画面是过场，不能拿来读気力 */
+    static long sortieTapAt = 0;
     /** 刀装不全警告：0=照常出阵（点右）、1=取消并暂停（点左后停机） */
     static int KASOU = 0;
     static boolean TAP_AUTO = true;
@@ -635,10 +637,21 @@ public class Pilot {
                         long nowMap = System.currentTimeMillis();
                         if (nowMap - mapLogAt > 1500) {
                             mapLogAt = nowMap;
-                            cb.log("  ↳ 在全屏地图上（看到旗子）→ 等自动行军自己推进，不乱点");
+                            cb.log("  ↳ 在全屏地图上（看到旗子）→ 紧贴画面判点，不乱点");
                         }
                         f.recycle();
-                        sleep(200);
+                        /* 贴帧判点：小旗子在节点上只停很短一瞬，之前一轮要跑完整套模板匹配才回来看一眼
+                           （约 0.5 秒），旗子刚压上节点就被战斗画面顶掉，那个点就漏了。
+                           现在只要还在全屏地图上，就在这里按 120ms 连采，直到画面离开地图再回主流程。 */
+                        long mapT0 = System.currentTimeMillis();
+                        while (running && System.currentTimeMillis() - mapT0 < 120000) {
+                            Bitmap g = core.snapshot();
+                            if (g == null) { sleep(120); continue; }
+                            boolean stillMap = flagWatch(core, g, ctx, cb);
+                            g.recycle();
+                            if (!stillMap) break;   /* 进战斗/弹对话/演出 → 交回主流程处理 */
+                            sleep(120);
+                        }
                         continue;
                     }
                     /* 先看画面是不是在动：行军动画（全屏地图 + 小旗子走点）、战斗动画、各种过场，
@@ -956,6 +969,7 @@ public class Pilot {
                                 + "（这页没模板，按 JS6 的 sortieGo 坐标点「いざ出陣」）");
                         sleep(act.ms);
                         core.tapAt(x, y);
+                        if ("編成".equals(page)) { sortieTapAt = System.currentTimeMillis(); }
                     } else if (false) {
                     } else if ("era".equals(act.kind)) {
                         tapTarget(core, cb, true);
@@ -1606,6 +1620,11 @@ public class Pilot {
             cb.log("  ↳ 换队长：这是第 " + (SORTIE_CNT + 1) + " 次出阵（每 " + CHG_EVERY + " 次换一次），本次不换");
             return;
         }
+        long sinceTap = System.currentTimeMillis() - sortieTapAt;
+        if (sinceTap < 8000) {
+            cb.log("  ↳ 换队长：刚点过いざ出陣（" + (sinceTap / 1000) + " 秒前），这一帧还是过场，跳过本次读取");
+            return;
+        }
         cb.log("===== 出阵前换队长（第 " + (SORTIE_CNT + 1) + " 次出阵）=====");
         swapLeader(core, cb);
     }
@@ -1619,6 +1638,8 @@ public class Pilot {
         if (core == null || core.getDisplayId() < 0) { cb.log("  ↳ 换队长：虚拟屏没起来，跳过"); return false; }
         int[] v = null;
         boolean radar = false;
+        /* 刚切到编成页时数字还没画出来，先等一帧再读 */
+        sleep(700);
         for (int attempt = 1; attempt <= 3; attempt++) {
             Bitmap b = core.snapshot();
             if (b == null) { cb.log("  ↳ 换队长：抓帧失败，跳过"); return false; }
@@ -1645,9 +1666,13 @@ public class Pilot {
                 break;
             }
             cb.log("  ↳ 第 " + attempt + " 次读：两种几何都读不出（" + Fatigue.show(a) + " ｜ " + Fatigue.show(c) + "）");
-            if (attempt == 3) { cb.log("  ↳ 换队长：读不到気力，本次跳过（不拖拽）"); return false; }
-            core.tapAt((int) Math.round(0.7707 * core.curWidth()), (int) Math.round(0.133 * core.curHeight()));
-            sleep(1200);
+            if (attempt == 3) {
+                /* 不点右上 ⇄：这一帧很可能只是过场/别的页，盲点会把界面点乱 */
+                cb.log("  ↳ 换队长：这一帧读不到気力（画面还没画出来或不在编成页），"
+                        + "不切显示模式、不乱点，本次跳过");
+                return false;
+            }
+            sleep(700);   /* 等画面把数字画出来再读一遍，比盲切显示模式安全 */
         }
         if (v == null) return false;
 
