@@ -648,6 +648,19 @@ public class Pilot {
                         long now = System.currentTimeMillis();
                         long gap = TAP_AUTO ? Math.min(TAP_GAP_MS, 400) : 400;
                         if (now - lastTapBottom >= gap) {
+                            /* 点下方之前先看一眼行軍按钮在不在（行軍页有 3 秒倒计时）：
+                               在就别点屏幕下方了，直接回主流程点行軍 —— 少点一下、也快半秒 */
+                            List<Matcher.Hit> mNow = Matcher.allIn(f, marchCore, S, 0.60, 0.35, 1.0, 1.0);
+                            double mNowBest = -2;
+                            for (Matcher.Hit h : mNow) if (h.score > mNowBest) mNowBest = h.score;
+                            if (mNowBest >= TH) {
+                                cb.log(String.format(Locale.US,
+                                        "  ↳ 画面在动，但行軍按钮已经在了（%.3f）→ 不点屏幕下方，直接去点行軍",
+                                        mNowBest));
+                                f.recycle();
+                                sleep(60);
+                                continue;
+                            }
                             int tx = (int) Math.round(0.5 * core.curWidth());
                             int ty = (int) Math.round(0.95 * core.curHeight());
                             lastTapBottom = now;
