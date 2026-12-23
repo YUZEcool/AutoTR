@@ -4464,6 +4464,14 @@ public class MainActivity extends Activity {
                 }
                 List<Matcher.Tpl> ts = Matcher.loadAll(this, VdService::logS);
                 if (!starting) { VdService.logS("启动被取消（模板加载后），退出"); return; }
+                /* 自己也保活：有的系统会把整个 App 冻结，表现就是脚本停住、切回软件才继续。
+                   这里把本 App 设成 active 桶、允许任意后台、解除 inactive，专门对抗这种冻结。 */
+                VdService.logS("自身保活：active桶 "
+                        + VdCore.oneLine(core.sh("am set-standby-bucket com.touken.vdtest active"))
+                        + "，任意后台 "
+                        + VdCore.oneLine(core.sh("cmd appops set com.touken.vdtest RUN_ANY_IN_BACKGROUND allow"))
+                        + "，解冻 "
+                        + VdCore.oneLine(core.sh("am set-inactive com.touken.vdtest false")));
                 Pilot.start(core, getApplicationContext(), ts, VdService::logS);
                 starting = false;
                 ui.post(() -> { paintStartBtn(); refreshRuntime(); });

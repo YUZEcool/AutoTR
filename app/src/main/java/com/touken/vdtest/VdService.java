@@ -810,22 +810,17 @@ public class VdService extends Service {
                 else { state += "（+" + delta + "）"; stall = 0; }
                 log("心跳 " + state);
 
-                /* 看门狗：连续 60 秒没新帧（约 12 次心跳）就自动唤醒并把游戏拉回虚拟屏。
-                   界面不在前台（用户在别的 App / 桌面上）且没开熄屏挂机时不动手：
-                   这时去唤醒、去 am start 游戏，就会把用户的界面顶掉 —— 这正是「后台跑着影响我其他操作」的来源。 */
-                if (stall >= 12 && System.currentTimeMillis() - lastRevive > 90000
+                /* 看门狗：连续 30 秒没新帧（6 次心跳）就自动唤醒并把游戏拉回虚拟屏。
+                   以前这里加过「App 在后台就不动手」的条件，结果是：你切到别的 App 挂机时一旦卡住，
+                   没人去救，只有切回本软件才继续 —— 就是「偶尔卡住、切回来才动」的直接原因。
+                   现在后台也照救：唤醒键带 -d 只唤虚拟屏，am start 也只在该屏上拉，不会点亮/顶掉你的真机界面。 */
+                if (stall >= 6 && System.currentTimeMillis() - lastRevive > 60000
                         && MainActivity.isWakeOn(this)) {
-                    if (!APP_FG && !blackoutOn) {
-                        if (!bgSkipLogged) {
-                            bgSkipLogged = true;
-                            log("看门狗：连续 " + stall + " 次无新帧，但 App 在后台 → 不唤醒、不拉起游戏（不打扰你正在用的界面）");
-                        }
-                    } else {
-                        bgSkipLogged = false;
-                        lastRevive = System.currentTimeMillis();
-                        log("看门狗：连续 " + stall + " 次无新帧，尝试唤醒游戏");
-                        log("  " + core.revive());
-                    }
+                    bgSkipLogged = false;
+                    lastRevive = System.currentTimeMillis();
+                    log("看门狗：连续 " + stall + " 次无新帧（约 " + (stall * 5) + " 秒），尝试唤醒游戏"
+                            + (APP_FG || blackoutOn ? "" : "（App 在后台，只动虚拟屏，不碰你的界面）"));
+                    log("  " + core.revive());
                 }
 
                 /* 后台运行时每 30 秒记一次「系统焦点在谁身上」：
