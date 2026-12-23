@@ -8,7 +8,7 @@ AutoTR drives the game through a virtual display, so the game keeps running whil
 app stays in the background, and provides a full-screen blackout overlay for unattended
 farming sessions.
 
-> Status: early development (`v0.239`). Built and tested on real devices, not on emulators.
+> Status: early development (`v0.240`). Built and tested on real devices, not on emulators.
 
 ---
 
@@ -60,10 +60,11 @@ farming sessions.
 ## Build
 
 ```bash
-./gradlew assembleDebug
+./gradlew assembleRelease
 ```
 
-The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+The APK is written to `app/build/outputs/apk/release/app-release.apk`. Release builds are
+minified with R8.
 
 ## Install
 
@@ -127,6 +128,9 @@ app/src/main/assets/tpl/  image templates used for matching (file names are Chin
 - The template images under `app/src/main/assets/tpl/` keep their original Chinese file
   names because those names are referenced directly from the matching code. Renaming them
   requires a coordinated change in the source.
+- Released builds are signed with the author's key and check their own signature. An APK
+  repackaged by a third party still runs, but the run log and the About card mark it as an
+  unofficial build; nothing else in the app changes.
 - Screen-off mode does not power off the panel. A non-root app cannot cut panel power on
   modern Android, and letting the system sleep pauses the game, so AutoTR keeps the screen
   awake behind a black overlay instead.

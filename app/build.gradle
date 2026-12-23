@@ -8,19 +8,34 @@ android {
         applicationId "com.touken.vdtest"
         minSdk 30
         targetSdk 33
-        versionCode 253
-        versionName "0.239"
+        versionCode 254
+        versionName "0.240"
     }
 
     buildTypes {
+        debug {
+            /* 名字混淆：抬高三方改包成本，功能与日志文字不受影响 */
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles 'proguard-rules.pro'
+            signingConfig signingConfigs.debug
+        }
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles 'proguard-rules.pro'
             signingConfig signingConfigs.debug
         }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11
         targetCompatibility JavaVersion.VERSION_11
+    }
+
+    /* 虚拟屏要用 SurfaceControl 等隐藏 API，lint 的私 API 检查对本项目是误报 */
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
     }
 }
 

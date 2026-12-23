@@ -445,6 +445,12 @@ public class Pilot {
         for (Matcher.Tpl t : tpls) if (PRIO.contains(t.name)) prioTpls.add(t);
         cb.log("快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + tpls.size() + " 张");
         cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH + "，最长 240 秒");
+        /* 来源水印：官方包只多这一行字，不改变任何流程；被重新打包的包会在这里露出来 */
+        try {
+            boolean official = Official.atStart(ctx);
+            cb.log("AutoTR " + (official ? "官方版" : "非官方版（非作者发布）")
+                    + " · 源码与最新版：" + Official.SRC);
+        } catch (Throwable ignored) {}
         try {
             while (running && System.currentTimeMillis() - t0 < 240_000) {
                 /* 勾选闸门：没勾「部队出阵」就只做唤醒，唤醒完成立刻停下 */
@@ -868,6 +874,10 @@ public class Pilot {
                         countedNode = -1;
                         cb.log("===== 第 " + ROUND_DONE + " 轮完成（回到本丸）====="
                                 + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
+                        /* 检查点 3：每轮轻量核对一次，只在非官方包里多打一行，官方包不占日志 */
+                        try {
+                            if (!Official.round(ctx)) cb.log("提示：当前安装包不是作者发布的版本（来源应为 " + Official.SRC + "）");
+                        } catch (Throwable ignored) {}
                         if (LOOP_TIMES > 0 && ROUND_DONE >= LOOP_TIMES) {
                             cb.log("已跑满 " + LOOP_TIMES + " 轮 → 自动驾驶结束");
                             break;

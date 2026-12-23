@@ -37,3 +37,4 @@ google-services.json
 # 本机签名配置
 keystore.properties
 signing.properties
+mappings/
