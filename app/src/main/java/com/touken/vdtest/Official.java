@@ -60,13 +60,6 @@ public final class Official {
         return h != null && h.equals(A + B + C + D);
     }
 
-    /** 检查点 2：关于页一行说明（两种结果都正常显示，不打断任何操作） */
-    public static String about(Context c) {
-        String h = sig(c);
-        boolean ok = h != null && h.length() == 64 && h.startsWith(A) && h.endsWith(D) && !debuggable(c);
-        return ok ? (Seal.s(5) + Seal.source()) : (Seal.s(6) + Seal.source());
-    }
-
     /** 检查点 3：每轮循环轻量判断，只用来在日志里标一行 */
     public static boolean round(Context c) {
         String h = sig(c);

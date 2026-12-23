@@ -4403,7 +4403,6 @@ public class MainActivity extends Activity {
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable ignored) {}
         kvRow(card2, "APP 版本", ver, true);
         card2.addView(divider());
-        kvRow(card2, "版本来源", Official.about(this), true);
         card2.addView(divider());
         kvRow(card2, "识图资源库", "17 个模板", true);
         c.addView(card2);
