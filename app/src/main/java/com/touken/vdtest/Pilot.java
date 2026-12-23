@@ -478,6 +478,8 @@ public class Pilot {
         boolean noPointWarned = false; /* 这轮已经提醒过一次“没判到战斗点” */
         long marchTapAt = 0;           /* 上一次点行軍的时间：没开自動行軍时每一步都要重按 */
         boolean armRound = false;      /* 本轮是否已完成过一次出陣：只有出陣过再回本丸才算一轮，回本丸后立刻解除，绝不重复计数 */
+        long lastTypingLog = 0;        /* 上一行“你在打字，整轮暂停”的时间：限流用 */
+        String endReason = null;       /* 循环靠 break 退出时记下真正原因，别再套用「12 小时上限」 */
         if (!booting) {
             cb.log("未勾选「登录本丸」→ 不推启动链，按当前画面直接开始"
                     + (LAST_PAGE.isEmpty() ? "" : "（当前看向：" + LAST_PAGE + "）"));
@@ -528,6 +530,18 @@ public class Pilot {
                     /* 抓不到帧就静默转圈的话，界面上看就是“点了没反应”，所以每 10 次必须留一行 */
                     if (step % 10 == 1) cb.log("第 " + step + " 步：抓不到虚拟屏画面（屏还没出图 / 游戏没在虚拟屏上）→ 等 800ms 再抓");
                     sleep(800);
+                    continue;
+                }
+                /* 你在别的 App 里打字（系统里真挂着输入法窗口）→ 整轮原地不动：
+                   不点、不计步、也不算「点了没变化」。否则会被当成「按钮点了没反应」，
+                   连着几次就自己停机了（v0.262 就是这么在本丸停下的）。 */
+                if (!VdService.APP_FG && core.imeShown()) {
+                    f.recycle();
+                    if (System.currentTimeMillis() - lastTypingLog > 4000) {
+                        lastTypingLog = System.currentTimeMillis();
+                        cb.log("键盘在前台（你在打字）→ 整轮暂停：不点、不计数，等你打完再继续");
+                    }
+                    sleep(400);
                     continue;
                 }
                 /* 对话框/演出优先跳过：本丸、行軍页、活动页，只要出现对话就把屏幕最下方点掉（用户规则，恒定生效） */
@@ -816,6 +830,7 @@ public class Pilot {
                 if (pageHits >= hitLimit) {
                     cb.log("「" + page + "」连续 " + pageHits + " 次没变化（" + String.format(Locale.US, "%.3f", hit.score)
                             + "）→ 不再重复点，可能是弹了面板/子菜单，先存图停下");
+                    endReason = "「" + page + "」连续 " + pageHits + " 次点了没变化（可能弹了面板/子菜单）";
                     String nm = "面板_"
                             + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
                     cb.log("  ↳ 已存图：" + core.saveFrame(f, nm) + "（把这张发我，我裁模板接下一步）");
@@ -1009,8 +1024,9 @@ public class Pilot {
             cb.log("自动驾驶出错：" + t);
         } finally {
             if (running) {
-                cb.log("自动驾驶结束：跑到 " + (RUN_LIMIT_MS / 3600000) + " 小时上限（正常刷图不会碰到，"
-                        + "真碰到了说明循环卡在某一页）");
+                cb.log("自动驾驶结束：" + (endReason != null ? endReason
+                        : "跑到 " + (RUN_LIMIT_MS / 3600000) + " 小时上限（正常刷图不会碰到，"
+                        + "真碰到了说明循环卡在某一页）"));
             } else {
                 cb.log("自动驾驶已停止（点了停止、或已跑满设定轮数、或按规则主动停机 —— 上面最后一条日志就是原因）");
             }
