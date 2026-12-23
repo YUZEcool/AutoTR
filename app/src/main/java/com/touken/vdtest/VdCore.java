@@ -428,7 +428,21 @@ public class VdCore {
      *   保留：模板/、模板底图/、流程.txt
      * 清完把「还剩下什么」原样带回日志，用户能直接看出哪些是保留下来的。
      */
+    /** 手动「清除缓存」：日志、截图、maps/ 和根下散文件全清（模板与流程.txt 保留） */
     public String cleanOutput() {
+        return cleanOutput(false);
+    }
+
+    /**
+     * 清空输出目录：
+     *   log/、shot/ 整目录内容清空（递归，含子目录里的残留）
+     *   目录根下散着的文件也删（日志、截图、临时文件），只留「流程.txt」
+     *   keepMaps=true 时不动 maps/（给「每 7 天自动清理」用，别把标定图顺手清掉）；
+     *   keepMaps=false 时连 maps/ 一起删（给设置页手动「清除缓存」用）
+     * 保留：模板/、模板底图/、流程.txt
+     * 清完把「还剩下什么」原样带回日志，用户能直接看出哪些是保留下来的。
+     */
+    public String cleanOutput(boolean keepMaps) {
         if (!shizukuReady()) return "自动清理跳过：Shizuku 未授权";
         try {
             String cmd = "D='" + OUT_DIR + "'; "
@@ -437,7 +451,7 @@ public class VdCore {
                     + "m=$(find \"$D/shot\" -type f 2>/dev/null | wc -l); "
                     + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
                     + "rm -rf \"$D/log\"/* \"$D/shot\"/* 2>/dev/null; "
-                    + "rm -rf \"$D/maps\" 2>/dev/null; "
+                    + (keepMaps ? "" : "rm -rf \"$D/maps\" 2>/dev/null; ")
                     + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' -delete 2>/dev/null; "
                     + "left=$(ls -1A \"$D\" 2>/dev/null | tr '\\n' '|'); "
                     + "echo \"CLEANED:$n:$m:$sz:$left\"";
@@ -451,8 +465,10 @@ public class VdCore {
             int kb = parseInt(v.length > 2 ? v[2] : "0");
             String left = v.length > 3 ? v[3].replace("|", "、").trim() : "";
             String keep = left.isEmpty() ? "" : "；目录里剩下的：" + left;
-            if (n == 0 && m == 0) return "自动清理：log/ 和 shot/ 本来就是空的" + keep;
-            return "自动清理完成：日志 " + n + " 个、截图 " + m + " 张，原占用 " + kb + " KB" + keep;
+            String mapsNote = keepMaps ? "（maps/ 里的标定图保留）" : "";
+            if (n == 0 && m == 0) return "自动清理：log/ 和 shot/ 本来就是空的" + mapsNote + keep;
+            return "自动清理完成：日志 " + n + " 个、截图 " + m + " 张，原占用 " + kb + " KB"
+                    + mapsNote + keep;
         } catch (Throwable t) {
             return "自动清理出错：" + t;
         }

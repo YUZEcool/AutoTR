@@ -218,7 +218,7 @@ public class MainActivity extends Activity {
             try {
                 Thread.sleep(600);
                 if (core == null) core = VdService.init(this);
-                VdService.logS(core.cleanOutput());
+                VdService.logS(core.cleanOutput(true));
                 getSharedPreferences(PREF, MODE_PRIVATE).edit()
                         .putLong(KEY_LAST_CLEAN, System.currentTimeMillis()).apply();
                 ui.post(this::refreshSettings);
@@ -4416,7 +4416,7 @@ public class MainActivity extends Activity {
         long last = getSharedPreferences(PREF, MODE_PRIVATE).getLong(KEY_LAST_CLEAN, 0);
         String days = last <= 0 ? "还没清过" :
                 ("上次清理 " + ((System.currentTimeMillis() - last) / (24L * 3600 * 1000)) + " 天前");
-        tvAutoCleanSub.setText("每 7 天清一次 · " + days);
+        tvAutoCleanSub.setText("每 7 天清一次，只清日志和截图 · " + days);
     }
 
     /* ======================= 开始 / 停止 ======================= */
