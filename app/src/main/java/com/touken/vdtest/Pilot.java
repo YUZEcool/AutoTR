@@ -166,6 +166,8 @@ public class Pilot {
     static long convLogAt = 0;
     static List<Matcher.Tpl> CONV_TPL = new ArrayList<>();
     static List<Matcher.Tpl> MARCH_TPL = new ArrayList<>();
+    /** 「帰城」确认框标题模板（assets/tpl/帰城确认.png），只在回本丸路上用：认出就点「はい」 */
+    static List<Matcher.Tpl> HOME_OK = new ArrayList<>();
     /** 旗子模板（assets/tpl/旗_全屏.png），loop 开始时填好，供 flagWatch 用 */
     static List<Matcher.Tpl> FLAG_TPL = new ArrayList<>();
 
@@ -511,6 +513,8 @@ public class Pilot {
         for (Matcher.Tpl t : tpls) if ("会話".equals(t.name)) CONV_TPL.add(t);
         MARCH_TPL = new ArrayList<>();
         for (Matcher.Tpl t : tpls) if ("行軍".equals(t.name)) MARCH_TPL.add(t);
+        HOME_OK = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) if ("帰城确认".equals(t.name)) HOME_OK.add(t);
         List<Matcher.Tpl> marchCore = new ArrayList<>();
         List<Matcher.Tpl> injTpls = new ArrayList<>();
         for (Matcher.Tpl t : tpls) {
@@ -521,7 +525,7 @@ public class Pilot {
         /* 页面识别用的模板：剔掉「旗」「旗_全屏」。旗子是地图上的标记，不是页面，
            留在页面集合里会出现“旗子认出来了但流程表没动作 → 停机”这种情况（v0.241 实测踩过）。 */
         List<Matcher.Tpl> pageTpls = new ArrayList<>();
-        for (Matcher.Tpl t : tpls) if (!t.name.startsWith("旗")) pageTpls.add(t);
+        for (Matcher.Tpl t : tpls) if (!t.name.startsWith("旗") && !"帰城确认".equals(t.name)) pageTpls.add(t);
         cb.log("快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + pageTpls.size() + " 张");
         cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH
                     + "，最多跑 " + (RUN_LIMIT_MS / 3600000) + " 小时（随时点停止）");
@@ -547,6 +551,23 @@ public class Pilot {
                 /* 不再按「键盘弹着」整轮停手：注入只打到虚拟屏，干扰最多是焦点层面，
                    而停手会让你切去用手机时整场不动（v0.268/0.269 的教训）。
                    现在一律照跑：该点就点、该计数就计数。 */
+                /* 回本丸路上会弹「帰城（本丸へ帰城しますか？）」确认框：いいえ / はい 两个按钮。
+                   这一框盖在行軍页上，行軍按钮还在画面右下能认出来，旧逻辑会一直去点行軍（被弹窗吞掉），
+                   90 秒后按「回本丸超时」停机。所以先专门认这框，认出就点「はい」。
+                   放在 skipDialog 之前：这一框点「点屏幕最下方」没用（最下方在弹窗外，会被挡住）。 */
+                if (homing && !HOME_OK.isEmpty()) {
+                    Matcher.Hit hc = pick(Matcher.allIn(f, HOME_OK, S, 0.36, 0.14, 0.64, 0.34), "帰城确认");
+                    if (hc != null && hc.score >= TH) {
+                        int hx = (int) Math.round(0.5924 * core.curWidth());
+                        int hy = (int) Math.round(0.7125 * core.curHeight());
+                        cb.log(String.format(Locale.US,
+                                "  ↳ 回本丸路上认出「帰城」确认框 %.3f → 点「はい」(%d,%d)", hc.score, hx, hy));
+                        core.tapAt(hx, hy);
+                        f.recycle();
+                        sleep(1500);
+                        continue;
+                    }
+                }
                 /* 对话框/演出优先跳过：本丸、行軍页、活动页，只要出现对话就把屏幕最下方点掉（用户规则，恒定生效） */
                 if (skipDialog(f, core, cb)) {
                     f.recycle();
