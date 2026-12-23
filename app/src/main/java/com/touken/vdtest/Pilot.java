@@ -134,6 +134,8 @@ public class Pilot {
             {0.236, 0.512}, {0.427, 0.512}, {0.617, 0.512}, {0.808, 0.512}};
     /** 当前选中的时代（0~7）/ 地图（0~3）；start() 时从 vd_pref 读一次，改了设置要重开自动驾驶 */
     public static int ERA = 0, MAP = 0;
+    /** 设置里读到的原始下标（夹取前），只用于日志核对 */
+    static int ERA_RAW = 0, MAP_RAW = 0;
     /** 出阵区域：0=過去（默认，点 過去 页签）、1=異去（点 異去 页签） */
     public static int MODE = 0;
     /** 战斗连点：开关 tap_auto、间隔 tap_gap（秒，界面 0.1~5）；认不出又画面在动时就按这个间隔点屏幕底部 */
@@ -203,39 +205,82 @@ public class Pilot {
         }
     }
 
+    /**
+     * 读设置。
+     * 界面里所有数值框都是按 float 存的（包括「战斗点次数」「循环几次」这种整数项），
+     * 以前这里用 getInt 读，一个 ClassCastException 就把整个 try 块炸掉，
+     * catch 又把 时代/地图 悄悄打回第 1 张 —— 结果就是你设了 8-4，跑的却是 1-1。
+     * 所以统一走这三个容错函数：int / float / long / boolean / 字符串 都能读。
+     */
+    static int gi(android.content.SharedPreferences sp, String k, int def) {
+        Object o;
+        try { o = sp.getAll().get(k); } catch (Throwable t) { return def; }
+        if (o == null) return def;
+        if (o instanceof Integer) return (Integer) o;
+        if (o instanceof Float) return Math.round((Float) o);
+        if (o instanceof Long) return ((Long) o).intValue();
+        if (o instanceof Boolean) return ((Boolean) o) ? 1 : 0;
+        try { return (int) Math.round(Double.parseDouble(String.valueOf(o).trim())); } catch (Throwable t) { return def; }
+    }
+
+    static float gf(android.content.SharedPreferences sp, String k, float def) {
+        Object o;
+        try { o = sp.getAll().get(k); } catch (Throwable t) { return def; }
+        if (o == null) return def;
+        if (o instanceof Float) return (Float) o;
+        if (o instanceof Integer) return (Integer) o;
+        if (o instanceof Long) return ((Long) o).floatValue();
+        if (o instanceof Boolean) return ((Boolean) o) ? 1f : 0f;
+        try { return Float.parseFloat(String.valueOf(o).trim()); } catch (Throwable t) { return def; }
+    }
+
+    static boolean gb(android.content.SharedPreferences sp, String k, boolean def) {
+        Object o;
+        try { o = sp.getAll().get(k); } catch (Throwable t) { return def; }
+        if (o == null) return def;
+        if (o instanceof Boolean) return (Boolean) o;
+        if (o instanceof Integer) return ((Integer) o) != 0;
+        if (o instanceof Float) return ((Float) o) != 0f;
+        String v = String.valueOf(o).trim();
+        return "true".equalsIgnoreCase(v) || "1".equals(v);
+    }
+
     public static void start(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb) {
         if (running) { cb.log("自动驾驶已经在跑了"); return; }
         if (core == null || core.getDisplayId() < 0) { cb.log("先建屏再开自动驾驶"); return; }
         try {
             android.content.SharedPreferences sp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
             /* 出阵区域决定点 過去 还是 異去 页签，也决定时代/地图用哪一套卡坐标 */
-            MODE = sp.getInt("mode", 0) == 1 ? 1 : 0;
-            ERA = Math.max(0, Math.min(eraCards().length - 1, sp.getInt(MODE == 1 ? "era_ikyo" : "era", 0)));
-            MAP = Math.max(0, Math.min(mapCards().length - 1, sp.getInt(MODE == 1 ? "map_ikyo" : "map", 0)));
-            int[] WTS = {45, 60, 90, 120};
-            BOOT_TIMEOUT_SEC = WTS[Math.max(0, Math.min(WTS.length - 1, sp.getInt("wake_timeout", 0)))];
-            /* 唤醒方式：0=启动游戏（只打开），1=登录本丸（打开并推到本丸） */
-            int wm = sp.getInt("wake_mode", 1);
-            BOOT_PUSH = sp.getBoolean("wake_on", true) && (wm != 0);
-            /* 勾选键跟界面一致按「页序号」存：0=开始唤醒（wake_on）、1=部队出阵 … 7=本丸资产。
-               以前这里从 1 开始读，把「部队出阵」错读成了「限时活动」，所以勾了也当没勾。 */
-            CHK[0] = sp.getBoolean("wake_on", true);
-            for (int i = 1; i <= 7; i++) CHK[i] = sp.getBoolean("chk_" + i, false);
-            TEAM = Math.max(0, Math.min(4, sp.getInt("team", 0)));
-            CHG_ON = sp.getBoolean("chg_cap", true);
-            CHG_EVERY = Math.max(1, Math.min(99, sp.getInt("chg_every", 1)));
-            KASOU = sp.getInt("kasou_policy", 0) == 1 ? 1 : 0;
-            PT_GOAL = Math.max(1, Math.min(200, sp.getInt("battle_points", 20)));
-            ROUND_REST = Math.max(0, Math.min(60, sp.getInt("round_rest", 1)));
-            LOOP_TIMES = Math.max(0, Math.min(999, sp.getInt("loop_times", 2)));
-            TAP_AUTO = sp.getBoolean("tap_auto", true);
-            try {
-                float gap = sp.getFloat("tap_gap", 0.5f);
-                TAP_GAP_MS = Math.max(100, Math.min(5000, (long) (gap * 1000)));
-            } catch (Throwable t) {
-                TAP_GAP_MS = 500;
+            MODE = gi(sp, "mode", 0) == 1 ? 1 : 0;
+            int rawEra = gi(sp, MODE == 1 ? "era_ikyo" : "era", 0);
+            int rawMap = gi(sp, MODE == 1 ? "map_ikyo" : "map", 0);
+            ERA_RAW = rawEra; MAP_RAW = rawMap;
+            ERA = Math.max(0, Math.min(eraCards().length - 1, rawEra));
+            MAP = Math.max(0, Math.min(mapCards().length - 1, rawMap));
+            if (rawEra != ERA || rawMap != MAP) {
+                cb.log("⚠ 时代/地图参数越界（era=" + rawEra + "、map=" + rawMap + "）→ 已夹到第 "
+                        + (ERA + 1) + " 张 / 第 " + (MAP + 1) + " 张");
             }
+            int[] WTS = {45, 60, 90, 120};
+            BOOT_TIMEOUT_SEC = WTS[Math.max(0, Math.min(WTS.length - 1, gi(sp, "wake_timeout", 0)))];
+            /* 唤醒方式：0=启动游戏（只打开），1=登录本丸（打开并推到本丸） */
+            int wm = gi(sp, "wake_mode", 1);
+            BOOT_PUSH = gb(sp, "wake_on", true) && (wm != 0);
+            /* 勾选键跟界面一致按「页序号」存：0=开始唤醒（wake_on）、1=部队出阵 … 7=本丸资产。 */
+            CHK[0] = gb(sp, "wake_on", true);
+            for (int i = 1; i <= 7; i++) CHK[i] = gb(sp, "chk_" + i, false);
+            TEAM = Math.max(0, Math.min(4, gi(sp, "team", 0)));
+            CHG_ON = gb(sp, "chg_cap", true);
+            CHG_EVERY = Math.max(1, Math.min(99, gi(sp, "chg_every", 1)));
+            KASOU = gi(sp, "kasou_policy", 0) == 1 ? 1 : 0;
+            PT_GOAL = Math.max(1, Math.min(200, gi(sp, "battle_points", 20)));
+            ROUND_REST = Math.max(0, Math.min(60, gi(sp, "round_rest", 1)));
+            LOOP_TIMES = Math.max(0, Math.min(999, gi(sp, "loop_times", 2)));
+            TAP_AUTO = gb(sp, "tap_auto", true);
+            long gapMs = Math.round(gf(sp, "tap_gap", 0.5f) * 1000);
+            TAP_GAP_MS = Math.max(100, Math.min(5000, gapMs));
         } catch (Throwable t) {
+            cb.log("⚠ 读设置出错：" + t + " → 全部按默认值跑（这时请把日志发我，不要直接开刷）");
             MODE = 0; ERA = 0; MAP = 0;
         }
         SORTIE_CNT = 0;
@@ -276,6 +321,7 @@ public class Pilot {
                 + " → 部隊選択 → 编成（换队长）→ いざ出陣 → 行軍 → 陣形選択 → 战斗 → 回城 → 轮间休息");
         cb.log("作战目标：出阵区域「" + (MODE == 1 ? "異去" : "過去") + "」／时代第 " + (ERA + 1)
                 + " 张卡 / 地图第 " + (MAP + 1) + " 张卡 / 部队第 " + (TEAM + 1) + " 队"
+                + "（设置里读到的原始值 era=" + ERA_RAW + "、map=" + MAP_RAW + "）"
                 + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
         cb.log(CHG_ON
                 ? "换队长：出阵前按気力换（每 " + CHG_EVERY + " 次出阵换一次，第 1 次出阵必换）"

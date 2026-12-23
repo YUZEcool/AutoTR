@@ -2345,9 +2345,11 @@ public class MainActivity extends Activity {
         for (String spec : CFG_SPEC) {
             String[] t = spec.split(":");
             String k = t[0];
-            if (t[1].equals("b")) sb.append(k).append('=').append(sp.getBoolean(k, t[2].equals("true")));
-            else if (t[1].equals("i")) sb.append(k).append('=').append(sp.getInt(k, Integer.parseInt(t[2])));
-            else sb.append(k).append('=').append(sp.getFloat(k, Float.parseFloat(t[2])));
+            /* 一律走 Pilot 的容错读取：界面数值按 float 存、有些键历史上存过 int，
+               直接 getInt 会抛 ClassCastException，把整份配置的快照搞坏 */
+            if (t[1].equals("b")) sb.append(k).append('=').append(Pilot.gb(sp, k, t[2].equals("true")));
+            else if (t[1].equals("i")) sb.append(k).append('=').append(Pilot.gi(sp, k, Integer.parseInt(t[2])));
+            else sb.append(k).append('=').append(Pilot.gf(sp, k, Float.parseFloat(t[2])));
             sb.append(';');
         }
         return sb.toString();
