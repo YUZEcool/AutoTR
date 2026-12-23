@@ -3918,7 +3918,7 @@ public class MainActivity extends Activity {
             View ch = logScroll.getChildAt(0);
             int gap = ch == null ? 0 : ch.getBottom() - (logScroll.getHeight() + y);
             logAtBottom = gap <= dp(24);
-            updateLogJumpBtn();
+            if (!logRefreshing) updateLogJumpBtn();
         });
         logWrap.addView(logScroll);
 
@@ -4193,22 +4193,31 @@ public class MainActivity extends Activity {
 
     private TextView btnLogLatest;
     private boolean logAtBottom = true;
+    /* 正在刷新日志文本：这期间布局还没落定，算出来的「离底多远」是中间态，
+       不要去显示浮标，否则贴在底部的时候每来一条新日志都会闪一下 */
+    private boolean logRefreshing = false;
 
     private void refreshLogText() {
         if (tvLog == null) return;
         int keepY = logScroll == null ? 0 : logScroll.getScrollY();
+        logRefreshing = true;
         tvLog.setText(VdService.dump());
-        if (logScroll == null) return;
+        if (logScroll == null) { logRefreshing = false; return; }
         logScroll.post(() -> {
             if (logAtBottom) logScroll.fullScroll(View.FOCUS_DOWN);
             else logScroll.scrollTo(0, keepY);   /* 用户在上翻：原地不动，别拽回底部 */
-            updateLogJumpBtn();
+            /* 滚动落定后再解除屏蔽并按最终位置判一次，避免中间态让浮标闪 */
+            logScroll.post(() -> {
+                logRefreshing = false;
+                updateLogJumpBtn();
+            });
         });
     }
 
     /** 右下角「↓ 最新」：下面还有没看的新内容才显示 */
     private void updateLogJumpBtn() {
         if (btnLogLatest == null || logScroll == null) return;
+        if (logRefreshing) return;   /* 刷新中间态不算数 */
         View ch = logScroll.getChildAt(0);
         if (ch == null) { btnLogLatest.setVisibility(View.GONE); return; }
         int gap = ch.getBottom() - (logScroll.getHeight() + logScroll.getScrollY());
