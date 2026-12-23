@@ -172,6 +172,9 @@ public class Pilot {
     static final double[] P_HOME = {0.9531, 0.6203};
     static final double[] P_HEAL = {0.8484, 0.6203};
     static int PT_GOAL = 20, ROUND_REST = 1, LOOP_TIMES = 2;
+    /** 单次「开始」最长跑多久：只当保险丝，正常靠轮数/用户点停止收尾（以前写死 240 秒，
+        8-4 打几个战斗点就到点，日志里又没有一行说明，看起来就是“莫名其妙停了”） */
+    static final long RUN_LIMIT_MS = 12L * 3600_000L;
     static int PT_DONE = 0, ROUND_DONE = 0;
     /** 刀装不全警告：0=照常出阵（点右）、1=取消并暂停（点左后停机） */
     static int KASOU = 0;
@@ -450,13 +453,14 @@ public class Pilot {
         List<Matcher.Tpl> pageTpls = new ArrayList<>();
         for (Matcher.Tpl t : tpls) if (!t.name.startsWith("旗")) pageTpls.add(t);
         cb.log("快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + pageTpls.size() + " 张");
-        cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH + "，最长 240 秒");
+        cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH
+                    + "，最多跑 " + (RUN_LIMIT_MS / 3600000) + " 小时（随时点停止）");
         /* 来源水印：官方包只多这一行字，不改变任何流程；被重新打包的包会在这里露出来 */
         try {
             cb.log(Official.stamp(ctx));
         } catch (Throwable ignored) {}
         try {
-            while (running && System.currentTimeMillis() - t0 < 240_000) {
+            while (running && System.currentTimeMillis() - t0 < RUN_LIMIT_MS) {
                 /* 勾选闸门：没勾「部队出阵」就只做唤醒，唤醒完成立刻停下 */
                 if (!CHK[1] && !booting) {
                     cb.log("勾选里没有「部队出阵」→ 唤醒已完成，停在这里（不点目録、不刷图）");
@@ -919,6 +923,12 @@ public class Pilot {
         } catch (Throwable t) {
             cb.log("自动驾驶出错：" + t);
         } finally {
+            if (running) {
+                cb.log("自动驾驶结束：跑到 " + (RUN_LIMIT_MS / 3600000) + " 小时上限（正常刷图不会碰到，"
+                        + "真碰到了说明循环卡在某一页）");
+            } else {
+                cb.log("自动驾驶已停止（点了停止、或已跑满设定轮数、或按规则主动停机 —— 上面最后一条日志就是原因）");
+            }
             running = false;
         }
     }
@@ -1054,10 +1064,20 @@ public class Pilot {
         if (f == null) return false;
         Matcher.Hit h = bestHit(Matcher.allIn(f, FLAG_FULL, S, 0, 0, 1, 1));
         boolean full = true;
+        double fullScore = h == null ? -1 : h.score;
         if (h == null || h.score < 0.75) {
             /* 全屏那套没命中，再按小地图那套在行軍页右上那块找（自動行軍开不了时只有这块） */
             h = bestHit(Matcher.allIn(f, FLAG_MINI, S, 0.58, 0.08, 1.0, 0.62));
-            if (h == null || h.score < 0.70) return false;
+            if (h == null || h.score < 0.70) {
+                long nowF = System.currentTimeMillis();
+                if (fullScore >= 0.55 && nowF - flagLogAt > 2000) {
+                    flagLogAt = nowF;
+                    cb.log(String.format(Locale.US,
+                            "  ↳ 地图：看到疑似旗子 %.3f（未达 0.75，先不判战斗点）@(%d,%d)",
+                            fullScore, h == null ? -1 : h.cx(), h == null ? -1 : h.cy()));
+                }
+                return false;
+            }
             full = false;
         }
         double[][] tab = full ? NODES_FULL : NODES_MINI;
