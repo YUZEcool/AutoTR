@@ -162,8 +162,14 @@ public class VdService extends Service {
 
         cleanupOldDownloads();
         log("===== 本次运行开始 =====");
-        /* 屏幕常亮：服务启动就接管，不等开黑屏。60 秒自动锁屏会让虚拟屏停渲染、游戏暂停后不自己恢复 */
-        screenOn();
+        /* 屏幕常亮：只有任务在跑（或熄屏挂机）时才接管；没跑任务就只做一件事 ——
+           把旧版本留下的「永不熄屏」修回正常值，别让用户待机时等不到自动锁屏。 */
+        if (Pilot.running) {
+            screenOn();
+        } else {
+            log("服务启动：没有任务在跑 → 不占屏幕常亮、不改自动锁屏时间");
+            repairStuckTimeout();
+        }
         log("常驻服务已启动，端口 " + PORT);
         startServer();
         startHeartbeat();
@@ -225,13 +231,12 @@ public class VdService extends Service {
     private void screenOn() {
         try {
             if (core != null) {
-                /* 先记下用户本来的自动锁屏时间，退出时按原值还原，不把「永不锁屏」留给用户 */
-                if (origTimeout == null) {
-                    String o = VdCore.oneLine(core.sh("settings get system screen_off_timeout"));
-                    o = o == null ? "" : o.trim();
-                    origTimeout = (o.isEmpty() || o.contains("null")) ? "60000" : o;
-                    log("记下原自动锁屏时间：" + origTimeout + "ms（后台运行/关服务时还原）");
-                }
+                /* 先记下用户本来的自动锁屏时间，退出时按原值还原，不把「永不锁屏」留给用户。
+                   注意两个坑（v0.252 日志实锤）：
+                   1) oneLine 会带「[0] 」前缀，直接拼进 settings put 是非法参数，写不进去；
+                   2) 旧版本可能已经把系统值改成 2147483647（永不熄屏），这时读到的「原值」是假的，
+                      再还原回去等于永远不熄屏 —— 所以超过 1 天的值一律不认。 */
+                if (origTimeout == null) origTimeout = resolveOrigTimeout();
                 core.sh("settings put system screen_off_timeout 2147483647");
             }
             if (screenWl == null) {
@@ -260,9 +265,86 @@ public class VdService extends Service {
             } catch (Throwable ignored) {}
         }
         try { if (screenWl != null && screenWl.isHeld()) screenWl.release(); } catch (Throwable ignored) {}
-        try { if (core != null) core.sh("settings put system screen_off_timeout "
-                + (origTimeout == null ? "60000" : origTimeout)); } catch (Throwable ignored) {}
-        log("屏幕常亮已交还系统（自动锁屏时间恢复 " + (origTimeout == null ? "60000" : origTimeout) + "ms）");
+        restoreTimeout();
+        log("屏幕常亮已交还系统");
+    }
+
+    private static final String PREF = "vd_pref";
+    private static final String KEY_ORIG_TO = "orig_screen_timeout";
+    /** 自动锁屏时间超过 1 天，就一定不是用户自己设的（是我们以前写的「永不」），不能当原值 */
+    private static final long TO_MAX_SANE = 86400000L;
+
+    /** 把 oneLine 输出（可能带「[0] 」前缀/报错文本/null）洗成一个可信的自动锁屏毫秒数，不可信返回 null */
+    private static String saneTimeout(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        if (s.isEmpty()) return null;
+        int rb = s.indexOf(']');           /* 去掉 "oneLine" 的 "[0] " 前缀 */
+        if (s.charAt(0) == '[' && rb > 0) s = s.substring(rb + 1).trim();
+        if (!s.matches("\\d+")) return null;   /* null / Exception / 报错文本一律不要 */
+        long v;
+        try { v = Long.parseLong(s); } catch (Throwable t) { return null; }
+        if (v <= 0 || v > TO_MAX_SANE) return null;
+        return String.valueOf(v);
+    }
+
+    /** 原自动锁屏时间：读系统值 → 不可信就看上次存下的 → 都没有就用 60 秒 */
+    private String resolveOrigTimeout() {
+        String sys = null;
+        try { sys = saneTimeout(VdCore.oneLine(core.sh("settings get system screen_off_timeout"))); } catch (Throwable ignored) {}
+        String saved = null;
+        try {
+            saved = getSharedPreferences(PREF, MODE_PRIVATE).getString(KEY_ORIG_TO, null);
+            saved = saneTimeout(saved);
+        } catch (Throwable ignored) {}
+        String use;
+        if (sys != null) { use = sys; }
+        else if (saved != null) {
+            use = saved;
+            log("系统里的自动锁屏时间是「永不/异常」（" + VdCore.oneLine(core.sh(
+                    "settings get system screen_off_timeout")) + "），按上次记下的 " + use + "ms 还原");
+        } else {
+            use = "60000";
+            log("系统里的自动锁屏时间是「永不/异常」，也没有历史记录 → 按默认 60 秒还原");
+        }
+        try { getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KEY_ORIG_TO, use).apply(); } catch (Throwable ignored) {}
+        log("记下原自动锁屏时间：" + use + "ms（后台运行/关服务/停止任务时按它还原）");
+        return use;
+    }
+
+    /** 没跑任务时：系统里如果还是旧版本留下的「永不熄屏」，修回正常值 */
+    private void repairStuckTimeout() {
+        if (core == null) return;
+        String raw = null;
+        try { raw = VdCore.oneLine(core.sh("settings get system screen_off_timeout")); } catch (Throwable ignored) {}
+        if (saneTimeout(raw) != null) {
+            log("系统自动锁屏时间正常（" + raw + "），不动它");
+            return;
+        }
+        log("发现系统自动锁屏时间是「永不/异常」（" + raw + "）——旧版本留下的，现在修回正常值");
+        restoreTimeout();
+    }
+
+    /** 真正把自动锁屏时间写回系统，并回读校验，写失败/写不进去都要在日志里说清楚 */
+    private void restoreTimeout() {
+        if (core == null) return;
+        if (origTimeout == null) origTimeout = resolveOrigTimeout();
+        try {
+            core.sh("settings put system screen_off_timeout " + origTimeout);
+        } catch (Throwable t) {
+            log("还原自动锁屏时间失败：" + t);
+            return;
+        }
+        String now = null;
+        try { now = saneTimeout(VdCore.oneLine(core.sh("settings get system screen_off_timeout"))); } catch (Throwable ignored) {}
+        String raw = null;
+        try { raw = VdCore.oneLine(core.sh("settings get system screen_off_timeout")); } catch (Throwable ignored) {}
+        if (origTimeout.equals(now)) {
+            log("自动锁屏时间已还原为 " + now + "ms，手机可正常待机熄屏");
+        } else {
+            log("⚠ 自动锁屏时间还原没生效：想写 " + origTimeout + "ms，系统现在还是 "
+                    + (raw == null ? "读不到" : raw));
+        }
     }
 
     /**
@@ -272,8 +354,7 @@ public class VdService extends Service {
      */
     private void yieldScreen() {
         try { if (screenWl != null && screenWl.isHeld()) screenWl.release(); } catch (Throwable ignored) {}
-        try { if (core != null) core.sh("settings put system screen_off_timeout "
-                + (origTimeout == null ? "60000" : origTimeout)); } catch (Throwable ignored) {}
+        restoreTimeout();
         log("后台运行：已交还屏幕常亮（真机能正常自动锁屏），只保留 CPU 唤醒锁跑虚拟屏");
     }
 
@@ -322,8 +403,7 @@ public class VdService extends Service {
         new Thread(() -> {
             try {
                 i.yieldScreen();
-                i.log("任务已停止：自动锁屏恢复系统设置（"
-                        + (origTimeout == null ? "60000" : origTimeout) + "ms），手机可正常待机熄屏");
+                i.log("任务已停止：屏幕已交还系统");
             } catch (Throwable t) { i.log("停止任务后交还屏幕失败：" + t); }
         }, "screen-off-task").start();
     }
