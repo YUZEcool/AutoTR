@@ -3279,27 +3279,50 @@ public class MainActivity extends Activity {
         int curMode = sp.getInt("mode", 0);
         tgt.fill(curMode);
 
-        /* 卡片：出阵区域 */
+        /* 卡片：出阵区域（跟「活动选择」一样：左边标题，右边当前值带 ▾，点了弹列表单选） */
         LinearLayout cMode = subCard();
-        cMode.addView(cardTitle("出阵区域"));
         LinearLayout mrow = new LinearLayout(this);
         mrow.setOrientation(LinearLayout.HORIZONTAL);
-        final TextView[] modeB = new TextView[2];
-        String[] modes = {"過去", "異去"};
-        for (int i = 0; i < 2; i++) {
-            final int idx = i;
-            TextView b = chip(modes[i]);
-            b.setOnClickListener(v -> {
-                for (int k = 0; k < 2; k++) paintChipBtn(modeB[k], k == idx);
-                sp.edit().putInt("mode", idx).apply();
-                saveSortie("出阵区域", modes[idx]);
-                tgt.fill(idx);   /* 過去 8 个时代，異去 只有 2 个，整套重画 */
-            });
-            modeB[i] = b;
-            mrow.addView(b);
-        }
-        for (int k = 0; k < 2; k++) paintChipBtn(modeB[k], k == curMode);
+        mrow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView mLabel = new TextView(this);
+        mLabel.setText("出阵区域");
+        mLabel.setTextSize(13);
+        mLabel.setTypeface(null, Typeface.BOLD);
+        mLabel.setTextColor(C_TITLE);
+        mLabel.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        mrow.addView(mLabel);
+
+        final String[] modes = {"過去", "異去"};
+        final int curMode2 = Math.max(0, Math.min(1, sp.getInt("mode", 0)));
+        final TextView modeVal = new TextView(this);
+        modeVal.setText(modes[curMode2] + "  ▾");
+        modeVal.setTextSize(13);
+        modeVal.setTypeface(null, Typeface.BOLD);
+        modeVal.setTextColor(C_MAIN_D);
+        modeVal.setSingleLine(true);
+        modeVal.setGravity(Gravity.CENTER_VERTICAL);
+        modeVal.setPadding(dp(6), dp(6), dp(2), dp(6));
+        mrow.addView(modeVal);
         cMode.addView(mrow);
+
+        modeVal.setOnClickListener(v -> {
+            int now = Math.max(0, Math.min(1, sp.getInt("mode", 0)));
+            String[] items = new String[modes.length];
+            for (int i = 0; i < modes.length; i++) {
+                items[i] = modes[i] + (i == now ? "（当前）" : "");
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("选择出阵区域")
+                    .setItems(items, (d, which) -> {
+                        modeVal.setText(modes[which] + "  ▾");
+                        sp.edit().putInt("mode", which).apply();
+                        saveSortie("出阵区域", modes[which]);
+                        tgt.fill(which);   /* 過去 8 个时代，異去 只有 2 个，整套重画 */
+                    })
+                    .show();
+        });
         p.addView(cMode);
         p.addView(cEra);
         p.addView(cMap);
