@@ -352,6 +352,34 @@ public class VdCore {
                 "dumpsys display | grep -E 'DisplayDeviceInfo|mDisplayId=' | head -12")));
 
         if (!ok) L("am start 没成功（返回码不是 0），这一步就得换 VDM（虚拟设备）那档");
+
+        /* 私有屏的第二个风险：游戏拉起来了，但 shell 的点击注入被系统拒（屏没对外公开，注入被挡）。
+           这种最坑 —— 画面正常出、循环照跑，但一下都点不动。所以拉起后立刻做一次极边缘的安全点击自检，
+           注入被拒就直接退公有屏重来，保证循环里的点击一定生效。 */
+        if (ok && privateDisplay) {
+            String probe = oneLine0(sh("input -d " + displayId + " tap 6 6"));
+            String low = probe == null ? "" : probe.toLowerCase();
+            boolean inj = !(low.contains("error") || low.contains("exception") || low.contains("permission")
+                    || low.contains("denied") || low.contains("not found"));
+            L("私有屏注入自检：点(6,6) → " + (probe == null || probe.trim().isEmpty() ? "正常（无输出）" : probe)
+                    + " → " + (inj ? "注入可用" : "注入被拒"));
+            if (!inj) {
+                L("私有屏点不动，退回公有屏重建后重拉（先保循环能点，黑卡问题后面再想办法）");
+                if (recreateAsPublic()) {
+                    L("公有屏重拉 → " + oneLine0(sh("am start --display " + displayId
+                            + " --activity-exclude-from-recents -f 0x10800000 -n " + component)));
+                    try { Thread.sleep(2500); } catch (Throwable ignored) {}
+                    String p2 = oneLine0(sh("input -d " + displayId + " tap 6 6"));
+                    String l2 = p2 == null ? "" : p2.toLowerCase();
+                    L("公有屏注入自检 → " + (p2 == null || p2.trim().isEmpty() ? "正常（无输出）" : p2));
+                    if (l2.contains("error") || l2.contains("exception") || l2.contains("permission")) {
+                        L("公有屏也点不动，这就不是屏的问题了，得看 Shizuku 授权");
+                    }
+                }
+            }
+        }
+
+        if (!ok) { /* 上面已经打过原因 */ }
         else {
             /* 核对「最近任务」里到底还挂着没有：0 次=没登记，能直接看到就说明这条路没生效 */
             String rec = oneLine0(sh("dumpsys activity recents | grep -c " + GAME_PKG));
