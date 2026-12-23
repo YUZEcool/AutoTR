@@ -3903,11 +3903,44 @@ public class MainActivity extends Activity {
         tvLog.setLineSpacing(dp(2), 1f);
         tvLog.setPadding(dp(2), dp(10), dp(2), dp(2));
 
-        logScroll = new ScrollView(this);
-        logScroll.setLayoutParams(new LinearLayout.LayoutParams(
+        /* 日志区：ScrollView + 右下角「↓ 最新」浮标。
+           用户往上翻看历史时不能被新日志拽回底部；想回底部点浮标一次到位。 */
+        FrameLayout logWrap = new FrameLayout(this);
+        logWrap.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        logScroll = new ScrollView(this);
+        logScroll.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         logScroll.addView(tvLog);
-        c.addView(logScroll);
+        logScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> {
+            View ch = logScroll.getChildAt(0);
+            int gap = ch == null ? 0 : ch.getBottom() - (logScroll.getHeight() + y);
+            logAtBottom = gap <= dp(24);
+            updateLogJumpBtn();
+        });
+        logWrap.addView(logScroll);
+
+        btnLogLatest = new TextView(this);
+        btnLogLatest.setText("↓ 最新");
+        btnLogLatest.setTextSize(11);
+        btnLogLatest.setGravity(Gravity.CENTER);
+        btnLogLatest.setPadding(dp(12), dp(7), dp(12), dp(7));
+        GradientDrawable jg = new GradientDrawable();
+        jg.setCornerRadius(dp(14));
+        jg.setColor(0xFFF7D6DE);
+        btnLogLatest.setBackground(jg);
+        btnLogLatest.setTextColor(0xFFB24854);
+        btnLogLatest.setVisibility(View.GONE);
+        btnLogLatest.setOnClickListener(v -> jumpLogLatest());
+        FrameLayout.LayoutParams jlp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        jlp.setMargins(0, 0, dp(10), dp(10));
+        btnLogLatest.setLayoutParams(jlp);
+        logWrap.addView(btnLogLatest);
+
+        c.addView(logWrap);
         logCard = c;
         return c;
     }
@@ -4157,10 +4190,37 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private TextView btnLogLatest;
+    private boolean logAtBottom = true;
+
     private void refreshLogText() {
         if (tvLog == null) return;
+        int keepY = logScroll == null ? 0 : logScroll.getScrollY();
         tvLog.setText(VdService.dump());
-        if (logScroll != null) logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        if (logScroll == null) return;
+        logScroll.post(() -> {
+            if (logAtBottom) logScroll.fullScroll(View.FOCUS_DOWN);
+            else logScroll.scrollTo(0, keepY);   /* 用户在上翻：原地不动，别拽回底部 */
+            updateLogJumpBtn();
+        });
+    }
+
+    /** 右下角「↓ 最新」：下面还有没看的新内容才显示 */
+    private void updateLogJumpBtn() {
+        if (btnLogLatest == null || logScroll == null) return;
+        View ch = logScroll.getChildAt(0);
+        if (ch == null) { btnLogLatest.setVisibility(View.GONE); return; }
+        int gap = ch.getBottom() - (logScroll.getHeight() + logScroll.getScrollY());
+        btnLogLatest.setVisibility(gap > dp(24) ? View.VISIBLE : View.GONE);
+    }
+
+    private void jumpLogLatest() {
+        if (logScroll == null) return;
+        logAtBottom = true;
+        logScroll.post(() -> {
+            logScroll.fullScroll(View.FOCUS_DOWN);
+            updateLogJumpBtn();
+        });
     }
 
     private long lastLogAt = 0;
