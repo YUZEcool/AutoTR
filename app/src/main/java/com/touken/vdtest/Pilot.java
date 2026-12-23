@@ -183,6 +183,9 @@ public class Pilot {
         8-4 打几个战斗点就到点，日志里又没有一行说明，看起来就是“莫名其妙停了”） */
     static final long RUN_LIMIT_MS = 12L * 3600_000L;
     static int PT_DONE = 0, ROUND_DONE = 0;
+    /* 本轮交叉核对用：看到几次「戦闘結果」、计了哪些节点。两者差得多就说明有战斗没计到点。 */
+    static int battleSeen = 0;
+    static StringBuilder ptNodes = new StringBuilder();
     /** 刀装不全警告：0=照常出阵（点右）、1=取消并暂停（点左后停机） */
     static int KASOU = 0;
     static boolean TAP_AUTO = true;
@@ -291,6 +294,8 @@ public class Pilot {
         }
         SORTIE_CNT = 0;
         PT_DONE = 0;
+        battleSeen = 0;
+        ptNodes.setLength(0);
         ROUND_DONE = 0;
         String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "奖励领取", "实时状态", "本丸资产"};
         StringBuilder ck = new StringBuilder();
@@ -787,6 +792,8 @@ public class Pilot {
                 if (page.equals(lastPage) && nowMs - lastHitAt < 8000) pageHits++;
                 else { pageHits = 1; lastPage = page; }
                 lastHitAt = nowMs;
+                /* 每场战斗都会经过一次「戦闘結果」，用它跟计到的点数交叉核对 */
+                if ("戦闘結果".equals(page) && pageHits == 1) battleSeen++;
 
                 /* 游戏机制：队长在战斗中被判重傷，会直接强制撤退回本丸，不经过帰城结算页。
                    所以“战斗链上的页 → 本丸”既可能是刷完一轮正常回城，也可能是被踢回来，两者目前分不开，
@@ -992,7 +999,11 @@ public class Pilot {
                         armRound = false;   /* 计完立刻解除：停在本丸再被认到也不会重复 +1 */
                         ROUND_DONE++;
                         int ptsThisRound = PT_DONE;
+                        int battlesThisRound = battleSeen;
+                        String nodesThisRound = ptNodes.toString();
                         PT_DONE = 0;
+                        battleSeen = 0;
+                        ptNodes.setLength(0);
                         marchTaps = 0;
                         noPointWarned = false;
                         lastFlagNode = -1;
@@ -1000,6 +1011,12 @@ public class Pilot {
                         cb.log("===== 第 " + ROUND_DONE + " 轮完成（回到本丸，本轮共走过 "
                                 + ptsThisRound + " 个战斗点，点数是上限 " + PT_GOAL + "）====="
                                 + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
+                        cb.log("  ↳ 本轮核对：看到「戦闘結果」" + battlesThisRound + " 次，计了 "
+                                + ptsThisRound + " 个战斗点（节点 " + (nodesThisRound.isEmpty() ? "无" : nodesThisRound) + "）");
+                        if (battlesThisRound > ptsThisRound) {
+                            cb.log("  ↳ ⚠ 有 " + (battlesThisRound - ptsThisRound) + " 次战斗没计到点：旗子停在那几帧没盯住"
+                                    + "（点数会偏低，把这段日志发我，我按帧补）");
+                        }
                         if (ptsThisRound < PT_GOAL) {
                             cb.log("  ↳ 没打满是正常的：这张图有沟率，可能走岔到别的分支、也可能没走到 boss 就走到底，"
                                     + "游戏都会自动回本丸；轮数只按「回到本丸」算，不看点数");
@@ -1221,6 +1238,7 @@ public class Pilot {
         if ((col == 1 || col == 2) && best != countedNode) {
             countedNode = best;
             PT_DONE++;
+            ptNodes.append(ptNodes.length() == 0 ? "" : ",").append(best + 1);
             cb.log(String.format(Locale.US,
                     "  ↳ 战斗点判定（%s）：旗子停在第 %d 号节点 (%.3f,%.3f)，%s（距 %.3f）→ 计 1 个点（本轮第 %d 个）",
                     where, best + 1, tab[best][0], tab[best][1], cn, bd, PT_DONE));
