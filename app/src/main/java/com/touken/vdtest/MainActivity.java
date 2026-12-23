@@ -4553,6 +4553,8 @@ public class MainActivity extends Activity {
                 boolean doLaunch = wakeNeedsLaunch();
                 boolean doLogin = isWakeLogin(this);
                 Pilot.BOOT_PUSH = isWakeOn(this) && doLogin;
+                /* 每次开跑先把上一场的任务卡片清掉 */
+                VdService.cardsReset();
                 if (doLaunch) {
                     if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(Q_MUTE_LAUNCH, true)) {
                         ui.post(() -> muteMusic("任务启动"));
@@ -4561,7 +4563,12 @@ public class MainActivity extends Activity {
                     }
                     VdService.logS("唤醒：唤醒方式 = " + (doLogin ? "登录本丸" : "启动游戏")
                             + (doLogin ? " → 打开游戏并推进到本丸主界面" : " → 打开游戏，之后不做任何点击"));
-                    core.launchGame();
+                    if (!doLogin) {
+                        /* 只「启动游戏」：卡的第一行固定「开始唤醒 · 启动游戏」，第二行只写结果 */
+                        VdService.cardOpen("wake", "开始唤醒 · 启动游戏");
+                    }
+                    boolean launched = core.launchGame();
+                    if (!doLogin) VdService.cardDone("wake", launched ? "启动完成" : "启动失败：没能拉起游戏");
                 } else {
                     VdService.logS("唤醒未勾选：不碰游戏，按当前虚拟屏画面直接开始");
                 }

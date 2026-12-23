@@ -302,7 +302,6 @@ public class Pilot {
            计点会偏；而且之前那 5 次重试次数不清零，失败过一次就再也不会标定。 */
         NODES_FULL = null;
         CALIB_TRIES = 0;
-        VdService.cardsReset();
         SORTIE_CNT = 0;
         PT_DONE = 0;
         battleSeen = 0;
@@ -493,8 +492,8 @@ public class Pilot {
            立绘墙每个版本人员会变，模板早晚失配；只认“能认出来就转入正常流程”，认不出就直接点屏幕往前推。 */
         boolean booting = BOOT_PUSH;
         if (booting) {
-            VdService.cardOpen("wake", "开始唤醒");
-            VdService.cardLine("wake", "启动游戏 → 等进本丸（最多 " + bootSecText(BOOT_TIMEOUT_SEC) + "）");
+            VdService.cardOpen("wake", "开始唤醒 · 进入本丸");
+            VdService.cardLine("wake", "游戏已打开，正在推进到本丸（最多等 " + bootSecText(BOOT_TIMEOUT_SEC) + "）");
         }
         boolean homing = false;        /* 是否刚点了「本丸へ帰城」正在回本丸（路上可能弹「遠征終了」，连点画面即可回本丸） */
         long homingAt = 0;
@@ -655,13 +654,13 @@ public class Pilot {
                     boolean ok = bootPush(core, tpls, cb);
                     if (!ok) {
                         endReason = "启动阶段等满 " + bootSecText(BOOT_TIMEOUT_SEC) + "还没进本丸（画面停在某一页，已存图）";
-                        VdService.cardDone("wake", "没成功：等满 " + bootSecText(BOOT_TIMEOUT_SEC) + " 还没进本丸");
+                        VdService.cardDone("wake", "没进本丸：等满 " + bootSecText(BOOT_TIMEOUT_SEC) + " 就停了");
                         break;
                     }
                     booting = false;
                     dt(cb, "启动阶段结束 → 已进入游戏主界面，转入正常流程");
-                    VdService.cardLine("wake", "已进入游戏主界面");
-                    VdService.cardDone("wake", "完成 · 用时 " + ((System.currentTimeMillis() - t0) / 1000) + " 秒");
+                    VdService.cardDone("wake", "已登录本丸 · 任务结束（用时 "
+                            + ((System.currentTimeMillis() - t0) / 1000) + " 秒）");
                     if (CHK[1]) {
                         VdService.cardOpen("sortie", "部队出阵");
                         VdService.cardLine("sortie", "准备出陣：共 "
