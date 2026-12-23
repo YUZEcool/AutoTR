@@ -4391,58 +4391,6 @@ public class MainActivity extends Activity {
         card1.addView(autoRow);
         c.addView(card1);
 
-        TextView gFx = new TextView(this);
-        gFx.setText("虚拟屏");
-        gFx.setTextSize(11);
-        gFx.setTextColor(C_SUB);
-        gFx.setPadding(dp(4), dp(16), 0, dp(6));
-        c.addView(gFx);
-
-        LinearLayout cardFx = card();
-        LinearLayout fxRow = new LinearLayout(this);
-        fxRow.setOrientation(LinearLayout.HORIZONTAL);
-        fxRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout fxl = new LinearLayout(this);
-        fxl.setOrientation(LinearLayout.VERTICAL);
-        TextView fxt = new TextView(this);
-        fxt.setText("不抢焦点建屏");
-        fxt.setTextSize(14);
-        fxt.setTextColor(C_TEXT);
-        TextView fxSub = new TextView(this);
-        fxSub.setTextSize(11);
-        fxSub.setTextColor(C_SUB);
-        fxSub.setPadding(0, dp(3), 0, 0);
-        fxSub.setText("默认关。开着会试不抢系统焦点的建屏方式，个别机器上点不动可关掉");
-        fxl.addView(fxt);
-        fxl.addView(fxSub);
-        fxRow.addView(fxl, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        final Switch swNoFocus = themeSwitch();
-        swNoFocus.setChecked(getSharedPreferences(PREF, MODE_PRIVATE)
-                .getBoolean(VdCore.KEY_NO_FOCUS, false));
-        swNoFocus.setOnCheckedChangeListener((v, on) -> {
-            getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                    .putBoolean(VdCore.KEY_NO_FOCUS, on).apply();
-            VdService.logS("不抢焦点建屏：" + (on ? "开" : "关")
-                    + "（重建虚拟屏后生效：先停止任务再开始任务）");
-        });
-        fxRow.addView(swNoFocus);
-        View.OnClickListener fxTap = v -> swNoFocus.setChecked(!swNoFocus.isChecked());
-        fxRow.setOnClickListener(fxTap);
-        fxl.setOnClickListener(fxTap);
-        cardFx.addView(fxRow);
-
-        TextView fxNote = new TextView(this);
-        fxNote.setText("虚拟屏不参与系统焦点，你正在用的 App 就不会因为它上面的游戏抢焦点而被收回输入法。"
-                + "改完要重建屏才生效：先「停止任务」再「开始任务」，或重开本 App。"
-                + "万一这台机器不允许把游戏放进这种屏，App 会自动改回公有屏并重拉一次，日志里会写。");
-        fxNote.setTextSize(11);
-        fxNote.setTextColor(C_SUB);
-        fxNote.setLineSpacing(dp(3), 1f);
-        fxNote.setPadding(0, dp(7), 0, 0);
-        cardFx.addView(fxNote);
-        c.addView(cardFx);
-
         TextView g2 = new TextView(this);
         g2.setText("关于");
         g2.setTextSize(11);

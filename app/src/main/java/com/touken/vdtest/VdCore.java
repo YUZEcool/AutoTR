@@ -85,9 +85,8 @@ public class VdCore {
      * 后台挂机时在主屏一点输入框，键盘立刻被弹回去）。
      * 万一这台机器不允许把游戏拉进非公有屏，launchGame 会自动改回 PUBLIC 重建一次。
      */
-    public static volatile boolean NO_FOCUS = false;   /* 默认关：照旧建公有屏（这是真机验证过能点得动的方式） */
+    /* 建屏方式固定为公有屏：真机验证过这种屏点得动。"不抢焦点"那种建法不出图，已整套删除。 */
     public static final String PREF = "vd_pref";
-    public static final String KEY_NO_FOCUS = "vd_nofocus";
 
     public void setPreview(Preview p) { setPreview(p, null); }
 
@@ -187,8 +186,6 @@ public class VdCore {
 
     public boolean createDisplay(int w, int h, int dpi) {
         try {
-            try { NO_FOCUS = act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
-                    .getBoolean(KEY_NO_FOCUS, false); } catch (Throwable ignored) {}
             release();
             this.curW = w; this.curH = h; this.curDpi = dpi;
             reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
@@ -198,10 +195,8 @@ public class VdCore {
             reader.setOnImageAvailableListener(r -> onFrame(r), new Handler(Looper.getMainLooper()));
 
             DisplayManager dm = (DisplayManager) act.getSystemService(Context.DISPLAY_SERVICE);
-            int flags = NO_FOCUS
-                    ? DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-                    : (DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
-                        | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY);
+            int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+                    | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
             vd = dm.createVirtualDisplay("touken-vd", w, h, dpi, surface, flags, null, null);
 
             if (vd == null) {
@@ -211,7 +206,7 @@ public class VdCore {
             displayId = vd.getDisplay().getDisplayId();
             L("虚拟屏已建：id=" + displayId + "，尺寸 " + w + "x" + h + "，dpi " + dpi
                     + "，旋转 " + vd.getDisplay().getRotation()
-                    + "，建屏方式=" + (NO_FOCUS ? "不抢焦点（不带 PUBLIC）" : "公有屏（PUBLIC，会参与系统焦点）"));
+                    + "，建屏方式=公有屏（PUBLIC）");
             verifyDisplay();
             return true;
         } catch (Throwable t) {
@@ -316,15 +311,6 @@ public class VdCore {
                 "dumpsys display | grep -E 'DisplayDeviceInfo|mDisplayId=' | head -12")));
 
         boolean ok = r1.contains("[0]") || r1.contains("Starting:");
-        if (!ok && NO_FOCUS) {
-            L("am start 在「不抢焦点」这块屏上没成功 → 自动改回公有屏（PUBLIC）重建后再拉一次");
-            NO_FOCUS = false;
-            try { act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
-                    .edit().putBoolean(KEY_NO_FOCUS, false).apply(); } catch (Throwable ignored) {}
-            if (createDisplay(curW, curH, curDpi)) return launchGame();
-            L("  重建公有屏也没成功（createDisplay 失败），这一步就得换 VDM（虚拟设备）那档");
-            return false;
-        }
         if (!ok) L("am start 没成功（返回码不是 0），这一步就得换 VDM（虚拟设备）那档");
         return ok;
     }
