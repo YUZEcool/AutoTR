@@ -99,11 +99,17 @@ public class Pilot {
                 continue;
             }
             f.recycle();
+            /* 前几轮照旧点按钮位置；一直没进展（多半是公告/更新/活动弹窗盖住了画面）
+               就改点屏幕最下方把它推掉 —— 全局规则「任何界面对话/演出点最下方」，比死点同一个点更容易过。 */
+            boolean pushDown = round > 8 && (round % 3 == 0);
+            int tx = pushDown ? (int) Math.round(0.5 * core.curWidth()) : bx;
+            int ty = pushDown ? (int) Math.round(0.95 * core.curHeight()) : by;
             cb.log(String.format(Locale.US,
                     "启动阶段第 %d 轮：按钮不在（标题 %s，本丸 %s）→ 点按钮位置 (%d,%d) 把它叫出来",
                     round, ttl == null ? "-" : String.format(Locale.US, "%.3f", ttl.score),
-                    oni == null ? "-" : String.format(Locale.US, "%.3f", oni.score), bx, by));
-            core.tapAt(bx, by);
+                    oni == null ? "-" : String.format(Locale.US, "%.3f", oni.score), bx, by)
+                    + (pushDown ? "；这一轮点了 " + round + " 次还没进展 → 改点屏幕最下方 (" + tx + "," + ty + ") 推掉弹窗/演出" : ""));
+            core.tapAt(tx, ty);
             sleep(BOOT_WAKE_GAP);
         }
         cb.log("启动阶段等满 " + BOOT_TIMEOUT_SEC + " 秒（" + round + " 轮）还没进本丸 → 停下，把画面存下来");
@@ -616,7 +622,10 @@ public class Pilot {
                          在  → 点按钮中心，这一下就是"进入本丸"
                          不在 → 点按钮所在的位置把它叫出来，0.6 秒后立刻再看 */
                     boolean ok = bootPush(core, tpls, cb);
-                    if (!ok) break;
+                    if (!ok) {
+                        endReason = "启动阶段等满 " + BOOT_TIMEOUT_SEC + " 秒还没进本丸（画面停在某一页，已存图）";
+                        break;
+                    }
                     booting = false;
                     cb.log("启动阶段结束 → 已进入游戏主界面，转入正常流程");
                     f.recycle();
@@ -1001,6 +1010,7 @@ public class Pilot {
                         } catch (Throwable ignored) {}
                         if (LOOP_TIMES > 0 && ROUND_DONE >= LOOP_TIMES) {
                             cb.log("已跑满 " + LOOP_TIMES + " 轮 → 自动驾驶结束");
+                            endReason = "已跑满 " + LOOP_TIMES + " 轮";
                             break;
                         }
                         if (ROUND_REST > 0) {
