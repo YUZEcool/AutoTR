@@ -3849,14 +3849,6 @@ public class MainActivity extends Activity {
         head.addView(clear);
         c.addView(head);
 
-        tvState = new TextView(this);
-        tvState.setTextSize(13);
-        tvState.setTypeface(null, Typeface.BOLD);
-        tvState.setTextColor(C_MAIN_D);
-        tvState.setText("还没开始跑");
-        tvState.setPadding(dp(2), dp(10), dp(2), 0);
-        c.addView(tvState);
-
         logCards = new LinearLayout(this);
         logCards.setOrientation(LinearLayout.VERTICAL);
         logCards.setPadding(dp(2), dp(8), dp(2), dp(2));
@@ -4185,7 +4177,6 @@ public class MainActivity extends Activity {
     /** 按 VdService 里的任务卡片重画面板：运行中的卡展开，跑完的卡只留两行 */
     private void renderCards() {
         if (logCards == null) return;
-        if (tvState != null && !VdService.STATE.isEmpty()) tvState.setText(VdService.STATE);
         if (VdService.CARDS_VER == lastCardsVer) return;
         lastCardsVer = VdService.CARDS_VER;
         int keepY = logScroll == null ? 0 : logScroll.getScrollY();
@@ -4254,10 +4245,20 @@ public class MainActivity extends Activity {
             return box;
         }
 
+        if (tc.live != null && !tc.live.isEmpty()) {
+            TextView live = new TextView(this);
+            live.setText(tc.live);
+            live.setTextSize(12);
+            live.setTypeface(null, Typeface.BOLD);
+            live.setTextColor(C_MAIN_D);
+            live.setPadding(0, dp(4), 0, dp(2));
+            box.addView(live);
+        }
+
         StringBuilder sb = new StringBuilder();
         java.util.List<String> lines;
         synchronized (tc.lines) { lines = new java.util.ArrayList<>(tc.lines); }
-        int from = Math.max(0, lines.size() - 12);
+        int from = Math.max(0, lines.size() - 16);
         for (int i = from; i < lines.size(); i++) {
             if (sb.length() > 0) sb.append("\n");
             sb.append(lines.get(i));
@@ -4645,8 +4646,7 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 if (isFinishing() || isDestroyed()) return;
                 try { refreshRuntime(); } catch (Throwable ignored) {}
-                /* 卡片和状态行每秒对一次，Pilot 那边改了就直接重画（不靠日志行触发） */
-                if (tvState != null && !VdService.STATE.isEmpty()) tvState.setText(VdService.STATE);
+                /* 卡片每秒对一次，Pilot 那边改了就直接重画（不靠日志行触发） */
                 if (VdService.CARDS_VER != lastCardsVer) { try { refreshLogText(); } catch (Throwable ignored) {} }
                 ui.postDelayed(this, 800);
             }

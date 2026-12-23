@@ -203,6 +203,8 @@ public class VdService extends Service {
         public String key, title;
         public volatile boolean done = false;
         public volatile String status = "运行中";
+        /** 卡片顶部那行动态进度（第几轮 / 在干嘛 / 过了几个点），只在跑的时候显示 */
+        public volatile String live = "";
         public final java.util.List<String> lines =
                 java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
         public volatile long t0 = System.currentTimeMillis();
@@ -231,6 +233,7 @@ public class VdService extends Service {
                 c.done = false;
                 c.status = "运行中";
                 c.lines.clear();
+                c.live = "";
                 c.t0 = System.currentTimeMillis();
                 c.t1 = 0;
                 CARDS_VER++;
@@ -243,6 +246,24 @@ public class VdService extends Service {
         CARDS.add(c);
         CARDS_VER++;
         return c;
+    }
+
+    /** 有没有这张卡（没开过的任务就不该往它里面写状态） */
+    public static synchronized boolean cardExists(String key) {
+        for (TaskCard c : CARDS) if (c.key.equals(key)) return true;
+        return false;
+    }
+
+    /** 更新卡片顶部那行动态进度（不追加，覆盖） */
+    public static synchronized void cardLive(String key, String text) {
+        for (TaskCard c : CARDS) {
+            if (!c.key.equals(key)) continue;
+            if (text == null) text = "";
+            if (text.equals(c.live)) return;
+            c.live = text;
+            CARDS_VER++;
+            return;
+        }
     }
 
     /** 往卡里加一行（最多留 60 行，避免长跑把内存撑大） */
