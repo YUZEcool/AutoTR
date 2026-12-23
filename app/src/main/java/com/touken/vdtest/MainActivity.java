@@ -906,45 +906,6 @@ public class MainActivity extends Activity {
         c4.addView(bm);
         c.addView(c4);
 
-        /* 卡片：虚拟屏焦点（单独一张卡） */
-        LinearLayout cFocus = card();
-        cFocus.addView(rowTitle("虚拟屏焦点"));
-        LinearLayout fxRow = new LinearLayout(this);
-        fxRow.setOrientation(LinearLayout.HORIZONTAL);
-        fxRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView fxTag = new TextView(this);
-        fxTag.setText("不抢焦点建屏");
-        fxTag.setTextSize(13);
-        fxTag.setTextColor(C_TEXT);
-        fxTag.setPadding(0, 0, dp(8), 0);
-        fxRow.addView(fxTag, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        final SharedPreferences spFx = getSharedPreferences(PREF, MODE_PRIVATE);
-        final Switch fxSw = new Switch(this);
-        fxSw.setChecked(spFx.getBoolean(VdCore.KEY_NO_FOCUS, true));
-        fxSw.setOnCheckedChangeListener((v, checked) -> {
-            getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                    .putBoolean(VdCore.KEY_NO_FOCUS, checked).apply();
-            VdService.logS("不抢焦点建屏：" + (checked ? "开" : "关")
-                    + "（重建虚拟屏后生效：先停止任务再开始任务）");
-        });
-        fxRow.addView(fxSw);
-        cFocus.addView(fxRow);
-        View.OnClickListener fxTap = v -> fxSw.setChecked(!fxSw.isChecked());
-        fxRow.setOnClickListener(fxTap);
-        fxTag.setOnClickListener(fxTap);
-
-        TextView fxDesc = new TextView(this);
-        fxDesc.setText("开着：虚拟屏不参与系统焦点。后台挂机时你在主屏点输入框、打字，不会被虚拟屏上的游戏抢走焦点"
-                + "（点一下输入框键盘就弹回去的毛病就是它）。\n"
-                + "改完要重建屏才生效：先「停止任务」再「开始任务」，或重开本 App。"
-                + "万一这台机器不允许把游戏放进这种屏，App 会自动改回公有屏并重拉一次，日志里会写。");
-        fxDesc.setTextSize(11);
-        fxDesc.setTextColor(C_SUB);
-        fxDesc.setLineSpacing(dp(2), 1f);
-        fxDesc.setPadding(0, dp(5), 0, 0);
-        cFocus.addView(fxDesc);
-        c.addView(cFocus);
         c.addView(c2);
 
         /* 查看运行日志 */
@@ -4390,6 +4351,58 @@ public class MainActivity extends Activity {
         autoRow.addView(swAutoClean);
         card1.addView(autoRow);
         c.addView(card1);
+
+        TextView gFx = new TextView(this);
+        gFx.setText("虚拟屏");
+        gFx.setTextSize(11);
+        gFx.setTextColor(C_SUB);
+        gFx.setPadding(dp(4), dp(16), 0, dp(6));
+        c.addView(gFx);
+
+        LinearLayout cardFx = card();
+        LinearLayout fxRow = new LinearLayout(this);
+        fxRow.setOrientation(LinearLayout.HORIZONTAL);
+        fxRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout fxl = new LinearLayout(this);
+        fxl.setOrientation(LinearLayout.VERTICAL);
+        TextView fxt = new TextView(this);
+        fxt.setText("不抢焦点建屏");
+        fxt.setTextSize(14);
+        fxt.setTextColor(C_TEXT);
+        TextView fxSub = new TextView(this);
+        fxSub.setTextSize(11);
+        fxSub.setTextColor(C_SUB);
+        fxSub.setPadding(0, dp(3), 0, 0);
+        fxSub.setText("开着：挂机时在别的 App 打字不会被抢走输入框");
+        fxl.addView(fxt);
+        fxl.addView(fxSub);
+        fxRow.addView(fxl, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final Switch swNoFocus = new Switch(this);
+        swNoFocus.setChecked(getSharedPreferences(PREF, MODE_PRIVATE)
+                .getBoolean(VdCore.KEY_NO_FOCUS, true));
+        swNoFocus.setOnCheckedChangeListener((v, on) -> {
+            getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                    .putBoolean(VdCore.KEY_NO_FOCUS, on).apply();
+            VdService.logS("不抢焦点建屏：" + (on ? "开" : "关")
+                    + "（重建虚拟屏后生效：先停止任务再开始任务）");
+        });
+        fxRow.addView(swNoFocus);
+        View.OnClickListener fxTap = v -> swNoFocus.setChecked(!swNoFocus.isChecked());
+        fxRow.setOnClickListener(fxTap);
+        fxl.setOnClickListener(fxTap);
+        cardFx.addView(fxRow);
+
+        TextView fxNote = new TextView(this);
+        fxNote.setText("虚拟屏不参与系统焦点，你正在用的 App 就不会因为它上面的游戏抢焦点而被收回输入法。"
+                + "改完要重建屏才生效：先「停止任务」再「开始任务」，或重开本 App。"
+                + "万一这台机器不允许把游戏放进这种屏，App 会自动改回公有屏并重拉一次，日志里会写。");
+        fxNote.setTextSize(11);
+        fxNote.setTextColor(C_SUB);
+        fxNote.setLineSpacing(dp(3), 1f);
+        fxNote.setPadding(0, dp(7), 0, 0);
+        cardFx.addView(fxNote);
+        c.addView(cardFx);
 
         TextView g2 = new TextView(this);
         g2.setText("关于");
