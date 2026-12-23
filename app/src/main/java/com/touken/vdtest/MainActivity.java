@@ -880,7 +880,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         final SharedPreferences spBg = getSharedPreferences(PREF, MODE_PRIVATE);
         boolean bgOn = spBg.getBoolean(KEY_BG_MODE, true);
-        Switch s = new Switch(this);
+        Switch s = themeSwitch();
         s.setChecked(bgOn);
         s.setOnCheckedChangeListener((v, checked) -> {
             getSharedPreferences(PREF, MODE_PRIVATE).edit()
@@ -3954,6 +3954,20 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    /** 全 App 统一开关造型：跟「后台模式」那一颗同款系统 Switch，配色换成主题的灰粉 */
+    private Switch themeSwitch() {
+        Switch s = new Switch(this);
+        int thumbOn = C_MAIN, thumbOff = 0xFFF6F1F3;
+        int trackOn = 0xFFE7C3CC, trackOff = 0xFFE4DEE0;
+        s.setThumbTintList(new ColorStateList(
+                new int[][]{ {android.R.attr.state_checked}, {} },
+                new int[]{ thumbOn, thumbOff }));
+        s.setTrackTintList(new ColorStateList(
+                new int[][]{ {android.R.attr.state_checked}, {} },
+                new int[]{ trackOn, trackOff }));
+        return s;
+    }
+
     private TextView miniBtn(String s, boolean danger) {
         TextView t = new TextView(this);
         t.setText(s);
@@ -4367,7 +4381,7 @@ public class MainActivity extends Activity {
         al.addView(tvAutoCleanSub);
         autoRow.addView(al, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        swAutoClean = new Switch(this);
+        swAutoClean = themeSwitch();
         swAutoClean.setChecked(getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_AUTO_CLEAN, true));
         swAutoClean.setOnCheckedChangeListener((v, on) -> {
             getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(KEY_AUTO_CLEAN, on).apply();
@@ -4403,7 +4417,7 @@ public class MainActivity extends Activity {
         fxl.addView(fxSub);
         fxRow.addView(fxl, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        final Switch swNoFocus = new Switch(this);
+        final Switch swNoFocus = themeSwitch();
         swNoFocus.setChecked(getSharedPreferences(PREF, MODE_PRIVATE)
                 .getBoolean(VdCore.KEY_NO_FOCUS, false));
         swNoFocus.setOnCheckedChangeListener((v, on) -> {
