@@ -664,7 +664,8 @@ public class Pilot {
                     VdService.cardDone("wake", "已登录本丸 · 任务结束（用时 "
                             + ((System.currentTimeMillis() - t0) / 1000) + " 秒）");
                     if (CHK[1]) {
-                        VdService.cardOpen("sortie", "部队出阵");
+                        VdService.cardOpen("sortie", "部队出阵 · " + (ERA + 1) + "-" + (MAP + 1)
+                                + (MODE == 1 ? "（異去）" : ""));
                         VdService.cardLine("sortie", "准备出陣：共 "
                                 + (LOOP_TIMES <= 0 ? "一直刷" : LOOP_TIMES + " 轮") + " · 每轮点数上限 " + PT_GOAL);
                     }
