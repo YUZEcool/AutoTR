@@ -12,19 +12,29 @@ android {
         versionName "0.241"
     }
 
+    /* 固定签名：不用系统自动生成的 debug key，避免环境重装后签名悄悄变掉 */
+    signingConfigs {
+        official {
+            storeFile file('/home/user/build/keys/autotr-signing.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
     buildTypes {
         debug {
             /* 名字混淆：抬高三方改包成本，功能与日志文字不受影响 */
             minifyEnabled true
             shrinkResources false
             proguardFiles 'proguard-rules.pro'
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.official
         }
         release {
             minifyEnabled true
             shrinkResources false
             proguardFiles 'proguard-rules.pro'
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.official
         }
     }
     compileOptions {
