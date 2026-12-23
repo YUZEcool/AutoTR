@@ -1266,11 +1266,16 @@ public class Pilot {
     }
 
     private static java.util.List<Matcher.Tpl> scaleFlag(Context ctx, String asset, double[] sc, Cb cb) {
+        java.util.List<Matcher.Tpl> list = new ArrayList<>();
+        Bitmap bm = null;
         try {
-            Bitmap bm = BitmapFactory.decodeStream(ctx.getAssets().open(asset));
-            if (bm == null) { cb.log("  ↳ 旗子模板缺失：" + asset); return new ArrayList<>(); }
-            java.util.List<Matcher.Tpl> list = new ArrayList<>();
-            for (double k : sc) {
+            bm = BitmapFactory.decodeStream(ctx.getAssets().open(asset));
+        } catch (Throwable t) {
+            cb.log("  ↳ 旗子模板读不出来（" + asset + "）：" + t);
+        }
+        if (bm == null) { cb.log("  ↳ 旗子模板缺失：" + asset); return list; }
+        for (double k : sc) {
+            try {
                 int w = Math.max(8, (int) Math.round(bm.getWidth() * k));
                 int h = Math.max(8, (int) Math.round(bm.getHeight() * k));
                 Bitmap sb = Bitmap.createScaledBitmap(bm, w, h, true);
@@ -1280,14 +1285,16 @@ public class Pilot {
                 t.name = String.format(Locale.US, "旗x%.2f", k);
                 t.w = w; t.h = h; t.g = Matcher.gray(pa, w, h);
                 list.add(t);
-                sb.recycle();
+                /* 缩放到正好 1.00 倍时，createScaledBitmap 会把原图原样返回；
+                   这时候再 recycle 就把原图废了，下一档立刻报 “cannot use a recycled source”，
+                   整组旗子模板全空、战斗点永远判不出来（v0.247 真机日志就是这么报的）。 */
+                if (sb != bm) sb.recycle();
+            } catch (Throwable t) {
+                cb.log("  ↳ 旗子模板这一档缩放失败（" + asset + " x" + k + "）：" + t);
             }
-            bm.recycle();
-            return list;
-        } catch (Throwable t) {
-            cb.log("  ↳ 旗子模板缩放失败（" + asset + "）：" + t);
-            return new ArrayList<>();
         }
+        try { bm.recycle(); } catch (Throwable ignored) {}
+        return list;
     }
 
     /** 像素 → 节点颜色（1=紫战斗 2=红boss 3=绿资源 4=白没经过 0=其它） */
