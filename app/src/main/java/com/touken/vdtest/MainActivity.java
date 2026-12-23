@@ -3583,58 +3583,6 @@ public class MainActivity extends Activity {
         return sb.length() == 0 ? "都不手入" : sb.toString().trim();
     }
 
-    /** 出阵页里的开关行：标题 + 说明 + 右侧勾选框 */
-    /** 开关按钮：粉色轨道 + 白色圆钮，点一下有 140ms 滑动 */
-    private class SettingSwitch extends View {
-        private float pos;                       /* 0 = 关，1 = 开 */
-        private final android.graphics.Paint pf = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Paint pk = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.RectF rf = new android.graphics.RectF();
-
-        SettingSwitch(Context c) {
-            super(c);
-            setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(24)));
-        }
-
-        void setOn(boolean on, boolean anim) {
-            float t = on ? 1f : 0f;
-            if (!anim) { pos = t; invalidate(); return; }
-            android.animation.ValueAnimator a =
-                    android.animation.ValueAnimator.ofFloat(pos, t);
-            a.setDuration(140);
-            a.addUpdateListener(x -> {
-                pos = (float) x.getAnimatedValue();
-                invalidate();
-            });
-            a.start();
-        }
-
-        @Override
-        protected void onDraw(android.graphics.Canvas cv) {
-            float w = getWidth(), h = getHeight(), rad = h / 2f;
-            rf.set(0, 0, w, h);
-            int offC = 0xFFE4DCE0, onC = C_MAIN;
-            int rc = android.graphics.Color.argb(
-                    (int) (android.graphics.Color.alpha(offC) + pos * (android.graphics.Color.alpha(onC) - android.graphics.Color.alpha(offC))),
-                    (int) (android.graphics.Color.red(offC) + pos * (android.graphics.Color.red(onC) - android.graphics.Color.red(offC))),
-                    (int) (android.graphics.Color.green(offC) + pos * (android.graphics.Color.green(onC) - android.graphics.Color.green(offC))),
-                    (int) (android.graphics.Color.blue(offC) + pos * (android.graphics.Color.blue(onC) - android.graphics.Color.blue(offC))));
-            pf.setColor(rc);
-            cv.drawRoundRect(rf, rad, rad, pf);
-
-            float den = getResources().getDisplayMetrics().density;
-            float kr = rad - 2f * den;
-            float cx = rad + pos * (w - 2f * rad);
-            pk.setStyle(android.graphics.Paint.Style.FILL);
-            pk.setColor(0x33000000);
-            pk.setShadowLayer(den * 1.6f, 0, den, 0x33000000);
-            cv.drawCircle(cx, rad + den * 0.6f, kr, pk);
-            pk.clearShadowLayer();
-            pk.setColor(0xFFFFFFFF);
-            cv.drawCircle(cx, rad, kr, pk);
-        }
-    }
-
     /** 带开关标题行：标题 + 右侧开关按钮，下面一行小字说明 */
     private LinearLayout settingToggle(final String label, final String key, boolean def, final String desc) {
         LinearLayout r = new LinearLayout(this);
@@ -3652,9 +3600,9 @@ public class MainActivity extends Activity {
         head.addView(l, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        final SettingSwitch sw = new SettingSwitch(this);
-        boolean on = getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(key, def);
-        sw.setOn(on, false);
+        final Switch sw = themeSwitch();
+        final SharedPreferences spT = getSharedPreferences(PREF, MODE_PRIVATE);
+        sw.setChecked(spT.getBoolean(key, def));
         head.addView(sw);
         r.addView(head);
 
@@ -3666,12 +3614,12 @@ public class MainActivity extends Activity {
         d.setPadding(0, dp(3), 0, 0);
         r.addView(d);
 
-        r.setOnClickListener(v -> {
-            boolean n = !getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(key, def);
-            sw.setOn(n, true);
-            getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(key, n).apply();
-            saveSortie(label, n ? "开" : "关");
+        /* 勾选写盘只走这一处：点开关本身、点整行都到这里，不会重复保存 */
+        sw.setOnCheckedChangeListener((v, on) -> {
+            spT.edit().putBoolean(key, on).apply();
+            saveSortie(label, on ? "开" : "关");
         });
+        r.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
         return r;
     }
 
