@@ -67,8 +67,6 @@ public class VdCore {
     private VirtualDisplay vd;
     private ImageReader reader;
     private int displayId = -1;
-    /* true = 这块屏是私有的（没设 PUBLIC），别的 App 看不见，多任务界面也列不出来 */
-    private boolean privateDisplay = false;
 
     /* 画面预览：把虚拟屏的帧实时画到 App 界面上 */
     public interface Preview { void frame(Bitmap bmp); }
@@ -82,13 +80,10 @@ public class VdCore {
     private int curDpi = BASE_DPI;
 
     /**
-     * 「不抢焦点」建屏：虚拟屏不带 PUBLIC 标志，系统就不会把它当成一块正经屏幕去分焦点，
-     * 用户在主屏点输入框时输入法不会被虚拟屏上的游戏抢走（v0.255 之前的真实反馈：
-     * 后台挂机时在主屏一点输入框，键盘立刻被弹回去）。
-     * 万一这台机器不允许把游戏拉进非公有屏，launchGame 会自动改回 PUBLIC 重建一次。
+     * 建屏固定公有屏。曾经试过不设 PUBLIC 建私有屏（想让多任务界面列不出那张黑卡），
+     * 实测私有屏在 App 退到后台后点击全被系统拒 —— 画面照出、脚本却一下都点不动，
+     * 直接毁掉后台挂机。所以 PUBLIC 不能去掉，黑卡只能从别的角度处理。
      */
-    /* 建屏默认私有屏（不设 PUBLIC）：别的 App 看不到这块屏，多任务界面就列不出那张黑卡。
-       万一某些系统不允许把别的 App 拉到私有屏上，launchGame 会自动退公有屏重建，保证能挂机。 */
     public static final String PREF = "vd_pref";
 
     public void setPreview(Preview p) { setPreview(p, null); }
@@ -187,18 +182,7 @@ public class VdCore {
     /** 建虚拟屏。返回 true 表示拿到 displayId */
     public boolean createDisplay() { return createDisplay(BASE_W, BASE_H, BASE_DPI); }
 
-    public boolean createDisplay(int w, int h, int dpi) { return createDisplayInner(w, h, dpi, false); }
-
-    /**
-     * 兜底用：某些机型在私有屏上拉不起游戏时，退回公有屏重建一次。
-     * 尺寸/密度沿用当前值，内容不会变，只是这块屏重新对别的 App 可见。
-     */
-    public boolean recreateAsPublic() { return createDisplayInner(curW, curH, curDpi, true); }
-
-    /** 当前这块屏是不是私有屏（私有屏 = 别的 App 看不到，多任务界面里也就列不出来） */
-    public boolean isPrivateDisplay() { return privateDisplay; }
-
-    private boolean createDisplayInner(int w, int h, int dpi, boolean asPublic) {
+    public boolean createDisplay(int w, int h, int dpi) {
         try {
             release();
             this.curW = w; this.curH = h; this.curDpi = dpi;
@@ -208,23 +192,23 @@ public class VdCore {
             frameCount = 0;
             reader.setOnImageAvailableListener(r -> onFrame(r), new Handler(Looper.getMainLooper()));
 
-            /* 默认建「私有」虚拟屏：不设 PUBLIC，系统就不把这块屏和屏上的任务暴露给别的 App，
-               多任务界面（vivo 那个最近任务列表）根本枚举不到，也就不会出现那张点不动的黑卡。
-               之前用 PUBLIC + --activity-exclude-from-recents 那套在你这台机器上不生效，换这一条。 */
+            /* 建屏固定用公有屏：这块屏的 owner 是本 App，别的 App 的注入要靠 shell 打进来。
+               试过不设 PUBLIC 建私有屏（想让多任务界面列不出那张黑卡），实测私有屏在 App 退到后台后
+               双击都点不动 —— 因为系统只允许 owner 在前台时往私有屏注入，直接毁掉后台挂机。
+               挂机可用是第一位的，所以这里必须保持 PUBLIC。 */
             DisplayManager dm = (DisplayManager) act.getSystemService(Context.DISPLAY_SERVICE);
-            int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-                    | (asPublic ? DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC : 0);
+            int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+                    | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
             vd = dm.createVirtualDisplay("touken-vd", w, h, dpi, surface, flags, null, null);
 
             if (vd == null) {
                 L("createVirtualDisplay 返回 null（系统拒绝了）");
                 return false;
             }
-            privateDisplay = !asPublic;
             displayId = vd.getDisplay().getDisplayId();
             L("虚拟屏已建：id=" + displayId + "，尺寸 " + w + "x" + h + "，dpi " + dpi
                     + "，旋转 " + vd.getDisplay().getRotation()
-                    + "，建屏方式=" + (asPublic ? "公有屏（PUBLIC）" : "私有屏（PRIVATE，其他 App 看不到）"));
+                    + "，建屏方式=公有屏（PUBLIC）");
             verifyDisplay();
             return true;
         } catch (Throwable t) {
@@ -316,7 +300,6 @@ public class VdCore {
         String launch = "am start --display " + displayId + " --activity-exclude-from-recents"
                 + " -f 0x10800000 -n " + component;
         String r1 = sh(launch);
-        L("am start --display " + displayId + " → " + oneLine0(r1));
         if (!r1.startsWith("[0]")) {
             L("换 cmd activity start-activity 再来一次");
             r1 = sh("cmd activity start-activity --display " + displayId
@@ -325,68 +308,19 @@ public class VdCore {
         }
         try { Thread.sleep(2500); } catch (Throwable ignored) {}
 
-        boolean ok = r1.contains("[0]") || r1.contains("Starting:");
-
-        /* 私有屏在一些系统上不允许 shell 把别的 App 拉上去（会直接拒绝）。
-           真遇到就直接退公有屏重建一次再拉，保证能挂机是第一位的，黑卡问题退居其次。 */
-        if (!ok && privateDisplay) {
-            L("私有屏拉不起来游戏，退回公有屏重建后再试（先保挂机，黑卡这条等后面再治）");
-            if (recreateAsPublic()) {
-                launch = "am start --display " + displayId + " --activity-exclude-from-recents"
-                        + " -f 0x10800000 -n " + component;
-                r1 = sh(launch);
-                L("公有屏 am start → " + oneLine0(r1));
-                if (!r1.startsWith("[0]")) {
-                    r1 = sh("cmd activity start-activity --display " + displayId
-                            + "--activity-exclude-from-recents -f 0x10800000 -n " + component);
-                    L("公有屏 start-activity → " + oneLine0(r1));
-                }
-                try { Thread.sleep(2500); } catch (Throwable ignored) {}
-                ok = r1.contains("[0]") || r1.contains("Starting:");
-            }
-        }
-
         L("前台/显示核对：" + oneLine0(sh(
                 "dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity|mDisplayId' | head -8")));
         L("屏幕列表：" + oneLine0(sh(
                 "dumpsys display | grep -E 'DisplayDeviceInfo|mDisplayId=' | head -12")));
 
+        boolean ok = r1.contains("[0]") || r1.contains("Starting:");
         if (!ok) L("am start 没成功（返回码不是 0），这一步就得换 VDM（虚拟设备）那档");
-
-        /* 私有屏的第二个风险：游戏拉起来了，但 shell 的点击注入被系统拒（屏没对外公开，注入被挡）。
-           这种最坑 —— 画面正常出、循环照跑，但一下都点不动。所以拉起后立刻做一次极边缘的安全点击自检，
-           注入被拒就直接退公有屏重来，保证循环里的点击一定生效。 */
-        if (ok && privateDisplay) {
-            String probe = oneLine0(sh("input -d " + displayId + " tap 6 6"));
-            String low = probe == null ? "" : probe.toLowerCase();
-            boolean inj = !(low.contains("error") || low.contains("exception") || low.contains("permission")
-                    || low.contains("denied") || low.contains("not found"));
-            L("私有屏注入自检：点(6,6) → " + (probe == null || probe.trim().isEmpty() ? "正常（无输出）" : probe)
-                    + " → " + (inj ? "注入可用" : "注入被拒"));
-            if (!inj) {
-                L("私有屏点不动，退回公有屏重建后重拉（先保循环能点，黑卡问题后面再想办法）");
-                if (recreateAsPublic()) {
-                    L("公有屏重拉 → " + oneLine0(sh("am start --display " + displayId
-                            + " --activity-exclude-from-recents -f 0x10800000 -n " + component)));
-                    try { Thread.sleep(2500); } catch (Throwable ignored) {}
-                    String p2 = oneLine0(sh("input -d " + displayId + " tap 6 6"));
-                    String l2 = p2 == null ? "" : p2.toLowerCase();
-                    L("公有屏注入自检 → " + (p2 == null || p2.trim().isEmpty() ? "正常（无输出）" : p2));
-                    if (l2.contains("error") || l2.contains("exception") || l2.contains("permission")) {
-                        L("公有屏也点不动，这就不是屏的问题了，得看 Shizuku 授权");
-                    }
-                }
-            }
-        }
-
-        if (!ok) { /* 上面已经打过原因 */ }
         else {
             /* 核对「最近任务」里到底还挂着没有：0 次=没登记，能直接看到就说明这条路没生效 */
             String rec = oneLine0(sh("dumpsys activity recents | grep -c " + GAME_PKG));
             L("最近任务核对：recents 里出现游戏 " + (rec == null ? "?" : rec.trim()) + " 次"
                     + "（0 = 没登记，多任务界面看不到它）");
-            L("  建屏=" + (privateDisplay ? "私有屏" : "公有屏")
-                    + "  任务标记：" + oneLine0(sh(
+            L("  任务标记：" + oneLine0(sh(
                     "dumpsys activity activities | grep -E 'excludeFromRecents=' | head -4")));
         }
         return ok;
