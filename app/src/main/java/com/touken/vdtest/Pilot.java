@@ -664,16 +664,12 @@ public class Pilot {
                     VdService.cardDone("wake", "已登录本丸 · 任务结束（用时 "
                             + ((System.currentTimeMillis() - t0) / 1000) + " 秒）");
                     if (CHK[1]) {
-                        VdService.cardOpen("sortie", "部队出阵 · " + (ERA + 1) + "-" + (MAP + 1)
-                                + (MODE == 1 ? "（異去）" : ""));
+                        VdService.cardOpen("sortie", sortieTitle());
                         /* 开跑先把这次的全部设定摊在卡上，让人一眼知道这轮会怎么跑 */
-                        VdService.cardLine("sortie", "地图 " + (ERA + 1) + "-" + (MAP + 1)
-                                + (MODE == 1 ? "（異去）" : "（過去）")
-                                + " · 队伍 第 " + (TEAM + 1) + " 队"
-                                + " · 循环 " + (LOOP_TIMES <= 0 ? "一直刷" : LOOP_TIMES + " 轮"));
-                        VdService.cardLine("sortie", "每轮点数上限 " + PT_GOAL
-                                + " · 轮间休息 " + ROUND_REST + " 秒"
-                                + " · 点间隔 " + TAP_GAP_MS + "ms");
+                        VdService.cardLine("sortie", "队伍 第 " + (TEAM + 1) + " 队"
+                                + " · 每轮点数上限 " + PT_GOAL
+                                + " · 轮间休息 " + ROUND_REST + " 秒");
+                        VdService.cardLine("sortie", "点间隔 " + TAP_GAP_MS + "ms");
                         VdService.cardLine("sortie", "换队长 " + (CHG_ON
                                 ? "开（每 " + CHG_EVERY + " 次出陣，把気力最低的拖到队长位）" : "关")
                                 + " · 刀装不全 " + (KASOU == 0 ? "照常出陣" : "取消并暂停"));
@@ -1317,13 +1313,18 @@ public class Pilot {
     }
 
     /** 进度行：只写进「部队出阵」卡片里（第 N/共 M 轮 · 阶段 · 过了几个点）；唤醒阶段不显示 */
+    /** 出陣卡第一行：任务名 + 图号（過去/異去）+ 第几/共几轮（随轮数实时更新） */
+    static String sortieTitle() {
+        String t = "部队出阵 · " + (ERA + 1) + "-" + (MAP + 1) + (MODE == 1 ? "（異去）" : "（過去）");
+        if (LOOP_TIMES <= 0) return t + " · 一直刷";
+        return t + " · 第 " + Math.min(ROUND_DONE + 1, LOOP_TIMES) + "/" + LOOP_TIMES + " 轮";
+    }
+
     static void pushState(String page) {
         if (!VdService.cardExists("sortie")) return;
-        String total = LOOP_TIMES <= 0 ? "" : (" / 共 " + LOOP_TIMES + " 轮");
+        VdService.cardTitle("sortie", sortieTitle());
         String stage = VdService.STALLED ? "等待执行任务" : (running ? stageCn(page) : "已停止");
-        VdService.cardLive("sortie", "第 " + Math.min(ROUND_DONE + 1, LOOP_TIMES <= 0 ? 9999 : LOOP_TIMES)
-                + total + " · " + stage
-                + " · 已过 " + PT_DONE + " 个点（上限 " + PT_GOAL + "）");
+        VdService.cardLive("sortie", stage + " · 已过 " + PT_DONE + " 个点（上限 " + PT_GOAL + "）");
     }
 
     /**

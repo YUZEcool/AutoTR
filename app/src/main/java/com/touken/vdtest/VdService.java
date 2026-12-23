@@ -248,6 +248,17 @@ public class VdService extends Service {
         return c;
     }
 
+    /** 改卡片标题（第一行），例如轮数往前走的时候实时更新 */
+    public static synchronized void cardTitle(String key, String title) {
+        for (TaskCard c : CARDS) {
+            if (!c.key.equals(key)) continue;
+            if (title == null || title.equals(c.title)) return;
+            c.title = title;
+            CARDS_VER++;
+            return;
+        }
+    }
+
     /** 有没有这张卡（没开过的任务就不该往它里面写状态） */
     public static synchronized boolean cardExists(String key) {
         for (TaskCard c : CARDS) if (c.key.equals(key)) return true;
