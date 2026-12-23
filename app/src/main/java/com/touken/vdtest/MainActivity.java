@@ -3361,8 +3361,11 @@ public class MainActivity extends Activity {
 
         /* 卡片：出阵前先手入 */
         LinearLayout cRep = subCard();
-        cRep.addView(settingToggle("开启手入", "rep_on", false,
-                "时机：回到本丸后、下一次出阵前执行；关掉就直接出阵"));
+        LinearLayout repRow = settingToggle("开启手入", "rep_on", false,
+                "时机：回到本丸后、下一次出阵前执行；关掉就直接出阵");
+        /* 这张卡片没有标题，首行把为标题留出来的上间距收掉，跟其它卡片看起来一致 */
+        repRow.setPadding(0, 0, 0, dp(3));
+        cRep.addView(repRow);
         cRep.addView(numRowInlineBare("手入几把刀", "rep_count", 1, 1, 6, true));
         cRep.addView(cardNote("对哪些状态的手入（可多选）"));
         final int[] states = {sp.getInt("rep_states", 4)};
