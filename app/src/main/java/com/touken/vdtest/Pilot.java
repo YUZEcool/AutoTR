@@ -538,7 +538,7 @@ public class Pilot {
                     continue;
                 }
                 /* 每帧都判一次战斗点：不看这一屏是不是「自動行軍中」，只要看得到旗子就判 */
-                boolean onMap = flagWatch(core, f, ctx, cb);
+                boolean onMap = flagWatch(core, f, ctx, cb, LAST_PAGE);
                 List<Matcher.Hit> all = null;
                 if (!prioTpls.isEmpty()) {
                     /* 快路径：只运行軍 + 伤情 + 刀装这几张。行軍按钮带 3 秒倒计时，越早点到越省时间；
@@ -1133,13 +1133,26 @@ public class Pilot {
      * 用那一套节点表把旗子反算回它站的节点 → 紫点/红点计 1 点（同一节点只计一次）。
      * 找不到旗子、旗子在路上、节点认不出，都只留日志不计点。
      */
-    private static boolean flagWatch(VdCore core, Bitmap f, Context ctx, Cb cb) {
+    private static boolean flagWatch(VdCore core, Bitmap f, Context ctx, Cb cb, String pageHint) {
         if (f == null) return false;
         Matcher.Hit h = bestHit(Matcher.allIn(f, FLAG_FULL, S, 0, 0, 1, 1));
         boolean full = true;
         double fullScore = h == null ? -1 : h.score;
         if (h == null || h.score < 0.75) {
-            /* 全屏那套没命中，再按小地图那套在行軍页右上那块找（自動行軍开不了时只有这块） */
+            /* 全屏那套没命中，再按小地图那套在行軍页右上那块找（自動行軍开不了时只有这块）。
+               小地图只出现在「行軍」页：不在行軍页就别去试，否则会在全屏地图上误配到别的东西，
+               然后把全屏地图当成小地图去标定（尺寸对不上 → 0 个节点 → 白烧 5 次重试）。 */
+            boolean maybeMini = "行軍".equals(pageHint) || "陌生".equals(pageHint) || pageHint == null;
+            if (!maybeMini) {
+                long nowF0 = System.currentTimeMillis();
+                if (fullScore >= 0.55 && nowF0 - flagLogAt > 2000) {
+                    flagLogAt = nowF0;
+                    cb.log(String.format(Locale.US,
+                            "  ↳ 地图：疑似旗子 %.3f（未达 0.75，先不判战斗点）@(%d,%d)；当前页「%s」不走小地图那套",
+                            fullScore, h == null ? -1 : h.cx(), h == null ? -1 : h.cy(), pageHint));
+                }
+                return false;
+            }
             h = bestHit(Matcher.allIn(f, FLAG_MINI, S, 0.58, 0.08, 1.0, 0.62));
             if (h == null || h.score < 0.70) {
                 long nowF = System.currentTimeMillis();
@@ -1161,7 +1174,7 @@ public class Pilot {
         }
         /* 旗面画在节点左上方：实测偏移（以旗子模板宽高为单位）
            全屏地图 1.24 宽 / 1.18 高；小地图 0.72 宽 / 0.47 高 —— 两套都用真图验证过 */
-        double kx = full ? 1.24 : 0.72, ky = full ? 1.18 : 0.47;
+        double kx = full ? 0.79 : 0.72, ky = full ? 0.79 : 0.47;
         double nx = (h.cx() + kx * h.tw) / (double) f.getWidth();
         double ny = (h.cy() + ky * h.th) / (double) f.getHeight();
         int best = -1;
@@ -1281,7 +1294,7 @@ public class Pilot {
 
     /** 按全屏地图的尺寸，把旗子模板放成几个比例，供 Matcher 多尺度找旗 */
     private static void buildFlagMulti(Context ctx, Cb cb) {
-        FLAG_FULL = scaleFlag(ctx, "tpl/旗_全屏.png", new double[]{0.90, 1.00, 1.10}, cb);
+        FLAG_FULL = scaleFlag(ctx, "tpl/旗_全屏.png", new double[]{0.95, 1.00, 1.05}, cb);
         FLAG_MINI = scaleFlag(ctx, "tpl/旗.png", new double[]{0.85, 1.00, 1.15}, cb);
         cb.log("  ↳ 旗子模板：全屏 " + FLAG_FULL.size() + " 份、小地图 " + FLAG_MINI.size() + " 份");
     }
