@@ -151,7 +151,6 @@ public class Pilot {
             {0.7824, 0.4452, 0}, {0.8262, 0.4785, 1}, {0.9114, 0.4769, 1}};
     /** 多尺度旗子模板：全屏地图用 旗_全屏 那套，小地图用 旗 那套（两屏旗子画法不同） */
     static java.util.List<Matcher.Tpl> FLAG_FULL = new ArrayList<>();
-    static java.util.List<Matcher.Tpl> FLAG_MINI = new ArrayList<>();
 
     /** 上一次旗子停靠的节点号、以及是否已经为它计过点（同一节点只计一次） */
     static int lastFlagNode = -1, countedNode = -1;
@@ -161,7 +160,7 @@ public class Pilot {
     static long convLogAt = 0;
     static List<Matcher.Tpl> CONV_TPL = new ArrayList<>();
     static List<Matcher.Tpl> MARCH_TPL = new ArrayList<>();
-    /** 旗子模板（assets/tpl/旗.png），loop 开始时填好，供 countByFlag 用 */
+    /** 旗子模板（assets/tpl/旗_全屏.png），loop 开始时填好，供 flagWatch 用 */
     static List<Matcher.Tpl> FLAG_TPL = new ArrayList<>();
 
     /** 部隊選択页顶部五个部队标签（实测 2772x1280 的 部队标签条）：灰色=当前选中，红色=未选中 */
@@ -339,7 +338,7 @@ public class Pilot {
         cb.log("伤害规则：普通图（含過去 / 異去）一律按真伤害处理 —— 出现重傷立刻停机，绝不点いざ出陣"
                 + "（连队战那种回城全恢复的虚拟伤害图不在这条线上，要跑请提前说，单独接）");
         /* 旗子模板必须在这里建一次：v0.232 改流程时把这一句弄丢了，
-           FLAG_FULL/FLAG_MINI 一直是空表 → flagWatch 每帧都在空表上匹配、永远判不出旗子，
+           FLAG_FULL 一直是空表 → flagWatch 每帧都在空表上匹配、永远判不出旗子，
            所以「战斗点」从头到尾一次都没计过（日志里从来见不到「戦闘点判定」）。 */
         buildFlagMulti(ctx, cb);
         running = true;
@@ -538,7 +537,7 @@ public class Pilot {
                     continue;
                 }
                 /* 每帧都判一次战斗点：不看这一屏是不是「自動行軍中」，只要看得到旗子就判 */
-                boolean onMap = flagWatch(core, f, ctx, cb, LAST_PAGE);
+                boolean onMap = flagWatch(core, f, ctx, cb);
                 List<Matcher.Hit> all = null;
                 if (!prioTpls.isEmpty()) {
                     /* 快路径：只运行軍 + 伤情 + 刀装这几张。行軍按钮带 3 秒倒计时，越早点到越省时间；
@@ -1125,56 +1124,38 @@ public class Pilot {
        只要画面上能看到旗子就按节点判一次；自動行軍不参与判定、也不挡判定。 */
 
     /** 全屏地图的节点表（85x44 横放圆角菱形）与小地图的节点表（28x30 圆形）；null = 还没标定 */
-    static double[][] NODES_FULL = null, NODES_MINI = null;
-    static int CALIB_FULL_TRIES = 0, CALIB_MINI_TRIES = 0;
+    static double[][] NODES_FULL = null;
+    static int CALIB_TRIES = 0;
 
     /**
-     * 每帧都跑一次：整屏找旗子（多尺度）→ 按旗子大小判断这是全屏地图还是小地图 →
-     * 用那一套节点表把旗子反算回它站的节点 → 紫点/红点计 1 点（同一节点只计一次）。
+     * 每帧都跑一次：整屏找旗子 → 反算回它站的全屏地图节点 → 紫点/红点计 1 点（同一节点只计一次）。
+     * 只用全屏大地图判点：行軍页右上那张小地图又小又滞后，同一个位置在两张图上对不上，
+     * 拿它判会数错、还会晚一步，所以小地图那套整套删掉，不参与任何判定。
      * 找不到旗子、旗子在路上、节点认不出，都只留日志不计点。
      */
-    private static boolean flagWatch(VdCore core, Bitmap f, Context ctx, Cb cb, String pageHint) {
+    private static boolean flagWatch(VdCore core, Bitmap f, Context ctx, Cb cb) {
         if (f == null) return false;
         Matcher.Hit h = bestHit(Matcher.allIn(f, FLAG_FULL, S, 0, 0, 1, 1));
-        boolean full = true;
-        double fullScore = h == null ? -1 : h.score;
-        if (h == null || h.score < 0.75) {
-            /* 全屏那套没命中，再按小地图那套在行軍页右上那块找（自動行軍开不了时只有这块）。
-               小地图只出现在「行軍」页：不在行軍页就别去试，否则会在全屏地图上误配到别的东西，
-               然后把全屏地图当成小地图去标定（尺寸对不上 → 0 个节点 → 白烧 5 次重试）。 */
-            boolean maybeMini = "行軍".equals(pageHint) || "陌生".equals(pageHint) || pageHint == null;
-            if (!maybeMini) {
-                long nowF0 = System.currentTimeMillis();
-                if (fullScore >= 0.55 && nowF0 - flagLogAt > 2000) {
-                    flagLogAt = nowF0;
-                    cb.log(String.format(Locale.US,
-                            "  ↳ 地图：疑似旗子 %.3f（未达 0.75，先不判战斗点）@(%d,%d)；当前页「%s」不走小地图那套",
-                            fullScore, h == null ? -1 : h.cx(), h == null ? -1 : h.cy(), pageHint));
-                }
-                return false;
+        double score = h == null ? -1 : h.score;
+        if (h == null || score < 0.75) {
+            long nowF = System.currentTimeMillis();
+            if (score >= 0.55 && nowF - flagLogAt > 2000) {
+                flagLogAt = nowF;
+                cb.log(String.format(Locale.US,
+                        "  ↳ 地图：看到疑似旗子 %.3f（未达 0.75，先不判战斗点）@(%d,%d)",
+                        score, h == null ? -1 : h.cx(), h == null ? -1 : h.cy()));
             }
-            h = bestHit(Matcher.allIn(f, FLAG_MINI, S, 0.58, 0.08, 1.0, 0.62));
-            if (h == null || h.score < 0.70) {
-                long nowF = System.currentTimeMillis();
-                if (fullScore >= 0.55 && nowF - flagLogAt > 2000) {
-                    flagLogAt = nowF;
-                    cb.log(String.format(Locale.US,
-                            "  ↳ 地图：看到疑似旗子 %.3f（未达 0.75，先不判战斗点）@(%d,%d)",
-                            fullScore, h == null ? -1 : h.cx(), h == null ? -1 : h.cy()));
-                }
-                return false;
-            }
-            full = false;
+            return false;
         }
-        double[][] tab = full ? NODES_FULL : NODES_MINI;
+        double[][] tab = NODES_FULL;
         if (tab == null) {
-            if (!calibrate(core, f, cb, full)) return true;
-            tab = full ? NODES_FULL : NODES_MINI;
+            if (!calibrate(core, f, cb)) return true;
+            tab = NODES_FULL;
             if (tab == null) return true;
         }
-        /* 旗面画在节点左上方：实测偏移（以旗子模板宽高为单位）
-           全屏地图 1.24 宽 / 1.18 高；小地图 0.72 宽 / 0.47 高 —— 两套都用真图验证过 */
-        double kx = full ? 0.79 : 0.72, ky = full ? 0.79 : 0.47;
+        /* 旗面画在节点左上方：实测偏移（以旗子模板宽 60、高 92 为单位）
+           起点帧 48px/72px、紫点帧 46px/73px → 0.79 宽 / 0.79 高 */
+        double kx = 0.79, ky = 0.79;
         double nx = (h.cx() + kx * h.tw) / (double) f.getWidth();
         double ny = (h.cy() + ky * h.th) / (double) f.getHeight();
         int best = -1;
@@ -1183,7 +1164,7 @@ public class Pilot {
             double d = Math.hypot(tab[i][0] - nx, tab[i][1] - ny);
             if (d < bd) { bd = d; best = i; }
         }
-        String where = full ? "全屏地图" : "小地图";
+        String where = "全屏地图";
         long now = System.currentTimeMillis();
         boolean nodeChanged = best != lastFlagNode;
         boolean mayLog = nodeChanged || now - flagLogAt > 1500;
@@ -1225,32 +1206,25 @@ public class Pilot {
     }
 
     /**
-     * 用当前这一帧直接标定节点表（不再额外连拍、不等横幅）：
-     * 全屏地图按大节点找，小地图只在小地图区域里按小圆点找。
+     * 用当前这一帧直接标定节点表（不再额外连拍、不等横幅）：只标定全屏大地图。
      * 每次运行只尝试有限次数，失败就留日志，绝不拿错表硬算。
      */
-    private static boolean calibrate(VdCore core, Bitmap f, Cb cb, boolean full) {
-        if (full) {
-            if (CALIB_FULL_TRIES >= 5) return false;
-            CALIB_FULL_TRIES++;
-        } else {
-            if (CALIB_MINI_TRIES >= 5) return false;
-            CALIB_MINI_TRIES++;
-        }
-        Object[] r = detectNodes(f, full);
+    private static boolean calibrate(VdCore core, Bitmap f, Cb cb) {
+        if (CALIB_TRIES >= 5) return false;
+        CALIB_TRIES++;
+        Object[] r = detectNodes(f);
         double[][] nd = (double[][]) r[0];
         String desc = (String) r[1];
-        cb.log("===== 地图标定（" + (full ? "全屏地图" : "小地图") + "，第 "
-                + (full ? CALIB_FULL_TRIES : CALIB_MINI_TRIES) + " 次尝试）：" + desc);
+        cb.log("===== 地图标定（全屏地图，第 " + CALIB_TRIES + " 次尝试）：" + desc);
         if (nd == null || nd.length < 5) {
             cb.log("  ↳ 标定失败：这一帧没认出足够节点 → 本次不判点（重试上限 5 次）");
             return false;
         }
-        if (full) NODES_FULL = nd; else NODES_MINI = nd;
+        NODES_FULL = nd;
         String dir = "/storage/emulated/0/AutoTR/maps";
         java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US);
         String stamp = fmt.format(new java.util.Date());
-        String tag = full ? "full" : "mini";
+        String tag = "full";
         String png = dir + "/map_" + tag + "_" + stamp + ".png";
         String json = dir + "/map_" + tag + "_" + stamp + ".json";
         try {
@@ -1295,8 +1269,7 @@ public class Pilot {
     /** 按全屏地图的尺寸，把旗子模板放成几个比例，供 Matcher 多尺度找旗 */
     private static void buildFlagMulti(Context ctx, Cb cb) {
         FLAG_FULL = scaleFlag(ctx, "tpl/旗_全屏.png", new double[]{0.95, 1.00, 1.05}, cb);
-        FLAG_MINI = scaleFlag(ctx, "tpl/旗.png", new double[]{0.85, 1.00, 1.15}, cb);
-        cb.log("  ↳ 旗子模板：全屏 " + FLAG_FULL.size() + " 份、小地图 " + FLAG_MINI.size() + " 份");
+        cb.log("  ↳ 旗子模板：" + FLAG_FULL.size() + " 份（只在全屏大地图上判点）");
     }
 
     private static java.util.List<Matcher.Tpl> scaleFlag(Context ctx, String asset, double[] sc, Cb cb) {
@@ -1395,47 +1368,27 @@ public class Pilot {
     }
 
     /**
-     * 在一帧上找地图节点。
-     * full=true：全屏地图，节点是 85x44 横放圆角菱形，整屏找，再在最密的一簇范围里补白点。
-     * full=false：小地图（行軍页右上那块），节点是 28x30 圆形，只在小地图矩形里找。
+     * 在一帧上找地图节点：只认全屏大地图。
+     * 节点是 86x44 横放圆角菱形，整屏找，再在最密的一簇范围里补白点。
+     * 小地图（行軍页右上那块）只在战斗结束后才出现、位置又滞后，不参与任何判定，这里不做。
      * 返回 {double[][]{x,y,色}, 说明}；依次按尺寸、长宽比、填充率过滤，避免把按钮/文字/徽标当节点。
      */
-    private static Object[] detectNodes(Bitmap f, boolean full) {
+    private static Object[] detectNodes(Bitmap f) {
         int W = f.getWidth(), H = f.getHeight(), total = W * H;
         int[] px = new int[total];
         f.getPixels(px, 0, W, 0, 0, W, H);
         byte[] cls = new byte[total];
         for (int i = 0; i < total; i++) cls[i] = clsOf(px[i]);
-        int loW, hiW, loH, hiH;
-        double arMin, arMax, fillMin;
+        int loW = (int) Math.round(0.0180 * W), hiW = (int) Math.round(0.0450 * W);
+        int loH = (int) Math.round(0.0090 * W), hiH = (int) Math.round(0.0260 * W);
+        double arMin = 1.20, arMax = 2.80, fillMin = 0.45;
         int rx0 = 0, ry0 = 0, rx1 = W, ry1 = H;
-        if (full) {
-            loW = (int) Math.round(0.0180 * W); hiW = (int) Math.round(0.0450 * W);
-            loH = (int) Math.round(0.0090 * W); hiH = (int) Math.round(0.0260 * W);
-            arMin = 1.20; arMax = 2.80; fillMin = 0.45;
-        } else {
-            loW = (int) Math.round(0.0070 * W); hiW = (int) Math.round(0.0150 * W);
-            loH = (int) Math.round(0.0070 * W); hiH = (int) Math.round(0.0155 * W);
-            arMin = 0.70; arMax = 1.40; fillMin = 0.55;
-            rx0 = (int) Math.round(0.60 * W); ry0 = (int) Math.round(0.10 * H);
-            rx1 = (int) Math.round(0.98 * W); ry1 = (int) Math.round(0.55 * H);
-        }
         int[] stack = new int[1 << 20];
         List<double[]> cand = new ArrayList<>();
         scanBlobs(cls, W, H, loW, hiW, loH, hiH, arMin, arMax, fillMin, stack, cand, true, rx0, ry0, rx1, ry1);
         List<double[]> keep = cand;
         if (keep.size() < 5) {
             return new Object[]{null, "彩色节点太少（" + keep.size() + " 个），不像一张完整地图"};
-        }
-        if (!full) {
-            double[][] nd = new double[keep.size()][3];
-            int np = 0, nr = 0, ng = 0;
-            for (int i = 0; i < nd.length; i++) {
-                nd[i][0] = keep.get(i)[0]; nd[i][1] = keep.get(i)[1]; nd[i][2] = keep.get(i)[2];
-                if (nd[i][2] == 1) np++; else if (nd[i][2] == 2) nr++; else ng++;
-            }
-            return new Object[]{nd, String.format(Locale.US,
-                    "小地图节点 %d 个（紫 %d / 红 %d / 绿 %d）", nd.length, np, nr, ng)};
         }
         /* 全屏地图：单链聚合，取最密的一簇（排掉界面上的彩色按钮/文字） */
         int n = keep.size();
