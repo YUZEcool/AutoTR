@@ -124,6 +124,8 @@ public class MainActivity extends Activity {
     private TextView tvLog;
     private ScrollView logScroll;
     private Button btnStart;
+    /** 运行中盖在参数页上的锁：参数只在点「开始任务」那一刻读一次，跑起来就不许再改 */
+    private final java.util.List<View> lockVeils = new java.util.ArrayList<>();
     private Button btnQuickOpt;
     /** 配置管理：左列入口 + 右侧管理面板 */
     private LinearLayout panelCfgMgr, cfgListBox;
@@ -2752,6 +2754,31 @@ public class MainActivity extends Activity {
                     p.addView(subNote("这里以后显示本丸资产：小判、四种锻造材、依頼札、刀剑与刀装一览，方便一眼看家底。"));
                     break;
         }
+        /* 任务参数页（唤醒 / 部队出阵 / 限时活动）：跑起来之后盖一层锁。
+           参数是「点开始任务」那一刻读一次的，运行中改了也不会进引擎；
+           与其让人以为改了生效，不如直接不让改 —— 点停止后自动解锁。 */
+        if (idx <= 2) {
+            final FrameLayout wrap = new FrameLayout(this);
+            wrap.addView(p, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+            TextView veil = new TextView(this);
+            veil.setBackgroundColor(0xCCF7F3F5);
+            veil.setText("\uD83D\uDD12 任务运行中\n\n参数只在点「开始任务」时读一次\n跑起来再改不会生效\n\n要改参数：先点下方「停止任务」");
+            veil.setTextSize(13);
+            veil.setTextColor(0xFF8A6E76);
+            veil.setGravity(Gravity.CENTER);
+            veil.setLineSpacing(dp(3), 1f);
+            veil.setClickable(true);
+            veil.setOnClickListener(v -> toast("任务运行中，参数已锁定：先点「停止任务」再改"));
+            veil.setVisibility(View.GONE);
+            wrap.addView(veil, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            lockVeils.add(veil);
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.addView(wrap);
+            return box;
+        }
         return p;
     }
 
@@ -4410,6 +4437,13 @@ public class MainActivity extends Activity {
         }
         btnStart.setBackground(g);
         btnStart.setEnabled(true);
+        paintParamLock();
+    }
+
+    /** 运行中把参数页盖上，停止后自动揭开 */
+    private void paintParamLock() {
+        boolean locked = Pilot.running || starting;
+        for (View v : lockVeils) if (v != null) v.setVisibility(locked ? View.VISIBLE : View.GONE);
     }
 
     private void paintChip(String text, int color) {
