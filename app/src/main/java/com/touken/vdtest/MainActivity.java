@@ -4373,14 +4373,14 @@ public class MainActivity extends Activity {
         fxSub.setTextSize(11);
         fxSub.setTextColor(C_SUB);
         fxSub.setPadding(0, dp(3), 0, 0);
-        fxSub.setText("开着：挂机时在别的 App 打字不会被抢走输入框");
+        fxSub.setText("默认关。开着会试不抢系统焦点的建屏方式，个别机器上点不动可关掉");
         fxl.addView(fxt);
         fxl.addView(fxSub);
         fxRow.addView(fxl, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         final Switch swNoFocus = new Switch(this);
         swNoFocus.setChecked(getSharedPreferences(PREF, MODE_PRIVATE)
-                .getBoolean(VdCore.KEY_NO_FOCUS, true));
+                .getBoolean(VdCore.KEY_NO_FOCUS, false));
         swNoFocus.setOnCheckedChangeListener((v, on) -> {
             getSharedPreferences(PREF, MODE_PRIVATE).edit()
                     .putBoolean(VdCore.KEY_NO_FOCUS, on).apply();

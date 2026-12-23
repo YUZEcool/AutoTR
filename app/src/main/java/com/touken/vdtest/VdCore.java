@@ -85,7 +85,7 @@ public class VdCore {
      * 后台挂机时在主屏一点输入框，键盘立刻被弹回去）。
      * 万一这台机器不允许把游戏拉进非公有屏，launchGame 会自动改回 PUBLIC 重建一次。
      */
-    public static volatile boolean NO_FOCUS = true;
+    public static volatile boolean NO_FOCUS = false;   /* 默认关：照旧建公有屏（这是真机验证过能点得动的方式） */
     public static final String PREF = "vd_pref";
     public static final String KEY_NO_FOCUS = "vd_nofocus";
 
@@ -188,7 +188,7 @@ public class VdCore {
     public boolean createDisplay(int w, int h, int dpi) {
         try {
             try { NO_FOCUS = act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
-                    .getBoolean(KEY_NO_FOCUS, true); } catch (Throwable ignored) {}
+                    .getBoolean(KEY_NO_FOCUS, false); } catch (Throwable ignored) {}
             release();
             this.curW = w; this.curH = h; this.curDpi = dpi;
             reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
