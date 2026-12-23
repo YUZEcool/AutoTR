@@ -832,8 +832,8 @@ public class VdService extends Service {
                    如果用户在主屏点输入框、键盘立刻被弹回去，这里就能看到焦点被虚拟屏上的游戏抢走。 */
                 if (!APP_FG && !blackoutOn && System.currentTimeMillis() - lastFocusLog > 30000) {
                     lastFocusLog = System.currentTimeMillis();
-                    log("焦点自检：" + VdCore.oneLine(core.sh(
-                            "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3")));
+                    log("焦点自检（键盘" + (core.imeShown() ? "已弹出" : "没弹") + "）：" + VdCore.oneLine(core.sh(
+                            "dumpsys window displays | grep -E 'mDisplayId=|mCurrentFocus=|mFocusedApp=' | head -9")));
                 }
 
                 /* 连续停滞时每 60 秒打一次电源状态，判断是 CPU 睡了还是渲染停了 */

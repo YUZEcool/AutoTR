@@ -611,9 +611,40 @@ public class VdCore {
         try { return b.copy(Bitmap.Config.ARGB_8888, false); } catch (Throwable t) { return null; }
     }
 
+    /** 真机主屏上是不是正弹着输入法（= 用户在打字）。有就一律不注入，免得把他的输入框顶掉 */
+    private long imeAt = 0;
+    private boolean imeVal = false;
+    private long imeSkipAt = 0;
+
+    public boolean imeShown() {
+        long now = System.currentTimeMillis();
+        if (now - imeAt < 2000) return imeVal;
+        imeAt = now;
+        String s = null;
+        try {
+            s = oneLine0(sh("dumpsys input_method | grep -E 'mInputShown|mIsInputViewShown' | head -2"));
+        } catch (Throwable ignored) {}
+        imeVal = s != null && s.toLowerCase().contains("true");
+        return imeVal;
+    }
+
+    /** 打字中就别碰屏幕：返回 true 表示这次注入已被跳过 */
+    private boolean skipWhileTyping() {
+        if (!imeShown()) return false;
+        long now = System.currentTimeMillis();
+        if (now - imeSkipAt > 4000) {
+            imeSkipAt = now;
+            L("键盘在前台（你在打字）→ 暂停注入，屏幕一下都不点，等你打完再继续");
+            L("  ↳ 此时主屏/虚拟屏焦点：" + oneLine0(sh(
+                    "dumpsys window displays | grep -E 'mDisplayId=|mCurrentFocus=|mFocusedApp=' | head -9")));
+        }
+        return true;
+    }
+
     /** 往虚拟屏注入一次点击（x/y 按当前虚拟屏像素），结果与耗时都打进日志，方便判断注入有没有生效 */
     public String tapAt(int x, int y) {
         if (displayId < 0) { L("注入失败：还没建屏"); return "没建屏"; }
+        if (skipWhileTyping()) return "键盘在前台，已跳过";
         long t = System.currentTimeMillis();
         String r;
         try {
@@ -629,6 +660,7 @@ public class VdCore {
     /** 往虚拟屏注入一次滑动 */
     public String swipeAt(int x1, int y1, int x2, int y2, int ms) {
         if (displayId < 0) return "没建屏";
+        if (skipWhileTyping()) return "键盘在前台，已跳过";
         return oneLine0(sh("input -d " + displayId + " swipe " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + ms));
     }
 
@@ -639,6 +671,7 @@ public class VdCore {
      */
     public String dragAt(int x1, int y1, int x2, int y2, int holdMs, int steps, int stepMs) {
         if (displayId < 0) return "没建屏";
+        if (skipWhileTyping()) return "键盘在前台，已跳过";
         long t = System.currentTimeMillis();
         String r = oneLine0(sh("input -d " + displayId + " motionevent DOWN " + x1 + " " + y1));
         boolean ok = !badInject(r);
