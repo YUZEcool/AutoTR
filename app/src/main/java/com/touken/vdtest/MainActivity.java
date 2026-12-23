@@ -3478,20 +3478,6 @@ public class MainActivity extends Activity {
         cTap.addView(numRowInlineBare("连点间隔（秒）", "tap_gap", 0.5f, 0.1f, 5f, false));
         p.addView(cTap);
 
-        TextView warn = new TextView(this);
-        warn.setText("重傷 一律停手，绝不点「いざ出陣」");
-        warn.setTextSize(11);
-        warn.setTextColor(0xFFB0606E);
-        warn.setPadding(dp(10), dp(9), dp(10), dp(9));
-        GradientDrawable wg = new GradientDrawable();
-        wg.setColor(0xFFFDF6F7);
-        wg.setCornerRadius(dp(10));
-        warn.setBackground(wg);
-        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        wlp.setMargins(0, dp(12), 0, 0);
-        warn.setLayoutParams(wlp);
-        p.addView(warn);
     }
 
     /** 时代 / 地图两段会随「過去 / 異去」整套变，抽成一个整体，切换时重建 */
