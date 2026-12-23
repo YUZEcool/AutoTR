@@ -224,7 +224,16 @@ public class VdService extends Service {
     /** 接管屏幕常亮：超时设成无限 + 持 SCREEN_BRIGHT 锁；只有服务结束时才恢复 */
     private void screenOn() {
         try {
-            if (core != null) core.sh("settings put system screen_off_timeout 2147483647");
+            if (core != null) {
+                /* 先记下用户本来的自动锁屏时间，退出时按原值还原，不把「永不锁屏」留给用户 */
+                if (origTimeout == null) {
+                    String o = VdCore.oneLine(core.sh("settings get system screen_off_timeout"));
+                    o = o == null ? "" : o.trim();
+                    origTimeout = (o.isEmpty() || o.contains("null")) ? "60000" : o;
+                    log("记下原自动锁屏时间：" + origTimeout + "ms（后台运行/关服务时还原）");
+                }
+                core.sh("settings put system screen_off_timeout 2147483647");
+            }
             if (screenWl == null) {
                 android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
                 screenWl = pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK
@@ -251,8 +260,72 @@ public class VdService extends Service {
             } catch (Throwable ignored) {}
         }
         try { if (screenWl != null && screenWl.isHeld()) screenWl.release(); } catch (Throwable ignored) {}
-        try { if (core != null) core.sh("settings put system screen_off_timeout 60000"); } catch (Throwable ignored) {}
-        log("屏幕常亮已交还系统（超时恢复 60 秒）");
+        try { if (core != null) core.sh("settings put system screen_off_timeout "
+                + (origTimeout == null ? "60000" : origTimeout)); } catch (Throwable ignored) {}
+        log("屏幕常亮已交还系统（自动锁屏时间恢复 " + (origTimeout == null ? "60000" : origTimeout) + "ms）");
+    }
+
+    /**
+     * 后台运行（App 退到后台、但任务还在跑）时把屏幕还给系统：
+     * 只保留 CPU 唤醒锁让虚拟屏继续渲染，不再占着 SCREEN_BRIGHT、也不再改全局自动锁屏时间。
+     * 这样用户切去用别的 App / 回桌面时，手机能正常自动锁屏、也不会被我们拖着一直亮。
+     */
+    private void yieldScreen() {
+        try { if (screenWl != null && screenWl.isHeld()) screenWl.release(); } catch (Throwable ignored) {}
+        try { if (core != null) core.sh("settings put system screen_off_timeout "
+                + (origTimeout == null ? "60000" : origTimeout)); } catch (Throwable ignored) {}
+        log("后台运行：已交还屏幕常亮（真机能正常自动锁屏），只保留 CPU 唤醒锁跑虚拟屏");
+    }
+
+    /** 界面是否在前台：决定「要不要占着真机屏幕」和「看门狗能不能自动唤醒」 */
+    public static volatile boolean APP_FG = true;
+    private static String origTimeout = null;
+
+    public static void setAppFg(boolean fg) {
+        if (APP_FG == fg) return;
+        APP_FG = fg;
+        VdService i = INSTANCE;
+        if (i == null) return;
+        if (fg) {
+            i.log("界面回到前台：重新接管屏幕常亮");
+            if (Pilot.running || i.blackoutOn) i.screenOn();
+        } else {
+            if (i.blackoutOn) {
+                i.log("切到后台（熄屏挂机页仍盖在最上层，屏幕保持常亮）");
+                return;
+            }
+            i.yieldScreen();
+        }
+    }
+
+    /** 开始任务：重新接管屏幕常亮（停止任务时交还过，重启任务要再拿回来） */
+    public static void onTaskStarted() {
+        VdService i = INSTANCE;
+        if (i == null) return;
+        new Thread(() -> {
+            try { i.screenOn(); } catch (Throwable t) { i.log("任务启动接管屏幕失败：" + t); }
+        }, "screen-on-task").start();
+    }
+
+    /**
+     * 停止任务：把屏幕交还给系统。
+     * 以前只有「关掉全部服务」才还原自动锁屏时间，点了「停止任务」之后手机就一直不熄屏，
+     * 用户待机时等不到系统自动锁屏 —— 现在停止任务的瞬间就还原。
+     */
+    public static void onTaskStopped() {
+        VdService i = INSTANCE;
+        if (i == null) return;
+        if (i.blackoutOn) {
+            i.log("任务已停止：熄屏挂机还开着，屏幕先保持常亮");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                i.yieldScreen();
+                i.log("任务已停止：自动锁屏恢复系统设置（"
+                        + (origTimeout == null ? "60000" : origTimeout) + "ms），手机可正常待机熄屏");
+            } catch (Throwable t) { i.log("停止任务后交还屏幕失败：" + t); }
+        }, "screen-off-task").start();
     }
 
     private android.view.View blackView;
@@ -640,6 +713,7 @@ public class VdService extends Service {
     private void startHeartbeat() {
         Thread t = new Thread(() -> {
             int prev = -1, stall = 0;
+            boolean bgSkipLogged = false;
             long lastDiag = 0, lastRevive = 0;
             while (running) {
                 try { Thread.sleep(5000); } catch (Throwable ignored) {}
@@ -656,12 +730,22 @@ public class VdService extends Service {
                 else { state += "（+" + delta + "）"; stall = 0; }
                 log("心跳 " + state);
 
-                /* 看门狗：连续 60 秒没新帧（约 12 次心跳）就自动唤醒并把游戏拉回虚拟屏 */
+                /* 看门狗：连续 60 秒没新帧（约 12 次心跳）就自动唤醒并把游戏拉回虚拟屏。
+                   界面不在前台（用户在别的 App / 桌面上）且没开熄屏挂机时不动手：
+                   这时去唤醒、去 am start 游戏，就会把用户的界面顶掉 —— 这正是「后台跑着影响我其他操作」的来源。 */
                 if (stall >= 12 && System.currentTimeMillis() - lastRevive > 90000
                         && MainActivity.isWakeOn(this)) {
-                    lastRevive = System.currentTimeMillis();
-                    log("看门狗：连续 " + stall + " 次无新帧，尝试唤醒游戏");
-                    log("  " + core.revive());
+                    if (!APP_FG && !blackoutOn) {
+                        if (!bgSkipLogged) {
+                            bgSkipLogged = true;
+                            log("看门狗：连续 " + stall + " 次无新帧，但 App 在后台 → 不唤醒、不拉起游戏（不打扰你正在用的界面）");
+                        }
+                    } else {
+                        bgSkipLogged = false;
+                        lastRevive = System.currentTimeMillis();
+                        log("看门狗：连续 " + stall + " 次无新帧，尝试唤醒游戏");
+                        log("  " + core.revive());
+                    }
                 }
 
                 /* 连续停滞时每 60 秒打一次电源状态，判断是 CPU 睡了还是渲染停了 */

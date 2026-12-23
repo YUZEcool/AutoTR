@@ -248,6 +248,7 @@ public class Pilot {
     public static void start(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb) {
         if (running) { cb.log("自动驾驶已经在跑了"); return; }
         if (core == null || core.getDisplayId() < 0) { cb.log("先建屏再开自动驾驶"); return; }
+        VdService.onTaskStarted();   /* 停止任务时交还过屏幕常亮，这里重新接管 */
         try {
             android.content.SharedPreferences sp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
             /* 出阵区域决定点 過去 还是 異去 页签，也决定时代/地图用哪一套卡坐标 */
@@ -345,7 +346,11 @@ public class Pilot {
         new Thread(() -> loop(core, ctx, tpls, cb), "pilot").start();
     }
 
-    public static void stop() { running = false; }
+    public static void stop() {
+        running = false;
+        /* 停止任务就把屏幕还给系统：否则自动锁屏一直是「永不」，手机待机时不会自己熄屏 */
+        VdService.onTaskStopped();
+    }
 
     /**
      * 内置动作表：页面 → 动作。全部写死在代码里，不再读任何流程文件。

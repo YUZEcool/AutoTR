@@ -514,13 +514,25 @@ public class VdCore {
         }
     }
 
-    /** 看门狗用：把游戏唤回来（先唤醒屏幕，再把游戏拉回虚拟屏前台） */
+    /**
+     * 看门狗用：把游戏唤回来。
+     * 唤醒键必须带 -d 打在虚拟屏上：不带 -d 会发到主屏，用户在用别的 App 时会被无端点亮，
+     * 这就是「后台跑着会影响我操作其他界面」的一条来源。
+     * 拉起前先确认虚拟屏还在：屏没了还 am start，游戏有几率跑到主屏上盖住用户的界面。
+     */
     public String revive() {
         if (displayId < 0) return "没建屏";
         StringBuilder sb = new StringBuilder();
-        sb.append("唤醒=").append(oneLine0(sh("input keyevent KEYCODE_WAKEUP")));
-        sb.append(" 拉起=").append(oneLine0(sh("am start --display " + displayId
-                + " -f 0x10000000 -n " + GAME_PKG + "/com.google.firebase.MessagingUnityPlayerActivity")));
+        String alive = oneLine0(sh("dumpsys display | grep -c 'mDisplayId=" + displayId + "'"));
+        boolean has = alive != null && !alive.trim().isEmpty() && !"0".equals(alive.trim());
+        sb.append("屏在=").append(has ? "是" : "否（" + alive + "）");
+        if (has) {
+            sb.append(" 唤醒=").append(oneLine0(sh("input -d " + displayId + " keyevent KEYCODE_WAKEUP")));
+            sb.append(" 拉起=").append(oneLine0(sh("am start --display " + displayId
+                    + " -f 0x10000000 -n " + GAME_PKG + "/com.google.firebase.MessagingUnityPlayerActivity")));
+        } else {
+            sb.append(" 跳过唤醒/拉起（虚拟屏不在了，不能碰真机屏幕）");
+        }
         return sb.toString();
     }
 

@@ -4636,6 +4636,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         if (remoteOpening) return;   /* 去全屏页不算切后台 */
+        VdService.setAppFg(false);   /* 告诉服务：人不在这，别占着真机屏幕 */
         if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_BG_MODE, true)) return;
         if (Pilot.running) {
             Pilot.stop();
@@ -4647,6 +4648,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         remoteOpening = false;
+        VdService.setAppFg(true);
         attachPreview();
         refreshHome();
         refreshSettings();
