@@ -617,20 +617,49 @@ public class VdCore {
     private long imeSkipAt = 0;
     private String imeRaw = "";
 
-    /** 只认「系统里真的挂着一块输入法窗口」这一条：键盘收起来时这块窗口是 null。
-        （之前用 mInputShown 判断会误判成 true，导致一次都不点、整场跑不动。） */
+    /** 只认「物理屏上真的挂着一块输入法窗口」这一条：键盘收起来时这块窗口是 null。
+        （之前用 mInputShown 判断会误判成 true，导致一次都不点、整场跑不动。）
+        现在必须按屏分段看：虚拟屏（游戏那块屏）自己也可能挂一块输入法窗口，
+        混在一起判就会在你切到后台时误以为你在打字，整场停住不动。 */
     public boolean imeShown() {
         long now = System.currentTimeMillis();
         if (now - imeAt < 2000) return imeVal;
         imeAt = now;
         String s = null;
         try {
-            s = oneLine0(sh("dumpsys window displays | grep -E 'mImeWindow=' | head -4"));
+            s = sh("dumpsys window displays | grep -E 'mDisplayId=|mImeWindow=|mCurrentFocus=' | head -40");
         } catch (Throwable ignored) {}
-        imeRaw = s == null ? "" : s;
-        imeVal = imeRaw.contains("mImeWindow=Window");
+        imeRaw = s == null ? "" : s.trim();
+        imeVal = imeOnPhysical(imeRaw);
         return imeVal;
     }
+
+    /** 从 dumpsys window displays 的分段输出里，只看 mDisplayId=0（物理屏）那一段有没有输入法窗口 */
+    static boolean imeOnPhysical(String dump) {
+        if (dump == null || dump.isEmpty()) return false;
+        int cur = -1;
+        boolean hit = false;
+        StringBuilder proof = new StringBuilder();
+        for (String line : dump.split("\n")) {
+            String t = line.trim();
+            int i = t.indexOf("mDisplayId=");
+            if (i >= 0) {
+                int j = i + "mDisplayId=".length();
+                int k = j;
+                while (k < t.length() && Character.isDigit(t.charAt(k))) k++;
+                try { cur = Integer.parseInt(t.substring(j, k)); } catch (Throwable e) { cur = -1; }
+                continue;
+            }
+            if (cur == 0 && t.contains("mImeWindow=Window")) {
+                hit = true;
+                if (proof.length() == 0) proof.append(t);
+            }
+        }
+        if (hit) imeProof = proof.toString();
+        return hit;
+    }
+
+    public static String imeProof = "";
 
     /** 打字中就别碰屏幕：返回 true 表示这次注入已被跳过 */
     private boolean skipWhileTyping() {
@@ -641,7 +670,7 @@ public class VdCore {
         if (now - imeSkipAt > 4000) {
             imeSkipAt = now;
             L("键盘在前台（你在打字）→ 暂停注入，屏幕一下都不点，等你打完再继续");
-            L("  ↳ 键盘窗口：" + imeRaw);
+            L("  ↳ 物理屏键盘窗口：" + (imeProof == null || imeProof.isEmpty() ? "（没取到）" : imeProof));
         }
         return true;
     }
