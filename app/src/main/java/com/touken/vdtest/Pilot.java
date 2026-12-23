@@ -667,7 +667,7 @@ public class Pilot {
                         VdService.cardOpen("sortie", sortieTitle());
                         /* 开跑先把这次的全部设定摊在卡上，让人一眼知道这轮会怎么跑 */
                         VdService.cardLine("sortie", "队伍 第 " + (TEAM + 1) + " 队"
-                                + " · 每轮点数上限 " + PT_GOAL
+                                + " · 每轮战斗点上限 " + PT_GOAL
                                 + " · 轮间休息 " + ROUND_REST + " 秒");
                         VdService.cardLine("sortie", "点间隔 " + TAP_GAP_MS + "ms");
                         VdService.cardLine("sortie", "换队长 " + (CHG_ON
@@ -1075,21 +1075,21 @@ public class Pilot {
                         lastFlagNode = -1;
                         countedNode = -1;
                         dt(cb, "===== 第 " + ROUND_DONE + " 轮完成（回到本丸，本轮共走过 "
-                                + ptsThisRound + " 个战斗点，点数是上限 " + PT_GOAL + "）====="
+                                + ptsThisRound + " 个战斗点，上限 " + PT_GOAL + "）====="
                                 + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
 
                         VdService.cardLine("sortie", "第 " + ROUND_DONE + " 轮完成：走过 "
-                                + ptsThisRound + " 个点 · 用时 "
+                                + ptsThisRound + " 个战斗点 · 用时 "
                                 + ((System.currentTimeMillis() - roundT0) / 1000) + " 秒");
                         dt(cb, "  ↳ 本轮核对：看到「戦闘結果」" + battlesThisRound + " 次，计了 "
                                 + ptsThisRound + " 个战斗点（节点 " + (nodesThisRound.isEmpty() ? "无" : nodesThisRound) + "）");
                         if (battlesThisRound > ptsThisRound) {
                             dt(cb, "  ↳ ⚠ 有 " + (battlesThisRound - ptsThisRound) + " 次战斗没计到点：旗子停在那几帧没盯住"
-                                    + "（点数会偏低，把这段日志发我，我按帧补）");
+                                    + "（战斗点会偏低，把这段日志发我，我按帧补）");
                         }
                         if (ptsThisRound < PT_GOAL) {
                             dt(cb, "  ↳ 没打满是正常的：这张图有沟率，可能走岔到别的分支、也可能没走到 boss 就走到底，"
-                                    + "游戏都会自动回本丸；轮数只按「回到本丸」算，不看点数");
+                                    + "游戏都会自动回本丸；轮数只按「回到本丸」算，不看战斗点数");
                         }
                         /* 检查点 3：每轮轻量核对一次，只在非官方包里多打一行，官方包不占日志 */
                         try {
@@ -1132,7 +1132,7 @@ public class Pilot {
                 synchronized (VdService.CARDS) { cs.addAll(VdService.CARDS); }
                 long used = (System.currentTimeMillis() - t0) / 1000;
                 String usedTxt = used >= 60 ? ((used / 60) + " 分 " + (used % 60) + " 秒") : (used + " 秒");
-                String tail = " · 完成 " + ROUND_DONE + " 轮 · 走过 " + PTS_TOTAL + " 个点 · 用时 " + usedTxt;
+                String tail = " · 完成 " + ROUND_DONE + " 轮 · 走过 " + PTS_TOTAL + " 个战斗点 · 用时 " + usedTxt;
                 for (VdService.TaskCard cc : cs) {
                     if (cc.done) continue;
                     if ("wake".equals(cc.key)) { VdService.cardDone("wake", "未完成：流程提前停止"); continue; }
@@ -1324,7 +1324,7 @@ public class Pilot {
         if (!VdService.cardExists("sortie")) return;
         VdService.cardTitle("sortie", sortieTitle());
         String stage = VdService.STALLED ? "等待执行任务" : (running ? stageCn(page) : "已停止");
-        VdService.cardLive("sortie", stage + " · 已过 " + PT_DONE + " 个点（上限 " + PT_GOAL + "）");
+        VdService.cardLive("sortie", stage + " · 已过 " + PT_DONE + " 个战斗点（上限 " + PT_GOAL + "）");
     }
 
     /**
@@ -1384,7 +1384,7 @@ public class Pilot {
             PT_DONE++;
             ptNodes.append(ptNodes.length() == 0 ? "" : ",").append(best + 1);
             dt(cb, String.format(Locale.US,
-                    "  ↳ 战斗点判定（%s）：旗子停在第 %d 号节点 (%.3f,%.3f)，%s（距 %.3f）→ 计 1 个点（本轮第 %d 个）",
+                    "  ↳ 战斗点判定（%s）：旗子停在第 %d 号节点 (%.3f,%.3f)，%s（距 %.3f）→ 计 1 个战斗点（本轮第 %d 个）",
                     where, best + 1, tab[best][0], tab[best][1], cn, bd, PT_DONE));
         } else if (col == 1 || col == 2) {
             if (mayLog) { flagLogAt = now;
@@ -1469,10 +1469,10 @@ public class Pilot {
            所以这里只做一件事：如果点数目标比这张图最多的战斗点还大，提前告诉你“打满回城”不会触发。 */
         int maxPts = np + nr + nw - 1;   /* 减掉起点的灰/白点 */
         if (PT_GOAL > maxPts) {
-            dt(cb, "  ⚠ 点数目标 " + PT_GOAL + " 超过本图最多可能的战斗点（约 " + maxPts
-                    + " 个）→ 「打满点数回本丸」这条不会触发，只能等走到分支尽头由游戏送回本丸");
+            dt(cb, "  ⚠ 战斗点目标 " + PT_GOAL + " 超过本图最多可能的战斗点（约 " + maxPts
+                    + " 个）→ 「打满战斗点回本丸」这条不会触发，只能等走到分支尽头由游戏送回本丸");
         } else {
-            dt(cb, "  ↳ 本图战斗点上限约 " + maxPts + " 个，点数目标 " + PT_GOAL + " 在范围内");
+            dt(cb, "  ↳ 本图战斗点上限约 " + maxPts + " 个，战斗点目标 " + PT_GOAL + " 在范围内");
         }
         return true;
     }
