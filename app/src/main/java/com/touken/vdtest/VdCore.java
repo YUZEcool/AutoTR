@@ -296,12 +296,16 @@ public class VdCore {
         L("先停掉旧进程：" + oneLine0(sh("am force-stop " + GAME_PKG)));
         try { Thread.sleep(1200); } catch (Throwable ignored) {}
 
-        /* --activity-new-task 不是合法参数，新任务要用 -f 0x10000000（FLAG_ACTIVITY_NEW_TASK） */
-        String r1 = sh("am start --display " + displayId + " -f 0x10000000 -n " + component);
+        /* --activity-new-task 不是合法参数，新任务要用 -f 0x10000000（FLAG_ACTIVITY_NEW_TASK）。
+           --activity-exclude-from-recents：游戏跑在虚拟屏时不要出现在「最近任务」里，
+           免得你在多任务界面误点到那张黑卡，把虚拟屏的游戏拉到主屏上来。 */
+        String r1 = sh("am start --display " + displayId + " --activity-exclude-from-recents"
+                + " -f 0x10000000 -n " + component);
         L("am start --display " + displayId + " → " + oneLine0(r1));
         if (!r1.startsWith("[0]")) {
             L("换 cmd activity start-activity 再来一次");
-            r1 = sh("cmd activity start-activity --display " + displayId + " -f 0x10000000 -n " + component);
+            r1 = sh("cmd activity start-activity --display " + displayId
+                    + " --activity-exclude-from-recents -f 0x10000000 -n " + component);
             L("start-activity → " + oneLine0(r1));
         }
         try { Thread.sleep(2500); } catch (Throwable ignored) {}
@@ -554,7 +558,8 @@ public class VdCore {
         if (has) {
             sb.append(" 唤醒=").append(oneLine0(sh("input -d " + displayId + " keyevent KEYCODE_WAKEUP")));
             sb.append(" 拉起=").append(oneLine0(sh("am start --display " + displayId
-                    + " -f 0x10000000 -n " + GAME_PKG + "/com.google.firebase.MessagingUnityPlayerActivity")));
+                    + " --activity-exclude-from-recents -f 0x10000000 -n "
+                    + GAME_PKG + "/com.google.firebase.MessagingUnityPlayerActivity")));
         } else {
             sb.append(" 跳过唤醒/拉起（虚拟屏不在了，不能碰真机屏幕）");
         }
