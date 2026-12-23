@@ -154,6 +154,8 @@ public class Pilot {
     /** 上一次旗子停靠的节点号、以及是否已经为它计过点（同一节点只计一次） */
     static int lastFlagNode = -1, countedNode = -1;
     static long flagLogAt = 0;
+    /** 地图页日志节流：只在“在全屏地图上等自动行军”这句话上打点 */
+    static long mapLogAt = 0;
     static long convLogAt = 0;
     static List<Matcher.Tpl> CONV_TPL = new ArrayList<>();
     static List<Matcher.Tpl> MARCH_TPL = new ArrayList<>();
@@ -443,7 +445,11 @@ public class Pilot {
             if ("重傷".equals(t.name) || "軽傷".equals(t.name) || "中傷".equals(t.name)) injTpls.add(t);
         }
         for (Matcher.Tpl t : tpls) if (PRIO.contains(t.name)) prioTpls.add(t);
-        cb.log("快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + tpls.size() + " 张");
+        /* 页面识别用的模板：剔掉「旗」「旗_全屏」。旗子是地图上的标记，不是页面，
+           留在页面集合里会出现“旗子认出来了但流程表没动作 → 停机”这种情况（v0.241 实测踩过）。 */
+        List<Matcher.Tpl> pageTpls = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) if (!t.name.startsWith("旗")) pageTpls.add(t);
+        cb.log("快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + pageTpls.size() + " 张");
         cb.log("自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH + "，最长 240 秒");
         /* 来源水印：官方包只多这一行字，不改变任何流程；被重新打包的包会在这里露出来 */
         try {
@@ -471,7 +477,7 @@ public class Pilot {
                     continue;
                 }
                 /* 每帧都判一次战斗点：不看这一屏是不是「自動行軍中」，只要看得到旗子就判 */
-                flagWatch(core, f, ctx, cb);
+                boolean onMap = flagWatch(core, f, ctx, cb);
                 List<Matcher.Hit> all = null;
                 if (!prioTpls.isEmpty()) {
                     /* 快路径：只运行軍 + 伤情 + 刀装这几张。行軍按钮带 3 秒倒计时，越早点到越省时间；
@@ -491,7 +497,7 @@ public class Pilot {
                     if (fb >= TH) all = fast;   /* 战斗链页面：直接拿去用 */
                     }
                 }
-                if (all == null) all = Matcher.all(f, tpls, S);
+                if (all == null) all = Matcher.all(f, pageTpls, S);
                 if (all.isEmpty()) { f.recycle(); cb.log("没有模板可用"); break; }
 
                 /* 多命中时按流程表顺序优先：目録面板打开后「本丸」和「出陣」都命中，出陣排前面才对 */
@@ -544,6 +550,19 @@ public class Pilot {
                 }
 
                 if (hit.score < TH) {
+                    /* 地图页：只要能看到旗子，就说明人在全屏地图上（自动行军会自己推进）。
+                       这种页没有模板、也不该点东西 —— 之前在这里会盲点屏幕最下方，既会把行军路线点歪，
+                       又把“连动 40 秒”的计时耗光，表现出来就是“过了几个战斗点莫名停了”。 */
+                    if (onMap) {
+                        long nowMap = System.currentTimeMillis();
+                        if (nowMap - mapLogAt > 1500) {
+                            mapLogAt = nowMap;
+                            cb.log("  ↳ 在全屏地图上（看到旗子）→ 等自动行军自己推进，不乱点");
+                        }
+                        f.recycle();
+                        sleep(200);
+                        continue;
+                    }
                     /* 先看画面是不是在动：行军动画（全屏地图 + 小旗子走点）、战斗动画、各种过场，
                        这些页面本来就不需要点，等它自己演完。画面在动就一直等，不算“卡住”，
                        绝对不会因为它没模板就点屏幕中央把行军路线点歪。 */
@@ -1031,21 +1050,21 @@ public class Pilot {
      * 用那一套节点表把旗子反算回它站的节点 → 紫点/红点计 1 点（同一节点只计一次）。
      * 找不到旗子、旗子在路上、节点认不出，都只留日志不计点。
      */
-    private static void flagWatch(VdCore core, Bitmap f, Context ctx, Cb cb) {
-        if (f == null) return;
+    private static boolean flagWatch(VdCore core, Bitmap f, Context ctx, Cb cb) {
+        if (f == null) return false;
         Matcher.Hit h = bestHit(Matcher.allIn(f, FLAG_FULL, S, 0, 0, 1, 1));
         boolean full = true;
         if (h == null || h.score < 0.75) {
             /* 全屏那套没命中，再按小地图那套在行軍页右上那块找（自動行軍开不了时只有这块） */
             h = bestHit(Matcher.allIn(f, FLAG_MINI, S, 0.58, 0.08, 1.0, 0.62));
-            if (h == null || h.score < 0.70) return;
+            if (h == null || h.score < 0.70) return false;
             full = false;
         }
         double[][] tab = full ? NODES_FULL : NODES_MINI;
         if (tab == null) {
-            if (!calibrate(core, f, cb, full)) return;
+            if (!calibrate(core, f, cb, full)) return true;
             tab = full ? NODES_FULL : NODES_MINI;
-            if (tab == null) return;
+            if (tab == null) return true;
         }
         /* 旗面画在节点左上方：实测偏移（以旗子模板宽高为单位）
            全屏地图 1.24 宽 / 1.18 高；小地图 0.72 宽 / 0.47 高 —— 两套都用真图验证过 */
@@ -1069,7 +1088,7 @@ public class Pilot {
                         "  ↳ 战斗点判定（%s）：旗子站在 (%.3f,%.3f)，离最近节点还差 %.3f → 在路上，不计点",
                         where, nx, ny, bd));
             }
-            return;
+            return true;
         }
         int col = nodeColor(f, tab, best);
         String cn = colorName(col);
@@ -1090,6 +1109,7 @@ public class Pilot {
                 cb.log("  ↳ 战斗点判定（" + where + "）：旗子停在第 " + (best + 1) + " 号节点，" + cn + " → 不计点"); }
         }
         lastFlagNode = best;
+        return true;
     }
 
     private static Matcher.Hit bestHit(List<Matcher.Hit> hs) {
