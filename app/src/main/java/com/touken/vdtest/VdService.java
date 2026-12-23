@@ -215,6 +215,8 @@ public class VdService extends Service {
     public static volatile int CARDS_VER = 0;
     /** 最新一条「关键日志」的正文（不带时间前缀），熄屏遮罩第二行就显示它 */
     public static volatile String LAST_BRIEF = "";
+    /** 卡住中（连续没新帧 / 正在唤回）：状态行改说「等待执行任务」 */
+    public static volatile boolean STALLED = false;
 
     /** 开跑前清空上一场的卡片 */
     public static synchronized void cardsReset() {
@@ -913,7 +915,7 @@ public class VdService extends Service {
                 String state = "屏=" + core.getDisplayId() + " 帧计数=" + now;
                 if (delta < 0) state += "（起始）";
                 else if (delta == 0) { state += "（5 秒无新帧！）"; stall++; }
-                else { state += "（+" + delta + "）"; stall = 0; }
+                else { state += "（+" + delta + "）"; stall = 0; STALLED = false; }
                 log("心跳 " + state);
 
                 /* 看门狗：连续 30 秒没新帧（6 次心跳）就自动唤醒并把游戏拉回虚拟屏。
@@ -923,11 +925,13 @@ public class VdService extends Service {
                 if (stall >= 6 && System.currentTimeMillis() - lastRevive > 60000
                         && MainActivity.isWakeOn(this)) {
                     bgSkipLogged = false;
+                    STALLED = true;
+                    cardLine("sortie", "等待执行任务…（暂时没反应，正在把游戏唤回来）");
                     lastRevive = System.currentTimeMillis();
                     log("看门狗：连续 " + stall + " 次无新帧（约 " + (stall * 5) + " 秒），尝试唤醒游戏"
                             + (APP_FG || blackoutOn ? "" : "（App 在后台，只动虚拟屏，不碰你的界面）"));
                     log("  " + core.revive());
-                    cardLine("sortie", "卡住约 " + (stall * 5) + " 秒 → 已自动唤醒游戏（不用管）");
+                    cardLine("sortie", "已唤回游戏，继续执行");
                 }
 
                 /* 后台运行时每 30 秒记一次「系统焦点在谁身上」：

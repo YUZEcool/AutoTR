@@ -303,6 +303,7 @@ public class Pilot {
         NODES_FULL = null;
         CALIB_TRIES = 0;
         SORTIE_CNT = 0;
+        PTS_TOTAL = 0;
         PT_DONE = 0;
         battleSeen = 0;
         ptNodes.setLength(0);
@@ -632,7 +633,8 @@ public class Pilot {
                     String nm = "重伤停止_"
                             + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png";
                     dt(cb, "  ↳ 已存图：" + core.saveFrame(f, nm));
-                    VdService.cardLine("sortie", "⚠ 检出「重傷」→ 立即停止，不再出陣");
+                    endReason = "队伍里有重傷 → 按规则停手，没有继续出陣";
+                    VdService.cardLine("sortie", "⚠ 检出「重傷」→ 停手，不再继续出陣");
                     f.recycle();
                     break;
                 }
@@ -942,6 +944,9 @@ public class Pilot {
                    按开关和次数决定要不要先换队长。注意「部隊選択」那个模板是地域選択页右下角的红按钮，
                    那一页没有気力数字、右上也不是 ⇄，所以换队长必须挂在「編成」这一页。 */
                 if ("編成".equals(page) && pageHits == 1) {
+                    /* 出陣前先把六行気力读一遍：换队长开关关着也要读，卡片上要显示这一队的气力 */
+                    FAT_ROW = readFatigueRow(core, cb);
+                    FAT_MIN = FAT_ROW == null ? -1 : minOf(FAT_ROW);
                     if (!teamReady) {
                         dt(cb, "  ↳ 部队确认：进「部隊選択」那一步没切成功，这里补切一次");
                         ensureTeam(core, cb);
@@ -1054,6 +1059,7 @@ public class Pilot {
                         int ptsThisRound = PT_DONE;
                         int battlesThisRound = battleSeen;
                         String nodesThisRound = ptNodes.toString();
+                        PTS_TOTAL += ptsThisRound;
                         PT_DONE = 0;
                         battleSeen = 0;
                         ptNodes.setLength(0);
@@ -1099,8 +1105,9 @@ public class Pilot {
                 if ("出陣".equals(page)) {
                     armRound = true;
                     roundT0 = System.currentTimeMillis();
-                    VdService.cardLine("sortie", "第 " + (ROUND_DONE + 1) + " 轮出陣（第 "
-                            + (TEAM + 1) + " 队）");
+                    VdService.cardLine("sortie", "第 " + (ROUND_DONE + 1) + " 轮出发（第 "
+                            + (TEAM + 1) + " 队 · 気力 "
+                            + (FAT_ROW == null ? "没读出来" : Fatigue.show(FAT_ROW)) + "）");
                 }
                 if ("編成".equals(page)) {
                     SORTIE_CNT++;
@@ -1116,13 +1123,18 @@ public class Pilot {
             try {
                 java.util.List<VdService.TaskCard> cs = new java.util.ArrayList<>();
                 synchronized (VdService.CARDS) { cs.addAll(VdService.CARDS); }
+                long used = (System.currentTimeMillis() - t0) / 1000;
+                String usedTxt = used >= 60 ? ((used / 60) + " 分 " + (used % 60) + " 秒") : (used + " 秒");
+                String tail = " · 完成 " + ROUND_DONE + " 轮 · 走过 " + PTS_TOTAL + " 个点 · 用时 " + usedTxt;
                 for (VdService.TaskCard cc : cs) {
-                    if (!cc.done) {
-                        if ("wake".equals(cc.key)) VdService.cardDone("wake", "未完成：流程提前停止");
-                        else VdService.cardDone(cc.key, "已停止：" + (endReason != null ? endReason
-                                : "跑到上限 / 主动停止") + " · 共走过 " + (ROUND_DONE > 0 ? ROUND_DONE : 0)
-                                + " 轮");
-                    }
+                    if (cc.done) continue;
+                    if ("wake".equals(cc.key)) { VdService.cardDone("wake", "未完成：流程提前停止"); continue; }
+                    String head;
+                    if (endReason != null && endReason.contains("跑满")) head = "已跑满 " + LOOP_TIMES + " 轮";
+                    else if (endReason != null) head = "已停止：" + endReason;
+                    else if (running) head = "已停止：跑到时间上限";
+                    else head = "你点了停止";
+                    VdService.cardDone(cc.key, head + tail);
                 }
             } catch (Throwable ignored) {}
             VdService.setState("");
@@ -1260,6 +1272,12 @@ public class Pilot {
     static int CALIB_TRIES = 0;
     /** 本轮出陣的时刻，卡片上算「这一轮用了多久」 */
     static long roundT0 = 0;
+    /** 出陣前读到的最低気力（读不出就是 -1），卡片上用「气力最低 X」显示 */
+    static int FAT_MIN = -1;
+    /** 出陣前这一屏读到的六行気力（读不出就是 null） */
+    static int[] FAT_ROW = null;
+    /** 整场累计走过的战斗点（结束卡片汇总用） */
+    static int PTS_TOTAL = 0;
     /** 标定成功了要不要把整屏地图存到 maps/（设置页「保存地图标定图」，默认开） */
     static boolean MAP_DUMP = true;
 
@@ -1290,7 +1308,8 @@ public class Pilot {
     /** 面板状态行：第 N/共 M 轮 · 阶段 · 过了几个点 */
     static void pushState(String page) {
         String total = LOOP_TIMES <= 0 ? "" : (" / 共 " + LOOP_TIMES + " 轮");
-        String stage = running ? stageCn(page) : "已停止";
+        /* 卡住（连续没新帧）时状态行只说「等待执行任务」，别拿一堆识别结果糊住 */
+        String stage = VdService.STALLED ? "等待执行任务" : (running ? stageCn(page) : "已停止");
         VdService.setState("第 " + Math.min(ROUND_DONE + 1, LOOP_TIMES <= 0 ? 9999 : LOOP_TIMES)
                 + total + " · " + stage
                 + " · 已过 " + PT_DONE + " 个点（上限 " + PT_GOAL + "）");
@@ -1800,6 +1819,7 @@ public class Pilot {
                 v = a;
                 radar = false;
                 dt(cb, "  ↳ 六行気力：" + Fatigue.show(a));
+                FAT_MIN = minOf(a);
                 break;
             }
             StringBuilder d1 = new StringBuilder();
@@ -1811,6 +1831,7 @@ public class Pilot {
                 v = c;
                 radar = true;
                 dt(cb, "  ↳ 六行気力（雷达页几何）：" + Fatigue.show(c));
+                FAT_MIN = minOf(c);
                 break;
             }
             dt(cb, "  ↳ 第 " + attempt + " 次读：两种几何都读不出（" + Fatigue.show(a) + " ｜ " + Fatigue.show(c) + "）");
@@ -1852,6 +1873,7 @@ public class Pilot {
         b2.recycle();
         if (v2[0] >= 0 && v2[0] == bv) {
             dt(cb, "  ↳ ✔ 队长位已经是気力 " + bv + " 的那把，换成功");
+            VdService.cardLine("sortie", "换队长：抽到気力最低 " + bv + " 的那把拖到队长位");
             return true;
         }
         dt(cb, "  ✘ 队长位気力 = " + (v2[0] < 0 ? "读不出" : String.valueOf(v2[0]))
@@ -1865,6 +1887,39 @@ public class Pilot {
         while (running && System.currentTimeMillis() < end) {
             try { Thread.sleep(100); } catch (Throwable ignored) {}
         }
+    }
+
+    /** 出陣前读一遍六行気力：主几何不行就换雷达几何；两次都读不出返回 null（绝不拿半份数据充数） */
+    private static int[] readFatigueRow(VdCore core, Cb cb) {
+        try {
+            Bitmap b = core.snapshot();
+            if (b == null) { dt(cb, "  ↳ 出陣前读気力：抓帧失败"); return null; }
+            int[] a = Fatigue.read(b, new StringBuilder(), Fatigue.MODE_MAIN);
+            int un = 0;
+            for (int x : a) if (x < 0) un++;
+            if (un >= 3) {
+                int[] c = Fatigue.read(b, new StringBuilder(), Fatigue.MODE_RADAR);
+                int un2 = 0;
+                for (int x : c) if (x < 0) un2++;
+                if (un2 < un) a = c;
+            }
+            b.recycle();
+            int bad = 0;
+            for (int x : a) if (x < 0) bad++;
+            dt(cb, "  ↳ 出陣前気力：" + Fatigue.show(a)
+                    + (bad > 0 ? "（" + bad + " 行没读出来）" : ""));
+            return bad >= 3 ? null : a;
+        } catch (Throwable t) {
+            dt(cb, "  ↳ 出陣前读気力出错（不影响出陣）：" + t);
+            return null;
+        }
+    }
+
+    /** 六行気力里最小的那个（读不出的 -1 不参与比较）；全读不出返回 -1 */
+    private static int minOf(int[] a) {
+        int m = -1;
+        for (int x : a) if (x >= 0 && (m < 0 || x < m)) m = x;
+        return m;
     }
 
     /** 秒数写成日志里好读的样子：整分钟的写「5 分钟（300 秒）」，其余照写秒 */
