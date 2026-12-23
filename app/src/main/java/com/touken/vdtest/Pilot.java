@@ -154,6 +154,9 @@ public class Pilot {
     /** 上一次旗子停靠的节点号、以及是否已经为它计过点（同一节点只计一次） */
     static int lastFlagNode = -1, countedNode = -1;
     static long flagLogAt = 0;
+    static long convLogAt = 0;
+    static List<Matcher.Tpl> CONV_TPL = new ArrayList<>();
+    static List<Matcher.Tpl> MARCH_TPL = new ArrayList<>();
     /** 旗子模板（assets/tpl/旗.png），loop 开始时填好，供 countByFlag 用 */
     static List<Matcher.Tpl> FLAG_TPL = new ArrayList<>();
 
@@ -429,6 +432,10 @@ public class Pilot {
                 "行軍", "重傷", "警告_重傷", "警告_刀装", "軽傷", "中傷"));
         List<Matcher.Tpl> coreTpls = new ArrayList<>();
         for (Matcher.Tpl t : tpls) if (CORE.contains(t.name)) coreTpls.add(t);
+        CONV_TPL = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) if ("会話".equals(t.name)) CONV_TPL.add(t);
+        MARCH_TPL = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) if ("行軍".equals(t.name)) MARCH_TPL.add(t);
         List<Matcher.Tpl> marchCore = new ArrayList<>();
         List<Matcher.Tpl> injTpls = new ArrayList<>();
         for (Matcher.Tpl t : tpls) {
@@ -451,6 +458,12 @@ public class Pilot {
                     /* 抓不到帧就静默转圈的话，界面上看就是“点了没反应”，所以每 10 次必须留一行 */
                     if (step % 10 == 1) cb.log("第 " + step + " 步：抓不到虚拟屏画面（屏还没出图 / 游戏没在虚拟屏上）→ 等 800ms 再抓");
                     sleep(800);
+                    continue;
+                }
+                /* 对话框/演出优先跳过：本丸、行軍页、活动页，只要出现对话就把屏幕最下方点掉（用户规则，恒定生效） */
+                if (skipDialog(f, core, cb)) {
+                    f.recycle();
+                    sleep(260);
                     continue;
                 }
                 /* 每帧都判一次战斗点：不看这一屏是不是「自動行軍中」，只要看得到旗子就判 */
@@ -548,18 +561,18 @@ public class Pilot {
                                 step, hit.name, hit.score, diff * 100, movingMs / 1000));
                         /* 战斗连点：认不出页面但画面在动（= 战斗演出/推进动画），按界面「连点间隔」点屏幕底部。
                            行军、陣形選択、戦闘結果、会話 这些都有自己的模板动作，不会走到这里。 */
-                        if (TAP_AUTO) {
-                            long now = System.currentTimeMillis();
-                            if (now - lastTapBottom >= TAP_GAP_MS) {
-                                int tx = (int) Math.round(0.5 * core.curWidth());
-                                int ty = (int) Math.round(0.95 * core.curHeight());
-                                lastTapBottom = now;
-                                core.tapAt(tx, ty);
-                                cb.log("  ↳ 连点屏幕底部 (" + tx + "," + ty + ")，间隔 " + TAP_GAP_MS + "ms");
-                                f.recycle();
-                                sleep(120);
-                                continue;
-                            }
+                        /* 演出/对话一律点最下方跳过：不受「战斗连点」开关影响，间隔取 400ms 与参数里较小的那个 */
+                        long now = System.currentTimeMillis();
+                        long gap = TAP_AUTO ? Math.min(TAP_GAP_MS, 400) : 400;
+                        if (now - lastTapBottom >= gap) {
+                            int tx = (int) Math.round(0.5 * core.curWidth());
+                            int ty = (int) Math.round(0.95 * core.curHeight());
+                            lastTapBottom = now;
+                            core.tapAt(tx, ty);
+                            cb.log("  ↳ 演出/对话：点屏幕最下方 (" + tx + "," + ty + ") 快速跳过，间隔 " + gap + "ms");
+                            f.recycle();
+                            sleep(120);
+                            continue;
                         }
                         /* 兜底：真正的战斗/行军动画都是十几秒的事。连续动过 MOVING_LIMIT 还认不出，
                            多半是开场 PV 在循环播、或者动画卡住了 —— 这时候干等就永远等下去，
@@ -972,6 +985,29 @@ public class Pilot {
         cb.log("  ↳ 页签②：出阵区域=" + (iko ? "異去" : "過去") + " → 点对应按钮 (" + p[0] + "," + p[1] + ")");
         tapB(core, p[0], p[1]);
         sleep(1500);
+    }
+
+    /** 这一帧是不是有对话框/演出：认到「会話」就点屏幕最下方跳过，返回 true 表示已处理 */
+    private static boolean skipDialog(Bitmap f, VdCore core, Cb cb) {
+        if (CONV_TPL.isEmpty()) return false;
+        /* 行軍页有 3 秒倒计时，不能被当成对话跳过：行軍按钮在就直接交回主流程 */
+        if (!MARCH_TPL.isEmpty()) {
+            Matcher.Hit mb = bestHit(Matcher.allIn(f, MARCH_TPL, S, 0.60, 0.60, 1.0, 1.0));
+            if (mb != null && mb.score >= TH) return false;
+        }
+        List<Matcher.Hit> hs = Matcher.allIn(f, CONV_TPL, S, 0.0, 0.55, 1.0, 1.0);
+        Matcher.Hit h = null;
+        for (Matcher.Hit t : hs) if (h == null || t.score > h.score) h = t;
+        if (h == null || h.score < 0.70) return false;
+        int tx = (int) Math.round(0.5 * core.curWidth());
+        int ty = (int) Math.round(0.95 * core.curHeight());
+        core.tapAt(tx, ty);
+        long now = System.currentTimeMillis();
+        if (now - convLogAt > 1500) {
+            convLogAt = now;
+            cb.log(String.format(Locale.US, "  \u21b3 对话框/演出（会話 %.3f）→ 点屏幕最下方 (%d,%d) 快速跳过", h.score, tx, ty));
+        }
+        return true;
     }
 
     /* ===== 战斗点判定：旗子站在哪个节点上（全屏地图 / 小地图两套表） =====
