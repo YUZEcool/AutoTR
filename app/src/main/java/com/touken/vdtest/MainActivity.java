@@ -3361,7 +3361,6 @@ public class MainActivity extends Activity {
 
         /* 卡片：出阵前先手入 */
         LinearLayout cRep = subCard();
-        cRep.addView(cardTitle("出阵前先手入"));
         cRep.addView(settingToggle("开启手入", "rep_on", false,
                 "时机：回到本丸后、下一次出阵前执行；关掉就直接出阵"));
         cRep.addView(numRowInlineBare("手入几把刀", "rep_count", 1, 1, 6, true));
