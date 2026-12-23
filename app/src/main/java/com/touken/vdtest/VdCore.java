@@ -661,24 +661,9 @@ public class VdCore {
 
     public static String imeProof = "";
 
-    /** 打字中就别碰屏幕：返回 true 表示这次注入已被跳过 */
-    private boolean skipWhileTyping() {
-        /* 我们自己的界面在前台时不用停（你就在看着 App，键盘也不会在别处） */
-        if (VdService.APP_FG) return false;
-        if (!imeShown()) return false;
-        long now = System.currentTimeMillis();
-        if (now - imeSkipAt > 4000) {
-            imeSkipAt = now;
-            L("键盘在前台（你在打字）→ 暂停注入，屏幕一下都不点，等你打完再继续");
-            L("  ↳ 物理屏键盘窗口：" + (imeProof == null || imeProof.isEmpty() ? "（没取到）" : imeProof));
-        }
-        return true;
-    }
-
     /** 往虚拟屏注入一次点击（x/y 按当前虚拟屏像素），结果与耗时都打进日志，方便判断注入有没有生效 */
     public String tapAt(int x, int y) {
         if (displayId < 0) { L("注入失败：还没建屏"); return "没建屏"; }
-        if (skipWhileTyping()) return "键盘在前台，已跳过";
         long t = System.currentTimeMillis();
         String r;
         try {
@@ -694,7 +679,6 @@ public class VdCore {
     /** 往虚拟屏注入一次滑动 */
     public String swipeAt(int x1, int y1, int x2, int y2, int ms) {
         if (displayId < 0) return "没建屏";
-        if (skipWhileTyping()) return "键盘在前台，已跳过";
         return oneLine0(sh("input -d " + displayId + " swipe " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + ms));
     }
 
@@ -705,7 +689,6 @@ public class VdCore {
      */
     public String dragAt(int x1, int y1, int x2, int y2, int holdMs, int steps, int stepMs) {
         if (displayId < 0) return "没建屏";
-        if (skipWhileTyping()) return "键盘在前台，已跳过";
         long t = System.currentTimeMillis();
         String r = oneLine0(sh("input -d " + displayId + " motionevent DOWN " + x1 + " " + y1));
         boolean ok = !badInject(r);

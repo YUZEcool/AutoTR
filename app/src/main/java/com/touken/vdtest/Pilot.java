@@ -489,7 +489,6 @@ public class Pilot {
         boolean noPointWarned = false; /* 这轮已经提醒过一次“没判到战斗点” */
         long marchTapAt = 0;           /* 上一次点行軍的时间：没开自動行軍时每一步都要重按 */
         boolean armRound = false;      /* 本轮是否已完成过一次出陣：只有出陣过再回本丸才算一轮，回本丸后立刻解除，绝不重复计数 */
-        long lastTypingLog = 0;        /* 上一行“你在打字，整轮暂停”的时间：限流用 */
         String endReason = null;       /* 循环靠 break 退出时记下真正原因，别再套用「12 小时上限」 */
         if (!booting) {
             cb.log("未勾选「登录本丸」→ 不推启动链，按当前画面直接开始"
@@ -543,18 +542,9 @@ public class Pilot {
                     sleep(800);
                     continue;
                 }
-                /* 你在别的 App 里打字（系统里真挂着输入法窗口）→ 整轮原地不动：
-                   不点、不计步、也不算「点了没变化」。否则会被当成「按钮点了没反应」，
-                   连着几次就自己停机了（v0.262 就是这么在本丸停下的）。 */
-                if (!VdService.APP_FG && core.imeShown()) {
-                    f.recycle();
-                    if (System.currentTimeMillis() - lastTypingLog > 4000) {
-                        lastTypingLog = System.currentTimeMillis();
-                        cb.log("键盘在前台（你在打字）→ 整轮暂停：不点、不计数，等你打完再继续");
-                    }
-                    sleep(400);
-                    continue;
-                }
+                /* 不再按「键盘弹着」整轮停手：注入只打到虚拟屏，干扰最多是焦点层面，
+                   而停手会让你切去用手机时整场不动（v0.268/0.269 的教训）。
+                   现在一律照跑：该点就点、该计数就计数。 */
                 /* 对话框/演出优先跳过：本丸、行軍页、活动页，只要出现对话就把屏幕最下方点掉（用户规则，恒定生效） */
                 if (skipDialog(f, core, cb)) {
                     f.recycle();
