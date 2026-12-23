@@ -950,13 +950,19 @@ public class Pilot {
                     if (armRound) {
                         armRound = false;   /* 计完立刻解除：停在本丸再被认到也不会重复 +1 */
                         ROUND_DONE++;
+                        int ptsThisRound = PT_DONE;
                         PT_DONE = 0;
                         marchTaps = 0;
                         noPointWarned = false;
                         lastFlagNode = -1;
                         countedNode = -1;
-                        cb.log("===== 第 " + ROUND_DONE + " 轮完成（回到本丸）====="
+                        cb.log("===== 第 " + ROUND_DONE + " 轮完成（回到本丸，本轮共走过 "
+                                + ptsThisRound + " 个战斗点，点数是上限 " + PT_GOAL + "）====="
                                 + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
+                        if (ptsThisRound < PT_GOAL) {
+                            cb.log("  ↳ 没打满是正常的：这张图有沟率，可能走岔到别的分支、也可能没走到 boss 就走到底，"
+                                    + "游戏都会自动回本丸；轮数只按「回到本丸」算，不看点数");
+                        }
                         /* 检查点 3：每轮轻量核对一次，只在非官方包里多打一行，官方包不占日志 */
                         try {
                             if (!Official.round(ctx)) cb.log(Official.warning());
