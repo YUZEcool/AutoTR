@@ -615,28 +615,33 @@ public class VdCore {
     private long imeAt = 0;
     private boolean imeVal = false;
     private long imeSkipAt = 0;
+    private String imeRaw = "";
 
+    /** 只认「系统里真的挂着一块输入法窗口」这一条：键盘收起来时这块窗口是 null。
+        （之前用 mInputShown 判断会误判成 true，导致一次都不点、整场跑不动。） */
     public boolean imeShown() {
         long now = System.currentTimeMillis();
         if (now - imeAt < 2000) return imeVal;
         imeAt = now;
         String s = null;
         try {
-            s = oneLine0(sh("dumpsys input_method | grep -E 'mInputShown|mIsInputViewShown' | head -2"));
+            s = oneLine0(sh("dumpsys window displays | grep -E 'mImeWindow=' | head -4"));
         } catch (Throwable ignored) {}
-        imeVal = s != null && s.toLowerCase().contains("true");
+        imeRaw = s == null ? "" : s;
+        imeVal = imeRaw.contains("mImeWindow=Window");
         return imeVal;
     }
 
     /** 打字中就别碰屏幕：返回 true 表示这次注入已被跳过 */
     private boolean skipWhileTyping() {
+        /* 我们自己的界面在前台时不用停（你就在看着 App，键盘也不会在别处） */
+        if (VdService.APP_FG) return false;
         if (!imeShown()) return false;
         long now = System.currentTimeMillis();
         if (now - imeSkipAt > 4000) {
             imeSkipAt = now;
             L("键盘在前台（你在打字）→ 暂停注入，屏幕一下都不点，等你打完再继续");
-            L("  ↳ 此时主屏/虚拟屏焦点：" + oneLine0(sh(
-                    "dumpsys window displays | grep -E 'mDisplayId=|mCurrentFocus=|mFocusedApp=' | head -9")));
+            L("  ↳ 键盘窗口：" + imeRaw);
         }
         return true;
     }
