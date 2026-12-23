@@ -3914,11 +3914,19 @@ public class MainActivity extends Activity {
         logScroll.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         logScroll.addView(tvLog);
+        /* 只在「你自己往上翻」时才让浮标出现：
+           程序自己滚到底、换文本时的中间态一律不参与判断，否则贴底看日志会一直闪。 */
         logScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> {
+            if (logRefreshing || btnLogLatest == null) return;
             View ch = logScroll.getChildAt(0);
             int gap = ch == null ? 0 : ch.getBottom() - (logScroll.getHeight() + y);
-            logAtBottom = gap <= dp(24);
-            if (!logRefreshing) updateLogJumpBtn();
+            if (gap <= dp(24)) {
+                logAtBottom = true;
+                btnLogLatest.setVisibility(View.GONE);
+            } else if (y < oy) {
+                logAtBottom = false;
+                btnLogLatest.setVisibility(View.VISIBLE);
+            }
         });
         logWrap.addView(logScroll);
 
@@ -4204,12 +4212,20 @@ public class MainActivity extends Activity {
         tvLog.setText(VdService.dump());
         if (logScroll == null) { logRefreshing = false; return; }
         logScroll.post(() -> {
-            if (logAtBottom) logScroll.fullScroll(View.FOCUS_DOWN);
-            else logScroll.scrollTo(0, keepY);   /* 用户在上翻：原地不动，别拽回底部 */
-            /* 滚动落定后再解除屏蔽并按最终位置判一次，避免中间态让浮标闪 */
+            if (logAtBottom) {
+                logScroll.fullScroll(View.FOCUS_DOWN);
+                /* 贴底时无条件收掉浮标，不再拿中间态的间距去判断 */
+                if (btnLogLatest != null) btnLogLatest.setVisibility(View.GONE);
+            } else {
+                logScroll.scrollTo(0, keepY);   /* 用户在上翻：原地不动，别拽回底部 */
+            }
             logScroll.post(() -> {
                 logRefreshing = false;
-                updateLogJumpBtn();
+                if (logAtBottom) {
+                    if (btnLogLatest != null) btnLogLatest.setVisibility(View.GONE);
+                } else {
+                    updateLogJumpBtn();
+                }
             });
         });
     }
