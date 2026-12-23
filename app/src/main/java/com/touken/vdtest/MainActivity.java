@@ -904,6 +904,11 @@ public class MainActivity extends Activity {
         bm.addView(bgTag);
         bm.addView(s);
         c4.addView(bm);
+        c4.addView(settingToggle("不抢焦点建屏", VdCore.KEY_NO_FOCUS, true,
+                "开着：虚拟屏不参与系统焦点。后台挂机时你在主屏点输入框、打字，不会被虚拟屏上的游戏抢走焦点"
+                + "（点一下输入框键盘就弹回去的毛病就是它）。\n"
+                + "改完要重建屏才生效：先「停止任务」再「开始任务」，或重开本 App。"
+                + "万一这台机器不允许把游戏放进这种屏，App 会自动改回公有屏并重拉一次，日志里会写。"));
         c.addView(c4);
         c.addView(c2);
 

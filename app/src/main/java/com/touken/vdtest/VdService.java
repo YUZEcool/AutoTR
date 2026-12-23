@@ -794,7 +794,7 @@ public class VdService extends Service {
         Thread t = new Thread(() -> {
             int prev = -1, stall = 0;
             boolean bgSkipLogged = false;
-            long lastDiag = 0, lastRevive = 0;
+            long lastDiag = 0, lastRevive = 0, lastFocusLog = 0;
             while (running) {
                 try { Thread.sleep(5000); } catch (Throwable ignored) {}
                 if (core == null) continue;
@@ -826,6 +826,14 @@ public class VdService extends Service {
                         log("看门狗：连续 " + stall + " 次无新帧，尝试唤醒游戏");
                         log("  " + core.revive());
                     }
+                }
+
+                /* 后台运行时每 30 秒记一次「系统焦点在谁身上」：
+                   如果用户在主屏点输入框、键盘立刻被弹回去，这里就能看到焦点被虚拟屏上的游戏抢走。 */
+                if (!APP_FG && !blackoutOn && System.currentTimeMillis() - lastFocusLog > 30000) {
+                    lastFocusLog = System.currentTimeMillis();
+                    log("焦点自检：" + VdCore.oneLine(core.sh(
+                            "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -3")));
                 }
 
                 /* 连续停滞时每 60 秒打一次电源状态，判断是 CPU 睡了还是渲染停了 */
