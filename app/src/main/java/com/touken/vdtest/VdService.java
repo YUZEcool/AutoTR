@@ -237,11 +237,9 @@ public class VdService extends Service {
             }
             if (sub.isEmpty()) sub = Pilot.running ? "运行中" : "未运行";
             if (live.isEmpty()) live = "等着新消息…";
-            android.widget.RemoteViews rv = new android.widget.RemoteViews(getPackageName(), R.layout.notif_task);
-            rv.setTextViewText(R.id.n_title, title);
-            rv.setTextViewText(R.id.n_sub, sub);
-            rv.setTextViewText(R.id.n_live, live);
-            rv.setImageViewResource(R.id.n_icon, R.mipmap.ic_launcher);
+            /* 第一行任务名用系统标题（加粗变大），第二、三行走正文两行；
+               不放自定义图标，也不放左侧大图，交给系统只留状态栏那颗小图标 */
+            String body = sub + "\n" + live;
             android.content.Intent it = new android.content.Intent(this, MainActivity.class);
             it.setFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
             int pflags = android.os.Build.VERSION.SDK_INT >= 23
@@ -249,12 +247,13 @@ public class VdService extends Service {
                     : android.app.PendingIntent.FLAG_UPDATE_CURRENT;
             android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, 1, it, pflags);
             Notification.Builder b = new Notification.Builder(this, CH)
-                    .setSmallIcon(android.R.drawable.presence_video_online)
-                    .setCustomContentView(rv)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(new Notification.BigTextStyle().bigText(body))
                     .setContentIntent(pi)
                     .setOngoing(true)
-                    .setOnlyAlertOnce(true)
-                    .setShowWhen(false);
+                    .setOnlyAlertOnce(true);
             ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(1, b.build());
         } catch (Throwable ignored) {}
     }
