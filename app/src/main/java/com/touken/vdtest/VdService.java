@@ -230,6 +230,11 @@ public class VdService extends Service {
         try {
             if (NOTIF_SVC != this) return;
             String title = taskTitleNow();
+            /* 第一行只要任务名本身：把标题里「· 图号 · 轮数」这类尾巴都截掉 */
+            if (title != null) {
+                int cut = title.indexOf(" · ");
+                if (cut > 0) title = title.substring(0, cut);
+            }
             String sub = NOTIF_SUB == null ? "" : NOTIF_SUB.trim();
             String live = LAST_BRIEF == null ? "" : LAST_BRIEF.trim();
             if (title == null || title.isEmpty()) {
