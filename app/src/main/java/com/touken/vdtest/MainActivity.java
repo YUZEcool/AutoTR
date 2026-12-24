@@ -30,6 +30,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -4463,6 +4464,29 @@ public class MainActivity extends Activity {
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable ignored) {}
         kvRow(card2, "APP 版本", ver, true);
         card2.addView(divider());
+        /* 仓库地址：点一下用浏览器打开，长按复制（原来这里多画了一条分隔线） */
+        TextView repoV = kvRow(card2, "仓库地址", "github.com/YUZEcool/AutoTR", true);
+        repoV.setTextColor(C_MAIN_D);
+        repoV.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://github.com/YUZEcool/AutoTR")));
+            } catch (Throwable tt) {
+                Toast.makeText(this, "没有可用浏览器打开", Toast.LENGTH_SHORT).show();
+            }
+        });
+        repoV.setOnLongClickListener(v -> {
+            try {
+                android.content.ClipboardManager cm =
+                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                        "AutoTR", "https://github.com/YUZEcool/AutoTR"));
+                Toast.makeText(this, "仓库地址已复制", Toast.LENGTH_SHORT).show();
+            } catch (Throwable tt) {
+                Toast.makeText(this, "复制失败", Toast.LENGTH_SHORT).show();
+            }
+            return true;
+        });
         card2.addView(divider());
         kvRow(card2, "识图资源库", "19 个模板", true);
         c.addView(card2);
