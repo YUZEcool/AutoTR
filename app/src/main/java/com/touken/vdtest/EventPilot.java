@@ -116,9 +116,8 @@ public class EventPilot {
                 VdService.detail("  ↳ 難易度：按位置点第 " + (DIFF + 1) + " 格（" + DIFF_NAME[DIFF] + "）");
                 sleep(500);
 
-                /* ④ 部隊選択 */
-                tapN(BTN_TEAM_SEL_X, BTN_TEAM_SEL_Y);
-                sleep(1000);
+                /* ④ 部隊選択：先确认真的进到部隊選択页，再核对队伍 */
+                sleep(400);
                 ensureTeam(cb);
 
                 /* ⑤ いざ出陣 → 出陣框 */
@@ -173,6 +172,27 @@ public class EventPilot {
         Bitmap f = CORE.snapshot();
         if (f != null) VdService.detail("  ↳ 已存图：" + CORE.saveFrame(f, "活动页没认出_"
                 + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
+        return false;
+    }
+
+    /** 部隊選択页：先确认页面真的到了（橙色いざ出陣在），再看哪个页签是灰底选中态 */
+    private static boolean toTeamPage(Pilot.Cb cb) {
+        for (int i = 1; i <= 3 && Pilot.running; i++) {
+            Pg p = look(cb);
+            if (p != null && "部隊選択页".equals(p.name)) {
+                VdService.detail("  ↳ 已在部隊選択页");
+                return true;
+            }
+            tapN(BTN_TEAM_SEL_X, BTN_TEAM_SEL_Y);
+            VdService.detail("  ↳ 第 " + i + " 次点活动页「部隊選択」红钮 (" + BTN_TEAM_SEL_X + "," + BTN_TEAM_SEL_Y + ")");
+            sleep(900);
+        }
+        Pg p = look(cb);
+        if (p != null && "部隊選択页".equals(p.name)) { VdService.detail("  ↳ 已在部隊選択页"); return true; }
+        Bitmap f = norm(CORE.snapshot());
+        if (f != null) VdService.detail("  ↳ 已存图：" + CORE.saveFrame(f, "没到部队页_"
+                + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
+        f = null;
         return false;
     }
 
@@ -301,7 +321,7 @@ public class EventPilot {
         boolean onPage = false;
         for (int i = 0; i < 12 && Pilot.running; i++) {
             Pg p = look(cb);
-            if (p != null && "補充页".equals(p.name)) { onPage = true; break; }
+            if (p != null && ("補充页".equals(p.name) || "補充確認".equals(p.name))) { onPage = true; break; }
             sleep(400);
         }
         if (!onPage) {
@@ -398,16 +418,32 @@ public class EventPilot {
         double score;
     }
 
+    private static final int BASE_W = 2772, BASE_H = 1280;
+
+    /** 模板是按 2772x1280 裁的：别的分辨率一律先等比缩放回基准再认，避免整屏认不出 */
+    private static Bitmap norm(Bitmap f) {
+        if (f == null) return null;
+        int w = f.getWidth(), h = f.getHeight();
+        if (w == BASE_W && h == BASE_H) return f;
+        try {
+            Bitmap o = Bitmap.createScaledBitmap(f, BASE_W, BASE_H, true);
+            if (o != null && o != f) { f.recycle(); return o; }
+        } catch (Throwable ignored) {}
+        return f;
+    }
+
     private static Pg look(Pilot.Cb cb) {
-        Bitmap f = CORE.snapshot();
+        Bitmap f = norm(CORE.snapshot());
         if (f == null) return null;
         Pg p = lookOn(f, cb);
         f.recycle();
         return p;
     }
 
-    /** 本模块四个页面模板 + 刀装警告，按固定优先级取；分数不到阈值就当没认出 */
+    /** 认屏幕：先用「结构探针」（只看几个固定坐标的颜色，不依赖任何文字），认不出再用模板兜底 */
     private static Pg lookOn(Bitmap f, Pilot.Cb cb) {
+        Pg q = probePage(f);
+        if (q != null) return q;
         List<Matcher.Hit> hits = Matcher.all(f, EV, 4);
         String[] order = {"警告_刀装", "出陣框", "補充页", "清算", "活动页"};
         for (String want : order) {
@@ -432,7 +468,56 @@ public class EventPilot {
             p.score = 0.50;
             return p;
         }
+        /* 部隊選択页兜底：右下角橙色「いざ出陣!!」实测 (223,108,15) */
+        int iza = at(f, f.getWidth(), f.getHeight(), IZA_X, IZA_Y);
+        int ir = (iza >> 16) & 255, ig = (iza >> 8) & 255, ib = iza & 255;
+        if (ir > 195 && ig > 80 && ig < 140 && ib < 60) {
+            Pg p = new Pg();
+            p.name = "部隊選択页";
+            p.score = 0.50;
+            return p;
+        }
         return null;
+    }
+
+    /**
+     * 结构探针：弹窗会把页面压暗（外圈 (84,82,81)），据此先分「亮页 / 暗页 / 暗幕弹窗」三档，
+     * 再按几个固定坐标的按钮颜色区分是哪一个界面。所有阈值都取自 2772×1280 的实测帧。
+     */
+    private static Pg probePage(Bitmap f) {
+        int w = f.getWidth(), h = f.getHeight();
+        if (w <= 0 || h <= 0) return null;
+        int out = at(f, w, h, 200, 300);          /* 页面左上角：没弹窗时是米色，弹窗时被压暗 */
+        int lum = ((out >> 16) & 255) * 3 + ((out >> 8) & 255) * 3 + (out & 255) * 3;
+        lum /= 3;
+        int btn = at(f, w, h, 2382, 1114);        /* 活动页红钮 / 部隊選択页橙钮 同一个点 */
+        int r = (btn >> 16) & 255, g = (btn >> 8) & 255, b = btn & 255;
+        if (lum >= 170) {                          /* 亮页 */
+            if (r > 135 && g < 70 && b < 70) return pg("活动页", 0.50);
+            if (r > 190 && g > 75 && g < 145 && b < 70) return pg("部隊選択页", 0.50);
+            return null;
+        }
+        if (lum <= 60) {                           /* 全暗：清算页 / 战斗演出 / 行動選択 */
+            int s = at(f, w, h, 1385, 300);
+            int sl = (((s >> 16) & 255) + ((s >> 8) & 255) + (s & 255)) / 3;
+            if (sl > 235) return pg("清算", 0.50);
+            return null;
+        }
+        /* 中间档 = 页面被压暗的弹窗 */
+        if (isGreen(at(f, w, h, 1642, 1022))) return pg("補充確認", 0.50);   /* 「はい」 */
+        if (isGreen(at(f, w, h, 1385, 1071))) return pg("補充页", 0.50);      /* 補充页「決定」 */
+        if (isGreen(at(f, w, h, 1650, 918))) return pg("警告_刀装", 0.50);    /* 刀装警告「はい」 */
+        int edge = at(f, w, h, 2460, 1150);
+        if ((((edge >> 16) & 255) + ((edge >> 8) & 255) + (edge & 255)) / 3 > 200)
+            return pg("出陣框", 0.50);                                        /* 出陣框面板比補充页宽 */
+        return null;
+    }
+
+    private static Pg pg(String name, double score) {
+        Pg p = new Pg();
+        p.name = name;
+        p.score = score;
+        return p;
     }
 
     /** 活动页结构探针（不依赖任何会变的文字） */
@@ -490,7 +575,7 @@ public class EventPilot {
     private static boolean isGreen(int c) {
         if (c == 0) return false;
         int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-        return g > r + 20 && b < 110;
+        return g > 110 && (g - b) > 60 && r < 180;   /* 実測 決定 (130,170,20)、刀装警告はい (131,161,44) */
     }
 
     /* ================= 工具 ================= */
