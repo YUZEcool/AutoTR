@@ -123,6 +123,7 @@ public class EventPilot {
                 VdService.detail("  ↳ 点活动页「部隊選択」红钮 (" + BTN_TEAM_SEL_X + "," + BTN_TEAM_SEL_Y + ")");
                 sleep(1000);
                 ensureTeam(cb);
+                maybeChangeLeader(cb);
 
                 /* ⑤ いざ出陣 → 出陣框 */
                 tapN(IZA_X, IZA_Y);
@@ -179,6 +180,77 @@ public class EventPilot {
                 + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
         f = null;
         return false;
+    }
+
+    /**
+     * 出陣前的自动更换队长：跟「部队出阵」同一套口径。
+     * 参数判定：开关关着 → 不换；开着 → 第 1 轮必定换一次，之后每 CHG_EVERY 轮换一次。
+     * 换的标准也同部队出阵：读六行気力，把気力最低（最累）的那把拖到队长位；读不到就跳过，绝不乱拖。
+     */
+    private static void maybeChangeLeader(Pilot.Cb cb) {
+        if (!CHG_ON) {
+            VdService.detail("  ↳ 换队长：参数「开启自动更换」是关的 → 不换");
+            return;
+        }
+        int round = ROUND_DONE + 1;
+        boolean due = (round == 1) || (CHG_EVERY > 0 && ((round - 1) % CHG_EVERY == 0));
+        if (!due) {
+            VdService.detail("  ↳ 换队长：本轮是第 " + round + " 轮，按参数每 " + CHG_EVERY
+                    + " 轮换一次 → 本轮不换");
+            return;
+        }
+        VdService.detail("  ↳ 换队长：第 " + round + " 轮到了该换的时候（第 1 轮必换，之后每 "
+                + CHG_EVERY + " 轮）→ 读気力");
+        sleep(500);
+        Bitmap b = norm(CORE.snapshot());
+        if (b == null) { VdService.detail("  ↳ 换队长：抓帧失败，本次跳过"); return; }
+        int[] v = null;
+        StringBuilder d = new StringBuilder();
+        int[] a = Fatigue.read(b, d, Fatigue.MODE_MAIN);
+        int un = 0;
+        for (int x : a) if (x < 0) un++;
+        if (un < 3) {
+            v = a;
+            VdService.detail("  ↳ 六行気力：" + Fatigue.show(a));
+        } else {
+            StringBuilder d2 = new StringBuilder();
+            int[] c = Fatigue.read(b, d2, Fatigue.MODE_RADAR);
+            int un2 = 0;
+            for (int x : c) if (x < 0) un2++;
+            if (un2 < 3) {
+                v = c;
+                VdService.detail("  ↳ 六行気力（雷达页几何）：" + Fatigue.show(c));
+            } else {
+                VdService.detail("  ↳ 换队长：两种几何都读不出気力（" + Fatigue.show(a) + " ｜ "
+                        + Fatigue.show(c) + "）→ 本次不换，不乱拖");
+            }
+        }
+        b.recycle();
+        if (v == null) return;
+        int best = -1, bv = Integer.MAX_VALUE;
+        for (int i = 0; i < 6; i++) if (v[i] >= 0 && v[i] < bv) { bv = v[i]; best = i; }
+        if (best < 0) { VdService.detail("  ↳ 换队长：一把都没读出来 → 本次不换"); return; }
+        if (best == 0) { VdService.detail("  ↳ 换队长：気力最低的已经是队长位，不用换"); return; }
+        int sx = X((int) Math.round(Fatigue.PORTRAIT_X * 2772.0));
+        int sy = Y((int) Math.round(Fatigue.ROW_Y[best] * 1280.0));
+        int dy = Y((int) Math.round(Fatigue.ROW_Y[0] * 1280.0));
+        VdService.detail("  ↳ 换队长：把第 " + (best + 1) + " 行（気力 " + bv + "）拖到队长位 (" + sx + "," + sy + ")→(" + sx + "," + dy + ")");
+        CORE.dragAt(sx, sy, sx, dy, 700, 12, 45);
+        sleep(1500);
+        Bitmap b2 = norm(CORE.snapshot());
+        if (b2 == null) return;
+        StringBuilder d3 = new StringBuilder();
+        int[] v2 = Fatigue.read(b2, d3, Fatigue.MODE_MAIN);
+        if (v2[0] < 0) {
+            StringBuilder d4 = new StringBuilder();
+            v2 = Fatigue.read(b2, d4, Fatigue.MODE_RADAR);
+        }
+        b2.recycle();
+        if (v2[0] >= 0 && v2[0] == bv)
+            VdService.detail("  ↳ ✔ 换队长成功：队长位现在是気力 " + bv + " 的那把");
+        else
+            VdService.detail("  ↳ 换队长复查：队长位读数是 " + (v2[0] < 0 ? "读不出" : String.valueOf(v2[0]))
+                    + "（目标 " + bv + "），按结果继续，不重试");
     }
 
     /** 部隊選択页：先看哪个页签是灰底选中态，不是参数里的队就点过去 */
