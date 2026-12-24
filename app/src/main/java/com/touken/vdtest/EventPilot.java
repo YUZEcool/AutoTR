@@ -109,7 +109,7 @@ public class EventPilot {
                 sleep(600);
 
                 /* ② 点「催物」页签进活动页 */
-                if (!toEventPage(cb)) { end = "进不了活动页（催物页签点了但没认出活动页）"; break; }
+                if (!toEventPage(cb)) { end = "进不了活动页（点了催物页签，但活动页既没认出表头也没认出结构）"; break; }
 
                 /* ③ 難易度：按位置点第 DIFF 格（超難和乱同格，只按位置） */
                 tapN(DIFF_X[Math.max(0, Math.min(3, DIFF))], DIFF_Y);
@@ -157,7 +157,7 @@ public class EventPilot {
 
     /* ================= 各阶段 ================= */
 
-    /** 点「催物」页签进活动页，认出活动页横幅就算到了 */
+    /** 点「催物」页签进活动页（模板或结构探针认到一个就算到了） */
     private static boolean toEventPage(Pilot.Cb cb) {
         for (int i = 1; i <= 10; i++) {
             if (!Pilot.running) return false;
@@ -424,7 +424,38 @@ public class EventPilot {
                 return p;
             }
         }
+        /* 活动页兜底：模板没认出（横幅/表头会随活动期数变动）时，用页面结构探针判断——
+           右上「部隊選択」红钮 + 三张難易度白卡都在，就是活动页 */
+        if (eventPageProbe(f)) {
+            Pg p = new Pg();
+            p.name = "活动页";
+            p.score = 0.50;
+            return p;
+        }
         return null;
+    }
+
+    /** 活动页结构探针（不依赖任何会变的文字） */
+    private static boolean eventPageProbe(Bitmap f) {
+        int w = f.getWidth(), h = f.getHeight();
+        if (w <= 0 || h <= 0) return false;
+        int red = at(f, w, h, BTN_TEAM_SEL_X, BTN_TEAM_SEL_Y);
+        int r = (red >> 16) & 255, g = (red >> 8) & 255, b = red & 255;
+        boolean redBtn = r > 130 && r < 215 && g < 75 && b < 75;   /* 実測 (172,24,24) */
+        int light = 0;
+        for (int cx : new int[]{686, 1217, 1748}) {
+            int c = at(f, w, h, cx, 560);
+            int lr = (c >> 16) & 255, lg = (c >> 8) & 255, lb = c & 255;
+            if ((lr + lg + lb) / 3 > 170) light++;                 /* 難易度卡是白/浅灰 (211~214,225~228,239) */
+        }
+        return redBtn && light >= 2;
+    }
+
+    private static int at(Bitmap f, int w, int h, int nx, int ny) {
+        int x = (int) Math.round(nx * w / 2772.0);
+        int y = (int) Math.round(ny * h / 1280.0);
+        if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+        try { return f.getPixel(x, y); } catch (Throwable t) { return 0; }
     }
 
     /** 四颗菱形键是否都在（深色六边形按钮，战斗中只有行動選択页会同时出现） */
