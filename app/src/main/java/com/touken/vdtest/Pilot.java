@@ -331,6 +331,8 @@ public class Pilot {
             if (hasRunner(idx)) plan.add(idx);
             else skip.append(skip.length() == 0 ? "" : "、").append(pg[idx]);
         }
+        VdService.TASK_TOTAL = plan.size();
+        VdService.TASK_NOW = 0;
         PLAN = new int[plan.size()];
         for (int i = 0; i < PLAN.length; i++) PLAN[i] = plan.get(i);
         StringBuilder pl = new StringBuilder();
@@ -665,6 +667,7 @@ public class Pilot {
                     VdService.cardDone("wake", "已登录本丸 · 任务结束（用时 "
                             + ((System.currentTimeMillis() - t0) / 1000) + " 秒）");
                     if (CHK[1]) {
+                        VdService.TASK_NOW = taskIndexInPlan(1);
                         VdService.cardOpen("sortie", sortieTitle());
                         VdService.notifySub((ERA + 1) + "-" + (MAP + 1)
                                 + (MODE == 1 ? "（異去）" : "（過去）")
@@ -1317,6 +1320,12 @@ public class Pilot {
     }
 
     /** 进度行：只写进「部队出阵」卡片里（第 N/共 M 轮 · 阶段 · 过了几个点）；唤醒阶段不显示 */
+    /** 某页在执行计划里排第几（1 起）；没勾或没有执行器就返回 0（通知标题右边那个 1/3 用） */
+    static int taskIndexInPlan(int page) {
+        for (int i = 0; i < PLAN.length; i++) if (PLAN[i] == page) return i + 1;
+        return 0;
+    }
+
     /** 出陣卡第一行：任务名 + 图号（過去/異去）+ 第几/共几轮（随轮数实时更新） */
     static String sortieTitle() {
         String t = "部队出阵 · " + (ERA + 1) + "-" + (MAP + 1) + (MODE == 1 ? "（異去）" : "（過去）");

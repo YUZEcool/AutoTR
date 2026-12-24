@@ -203,6 +203,9 @@ public class VdService extends Service {
     /* ===== 常驻通知：第一行任务名（大、粗）、第二行进度统计、第三行最新一条运行日志 ===== */
     /** 第二行那句进度统计（第几轮 / 在干嘛 / 过了几个战斗点），由 Pilot 和卡片事件更新 */
     public static volatile String NOTIF_SUB = "";
+    /** 标题右边的任务进度「第几个/共几个」：只算勾得且有执行器的任务，开始唤醒不计 */
+    public static volatile int TASK_TOTAL = 0;
+    public static volatile int TASK_NOW = 0;
     private static volatile VdService NOTIF_SVC;
     private android.os.Handler nHandler;
     private Runnable nTask;
@@ -234,6 +237,10 @@ public class VdService extends Service {
             if (title != null) {
                 int cut = title.indexOf(" · ");
                 if (cut > 0) title = title.substring(0, cut);
+            }
+            /* 任务名右边补一个「1/3」这样的任务进度（开始唤醒不计入） */
+            if (title != null && TASK_TOTAL > 0 && TASK_NOW > 0) {
+                title = title + "　" + TASK_NOW + "/" + TASK_TOTAL;
             }
             String sub = NOTIF_SUB == null ? "" : NOTIF_SUB.trim();
             String live = LAST_BRIEF == null ? "" : LAST_BRIEF.trim();
