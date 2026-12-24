@@ -341,7 +341,7 @@ public class Pilot {
         dt(cb, "本次执行计划：" + (pl.length() == 0 ? "无（没有可执行的页）" : pl.toString())
                 + (pre.length() == 0 ? "" : "　｜　前置步骤：" + pre)
                 + (skip.length() == 0 ? "" : "　｜　勾了但还没做执行器、本次跳过：" + skip));
-        dt(cb, "本次流程顺序：归位（目録 → 本丸 → 出陣）→ 合戦場 → 過去/異去 → 时代卡 → 決定 → 地域卡"
+        dt(cb, "本次流程顺序：归位（不管在哪一屏 → 右上角目録 → 出陣）→ 合戦場 → 過去/異去 → 时代卡 → 決定 → 地域卡"
                 + " → 部隊選択 → 编成（换队长）→ いざ出陣 → 行軍 → 陣形選択 → 战斗 → 回城 → 轮间休息");
         dt(cb, "作战目标：出阵区域「" + (MODE == 1 ? "異去" : "過去") + "」／时代第 " + (ERA + 1)
                 + " 张卡 / 地图第 " + (MAP + 1) + " 张卡 / 部队第 " + (TEAM + 1) + " 队"
@@ -507,6 +507,7 @@ public class Pilot {
         boolean noPointWarned = false; /* 这轮已经提醒过一次“没判到战斗点” */
         long marchTapAt = 0;           /* 上一次点行軍的时间：没开自動行軍时每一步都要重按 */
         boolean armRound = false;      /* 本轮是否已完成过一次出陣：只有出陣过再回本丸才算一轮，回本丸后立刻解除，绝不重复计数 */
+        boolean homed = false;         /* 出陣前归位做没做过：做一次就够，之后按逐页识别走 */
         String endReason = null;       /* 循环靠 break 退出时记下真正原因，别再套用「12 小时上限」 */
         if (!booting) {
             dt(cb, "未勾选「登录本丸」→ 不推启动链，按当前画面直接开始"
@@ -553,6 +554,13 @@ public class Pilot {
                 if (!CHK[1] && !booting) {
                     dt(cb, "勾选里没有「部队出阵」→ 唤醒已完成，停在这里（不点目録、不刷图）");
                     break;
+                }
+                /* 归位：只要不是还在推启动链，就不管当前停在哪一屏，先点右上角「目録」再点「出陣」 */
+                if (!homed && !booting && CHK[1]) {
+                    homed = true;
+                    dt(cb, "出陣前归位：不管当前停在哪一屏 → 点右上角「目録」→ 点「出陣」");
+                    homeToSortie(core, tpls, cb);
+                    continue;
                 }
                 step++;
                 Bitmap f = core.snapshot();
@@ -1186,6 +1194,41 @@ public class Pilot {
             if (h.name.equals(name) && (best == null || h.score > best.score)) best = h;
         }
         return best;
+    }
+
+    /**
+     * 出陣前归位：不管当前停在哪一屏，直接点右上角「目録」，等面板出来再点「出陣」。
+     * 连点 3 次都没叫出「出陣」就返回 false，交给后面的逐页识别兜底（绝不盲点别的按钮）。
+     */
+    static boolean homeToSortie(VdCore core, List<Matcher.Tpl> tpls, Cb cb) {
+        Matcher.Tpl tOut = null;
+        for (Matcher.Tpl t : tpls) if ("出陣".equals(t.name)) tOut = t;
+        for (int i = 1; i <= 3; i++) {
+            int mx = (int) Math.round(0.9668 * core.curWidth());
+            int my = (int) Math.round(0.0508 * core.curHeight());
+            core.tapAt(mx, my);
+            dt(cb, "  ↳ 归位第 " + i + " 次：点右上角「目録」(" + mx + "," + my + ") → 等 900ms 看「出陣」有没有出来");
+            sleep(900);
+            if (tOut == null) {
+                dt(cb, "  ↳ 模板里没有「出陣」，归位放弃，按逐页识别走");
+                return false;
+            }
+            Bitmap f = core.snapshot();
+            if (f == null) continue;
+            List<Matcher.Hit> hits = Matcher.all(f, java.util.Collections.singletonList(tOut), S);
+            f.recycle();
+            Matcher.Hit h = pick(hits, "出陣");
+            if (h != null && h.score >= TH) {
+                core.tapAt(h.cx(), h.cy());
+                dt(cb, String.format(Locale.US,
+                        "  ↳ 归位成功：认出「出陣」%.3f @(%d,%d) → 点它进合戦場", h.score, h.x, h.y));
+                sleep(600);
+                return true;
+            }
+            dt(cb, "  ↳ 这次没叫出「出陣」" + (h == null ? "" : String.format(Locale.US, "（最高 %.3f）", h.score))
+                    + " → 再点一次目録");
+        }
+        return false;
     }
 
     /** 按基准 2772x1280 的坐标点一下 */
