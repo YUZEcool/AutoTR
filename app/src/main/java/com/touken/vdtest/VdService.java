@@ -135,12 +135,14 @@ public class VdService extends Service {
             NotificationChannel c = new NotificationChannel(CH, "虚拟屏", NotificationManager.IMPORTANCE_LOW);
             ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);
         }
+        NOTIF_SVC = this;
         Notification n = new Notification.Builder(this, CH)
                 .setContentTitle("虚拟屏运行中")
                 .setContentText("刀剑乱舞在虚拟屏里跑，点开可关闭")
                 .setSmallIcon(android.R.drawable.presence_video_online)
                 .setOngoing(true).build();
         startForeground(1, n);
+        buildNotify();
 
         /* 锁屏后别让 CPU 睡：不然虚拟屏不渲染、帧就停了 */
         try {
@@ -198,6 +200,75 @@ public class VdService extends Service {
     /** 界面「运行日志」顶部那行状态（第几轮 / 在哪个阶段 / 过了几个点），只由 Pilot 更新 */
     public static volatile String STATE = "";
 
+    /* ===== 常驻通知：第一行任务名（大、粗）、第二行进度统计、第三行最新一条运行日志 ===== */
+    /** 第二行那句进度统计（第几轮 / 在干嘛 / 过了几个战斗点），由 Pilot 和卡片事件更新 */
+    public static volatile String NOTIF_SUB = "";
+    private static volatile VdService NOTIF_SVC;
+    private android.os.Handler nHandler;
+    private Runnable nTask;
+    private long nAt = 0;
+
+    /** 让通知栏刷新（800ms 节流，免得每帧都推一次通知进程） */
+    public static void scheduleNotify() {
+        VdService v = NOTIF_SVC;
+        if (v != null) v.pushNotify();
+    }
+
+    private void pushNotify() {
+        try {
+            if (nHandler == null) nHandler = new android.os.Handler(getMainLooper());
+            if (nTask == null) nTask = new Runnable() {
+                @Override public void run() { nAt = System.currentTimeMillis(); buildNotify(); }
+            };
+            long wait = Math.max(0, 800 - (System.currentTimeMillis() - nAt));
+            nHandler.removeCallbacks(nTask);
+            nHandler.postDelayed(nTask, wait);
+        } catch (Throwable ignored) {}
+    }
+
+    private void buildNotify() {
+        try {
+            if (NOTIF_SVC != this) return;
+            String title = taskTitleNow();
+            String sub = NOTIF_SUB == null ? "" : NOTIF_SUB.trim();
+            String live = LAST_BRIEF == null ? "" : LAST_BRIEF.trim();
+            if (title == null || title.isEmpty()) {
+                title = Pilot.running ? "AutoTR · 运行中" : "AutoTR · 未运行";
+            }
+            if (sub.isEmpty()) sub = Pilot.running ? "运行中" : "未运行";
+            if (live.isEmpty()) live = "等着新消息…";
+            android.widget.RemoteViews rv = new android.widget.RemoteViews(getPackageName(), R.layout.notif_task);
+            rv.setTextViewText(R.id.n_title, title);
+            rv.setTextViewText(R.id.n_sub, sub);
+            rv.setTextViewText(R.id.n_live, live);
+            rv.setImageViewResource(R.id.n_icon, R.mipmap.ic_launcher);
+            android.content.Intent it = new android.content.Intent(this, MainActivity.class);
+            it.setFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            int pflags = android.os.Build.VERSION.SDK_INT >= 23
+                    ? android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE
+                    : android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(this, 1, it, pflags);
+            Notification.Builder b = new Notification.Builder(this, CH)
+                    .setSmallIcon(android.R.drawable.presence_video_online)
+                    .setCustomContentView(rv)
+                    .setContentIntent(pi)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setShowWhen(false);
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(1, b.build());
+        } catch (Throwable ignored) {}
+    }
+
+    /** 现在正在跑的那个任务名（卡片里第一条还没折叠的） */
+    static String taskTitleNow() {
+        try {
+            synchronized (CARDS) {
+                for (TaskCard c : CARDS) if (!c.done) return c.title;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
     /* ===== 运行日志面板的「任务卡片」：一个任务一张卡，跑完折叠成两行 ===== */
     public static class TaskCard {
         public String key, title;
@@ -224,6 +295,8 @@ public class VdService extends Service {
     public static synchronized void cardsReset() {
         CARDS.clear();
         CARDS_VER++;
+        NOTIF_SUB = "";
+        scheduleNotify();
     }
 
     /** 开一张卡（同一个 key 已经存在就复用、重新展开） */
@@ -255,6 +328,7 @@ public class VdService extends Service {
             if (title == null || title.equals(c.title)) return;
             c.title = title;
             CARDS_VER++;
+            scheduleNotify();
             return;
         }
     }
@@ -265,6 +339,14 @@ public class VdService extends Service {
         return false;
     }
 
+    /** 第二行那句进度统计（通知栏副标题） */
+    public static synchronized void notifySub(String text) {
+        String t = text == null ? "" : text.trim();
+        if (t.equals(NOTIF_SUB)) return;
+        NOTIF_SUB = t;
+        scheduleNotify();
+    }
+
     /** 更新卡片顶部那行动态进度（不追加，覆盖） */
     public static synchronized void cardLive(String key, String text) {
         for (TaskCard c : CARDS) {
@@ -273,6 +355,7 @@ public class VdService extends Service {
             if (text.equals(c.live)) return;
             c.live = text;
             CARDS_VER++;
+            scheduleNotify();
             return;
         }
     }
@@ -297,6 +380,8 @@ public class VdService extends Service {
             c.status = status == null ? "完成" : status;
             c.t1 = System.currentTimeMillis();
             CARDS_VER++;
+            NOTIF_SUB = c.status;
+            scheduleNotify();
             return;
         }
     }

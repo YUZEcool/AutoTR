@@ -4567,6 +4567,7 @@ public class MainActivity extends Activity {
                     if (!doLogin) {
                         /* 只「启动游戏」：卡的第一行固定「开始唤醒 · 启动游戏」，第二行只写结果 */
                         VdService.cardOpen("wake", "开始唤醒 · 启动游戏");
+                        VdService.notifySub("正在拉起游戏…");
                     }
                     boolean launched = core.launchGame();
                     if (!doLogin) VdService.cardDone("wake", launched ? "启动完成" : "启动失败：没能拉起游戏");

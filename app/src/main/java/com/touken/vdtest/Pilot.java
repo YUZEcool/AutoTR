@@ -495,6 +495,7 @@ public class Pilot {
         if (booting) {
             VdService.cardOpen("wake", "开始唤醒 · 进入本丸");
             VdService.cardLine("wake", "游戏已打开，正在推进到本丸（最多等 " + bootSecText(BOOT_TIMEOUT_SEC) + "）");
+            VdService.notifySub("正在推进到本丸 · 最多等 " + bootSecText(BOOT_TIMEOUT_SEC));
         }
         boolean homing = false;        /* 是否刚点了「本丸へ帰城」正在回本丸（路上可能弹「遠征終了」，连点画面即可回本丸） */
         long homingAt = 0;
@@ -665,6 +666,8 @@ public class Pilot {
                             + ((System.currentTimeMillis() - t0) / 1000) + " 秒）");
                     if (CHK[1]) {
                         VdService.cardOpen("sortie", sortieTitle());
+                        VdService.notifySub("准备出陣 · " + (ERA + 1) + "-" + (MAP + 1)
+                                + (MODE == 1 ? "（異去）" : "（過去）"));
                         /* 开跑先把这次的全部设定摊在卡上，让人一眼知道这轮会怎么跑 */
                         VdService.cardLine("sortie", "队伍 第 " + (TEAM + 1) + " 队"
                                 + " · 每轮战斗点上限 " + PT_GOAL
@@ -1325,6 +1328,10 @@ public class Pilot {
         VdService.cardTitle("sortie", sortieTitle());
         String stage = VdService.STALLED ? "等待执行任务" : (running ? stageCn(page) : "已停止");
         VdService.cardLive("sortie", stage + " · 已过 " + PT_DONE + " 个战斗点（上限 " + PT_GOAL + "）");
+        /* 通知栏第二行：轮数 + 图号 + 阶段 + 战斗点，跟卡片第一行/进度行口径一致 */
+        String round = LOOP_TIMES <= 0 ? "一直刷" : ("第 " + Math.min(ROUND_DONE + 1, LOOP_TIMES) + "/" + LOOP_TIMES + " 轮");
+        VdService.notifySub(round + " · " + (ERA + 1) + "-" + (MAP + 1)
+                + " · " + stage + " · 已过 " + PT_DONE + "/" + PT_GOAL + " 个战斗点");
     }
 
     /**
