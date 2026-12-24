@@ -108,22 +108,26 @@ public class EventPilot {
                 Pilot.homeToSortie(CORE, tpls, cb);
                 sleep(600);
 
-                /* ② 点「催物」页签进活动页 */
-                if (!toEventPage(cb)) { end = "进不了活动页（点了催物页签，但活动页既没认出表头也没认出结构）"; break; }
+                /* ② 点「催物」页签：活动是你在参数里选好的，不认横幅、不做「是不是活动页」的判定 */
+                tapN(CUIMONO_TAB_X, CUIMONO_TAB_Y);
+                VdService.detail("  ↳ 点左侧「催物」页签 → 进活动页（按参数执行，不认横幅）");
+                sleep(950);
 
                 /* ③ 難易度：按位置点第 DIFF 格（超難和乱同格，只按位置） */
                 tapN(DIFF_X[Math.max(0, Math.min(3, DIFF))], DIFF_Y);
                 VdService.detail("  ↳ 難易度：按位置点第 " + (DIFF + 1) + " 格（" + DIFF_NAME[DIFF] + "）");
                 sleep(500);
 
-                /* ④ 部隊選択：先确认真的进到部隊選択页，再核对队伍 */
-                sleep(400);
+                /* ④ 部隊選択红钮 → 部隊選択页，核对页签（看不清也照样按参数点过去，不停） */
+                tapN(BTN_TEAM_SEL_X, BTN_TEAM_SEL_Y);
+                VdService.detail("  ↳ 点活动页「部隊選択」红钮 (" + BTN_TEAM_SEL_X + "," + BTN_TEAM_SEL_Y + ")");
+                sleep(1000);
                 ensureTeam(cb);
 
                 /* ⑤ いざ出陣 → 出陣框 */
                 tapN(IZA_X, IZA_Y);
-                sleep(1200);
-                if (!sortieDialog(cb)) { end = "出陣框这一步没走通（手形不足或补充没成功）"; break; }
+                sleep(1300);
+                if (!sortieDialog(cb)) { end = "出陣框「決定」一直是灰的（手形补不上或小判不够）"; break; }
 
                 /* ⑥ 连战直到回到活动页 */
                 boolean done = battleLoop(cb);
@@ -155,25 +159,6 @@ public class EventPilot {
     }
 
     /* ================= 各阶段 ================= */
-
-    /** 点「催物」页签进活动页（模板或结构探针认到一个就算到了） */
-    private static boolean toEventPage(Pilot.Cb cb) {
-        for (int i = 1; i <= 10; i++) {
-            if (!Pilot.running) return false;
-            Pg p = look(cb);
-            if (p != null && "活动页".equals(p.name)) {
-                VdService.detail("  ↳ 已在活动页（" + String.format(Locale.US, "%.3f", p.score) + "）");
-                return true;
-            }
-            tapN(CUIMONO_TAB_X, CUIMONO_TAB_Y);
-            VdService.detail("  ↳ 第 " + i + " 次点左侧「催物」页签 (" + CUIMONO_TAB_X + "," + CUIMONO_TAB_Y + ") 进活动页");
-            sleep(900);
-        }
-        Bitmap f = CORE.snapshot();
-        if (f != null) VdService.detail("  ↳ 已存图：" + CORE.saveFrame(f, "活动页没认出_"
-                + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
-        return false;
-    }
 
     /** 部隊選択页：先确认页面真的到了（橙色いざ出陣在），再看哪个页签是灰底选中态 */
     private static boolean toTeamPage(Pilot.Cb cb) {
@@ -263,6 +248,7 @@ public class EventPilot {
      */
     private static boolean sortieDialog(Pilot.Cb cb) {
         int topUpTries = 0;
+        int miss = 0, izaRetry = 0;
         for (int i = 0; i < 40 && Pilot.running; i++) {
             Pg p = look(cb);
             if (p != null && "警告_刀装".equals(p.name)) {
@@ -304,9 +290,18 @@ public class EventPilot {
                 sleep(400);
                 continue;
             }
+            /* 没看到出陣框：多半是「いざ出陣」没点上，再补点几次，不直接停 */
+            if (++miss >= 8 && izaRetry < 3) {
+                izaRetry++;
+                miss = 0;
+                tapN(IZA_X, IZA_Y);
+                VdService.detail("  ↳ 还没看到出陣框 → 第 " + izaRetry + " 次补点「いざ出陣」(" + IZA_X + "," + IZA_Y + ")");
+                sleep(1200);
+                continue;
+            }
             sleep(350);
         }
-        VdService.detail("  ↳ 等出陣框超时（没认出「出陣框」，也没认出刀装警告）→ 停手存图");
+        VdService.detail("  ↳ 等出陣框超时（没看到出陣框，补点了 3 次「いざ出陣」）→ 停手存图");
         Bitmap f = CORE.snapshot();
         if (f != null) VdService.detail("  ↳ 已存图：" + CORE.saveFrame(f, "没有出陣框_"
                 + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
@@ -440,44 +435,9 @@ public class EventPilot {
         return p;
     }
 
-    /** 认屏幕：先用「结构探针」（只看几个固定坐标的颜色，不依赖任何文字），认不出再用模板兜底 */
+    /** 认屏幕：只用「结构探针」（几个固定坐标的颜色），不看任何文字/横幅/模板 */
     private static Pg lookOn(Bitmap f, Pilot.Cb cb) {
-        Pg q = probePage(f);
-        if (q != null) return q;
-        List<Matcher.Hit> hits = Matcher.all(f, EV, 4);
-        String[] order = {"警告_刀装", "出陣框", "補充页", "清算", "活动页"};
-        for (String want : order) {
-            Matcher.Hit best = null;
-            for (Matcher.Hit h : hits) {
-                if (h.name.equals(want)) {
-                    if (best == null || h.score > best.score) best = h;
-                }
-            }
-            if (best != null && best.score >= TH) {
-                Pg p = new Pg();
-                p.name = want;
-                p.score = best.score;
-                return p;
-            }
-        }
-        /* 活动页兜底：模板没认出（横幅/表头会随活动期数变动）时，用页面结构探针判断——
-           右上「部隊選択」红钮 + 三张難易度白卡都在，就是活动页 */
-        if (eventPageProbe(f)) {
-            Pg p = new Pg();
-            p.name = "活动页";
-            p.score = 0.50;
-            return p;
-        }
-        /* 部隊選択页兜底：右下角橙色「いざ出陣!!」实测 (223,108,15) */
-        int iza = at(f, f.getWidth(), f.getHeight(), IZA_X, IZA_Y);
-        int ir = (iza >> 16) & 255, ig = (iza >> 8) & 255, ib = iza & 255;
-        if (ir > 195 && ig > 80 && ig < 140 && ib < 60) {
-            Pg p = new Pg();
-            p.name = "部隊選択页";
-            p.score = 0.50;
-            return p;
-        }
-        return null;
+        return probePage(f);
     }
 
     /**
@@ -518,22 +478,6 @@ public class EventPilot {
         p.name = name;
         p.score = score;
         return p;
-    }
-
-    /** 活动页结构探针（不依赖任何会变的文字） */
-    private static boolean eventPageProbe(Bitmap f) {
-        int w = f.getWidth(), h = f.getHeight();
-        if (w <= 0 || h <= 0) return false;
-        int red = at(f, w, h, BTN_TEAM_SEL_X, BTN_TEAM_SEL_Y);
-        int r = (red >> 16) & 255, g = (red >> 8) & 255, b = red & 255;
-        boolean redBtn = r > 130 && r < 215 && g < 75 && b < 75;   /* 実測 (172,24,24) */
-        int light = 0;
-        for (int cx : new int[]{686, 1217, 1748}) {
-            int c = at(f, w, h, cx, 560);
-            int lr = (c >> 16) & 255, lg = (c >> 8) & 255, lb = c & 255;
-            if ((lr + lg + lb) / 3 > 170) light++;                 /* 難易度卡是白/浅灰 (211~214,225~228,239) */
-        }
-        return redBtn && light >= 2;
     }
 
     private static int at(Bitmap f, int w, int h, int nx, int ny) {
