@@ -154,6 +154,35 @@ public class MainActivity extends Activity {
     private boolean lastRunning = false;
     private boolean starting = false;
 
+    /**
+     * 限时活动参数拆成「一个活动一套」：老版本四个活动共用 ev_*，
+     * 这里把老的共用值搬到「催物連隊戦」自己那套 ev0_* 里，只搬一次（ev0_ 已有值就不动）。
+     */
+    private void migrateEventParams(SharedPreferences sp) {
+        String[] names = {"diff", "team", "chg_cap", "chg_every", "kasou", "rest", "loop",
+                "ticket_on", "ticket_num"};
+        SharedPreferences.Editor e = null;
+        for (String n : names) {
+            String oldK = "ev_" + n, newK = "ev0_" + n;
+            if (sp.contains(newK)) continue;
+            Object v = sp.getAll().get(oldK);
+            if (v == null) continue;
+            if (e == null) e = sp.edit();
+            if (v instanceof Boolean) e.putBoolean(newK, (Boolean) v);
+            else if (v instanceof Integer) e.putInt(newK, (Integer) v);
+            else if (v instanceof Long) e.putFloat(newK, ((Long) v).floatValue());
+            else if (v instanceof Float) e.putFloat(newK, (Float) v);
+            else {
+                try { e.putFloat(newK, Float.parseFloat(String.valueOf(v).trim())); }
+                catch (Throwable ignored) {}
+            }
+        }
+        if (e != null) {
+            e.apply();
+            VdService.logS("限时活动参数已拆开：旧的共用参数搬到「催物連隊戦」自己那套（各活动以后互不影响）");
+        }
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -166,6 +195,7 @@ public class MainActivity extends Activity {
             sp0.edit().putInt(KEY_WAKE_MODE, 1).apply();
             VdService.logS("首次使用：唤醒方式默认选中「登录本丸」");
         }
+        migrateEventParams(sp0);
         setContentView(buildUi());
         Crash.reportLast(this);
 
@@ -2340,9 +2370,9 @@ public class MainActivity extends Activity {
             "battle_points:f:20", "round_rest:f:1", "loop_times:f:2",
             "kasou_policy:i:0", "form:i:0", "tap_auto:b:true", "tap_gap:f:0.5",
             "chg_cap:b:true", "chg_every:f:1",
-            /* 限时活动（陸地連隊戦） */
-            "ev_kind:i:0", "ev_diff:i:3", "ev_team:i:0", "ev_chg_cap:b:true", "ev_chg_every:f:1",
-            "ev_kasou:i:1", "ev_rest:f:1", "ev_loop:f:2", "ev_ticket_on:b:false", "ev_ticket_num:f:99"
+            /* 限时活动：活动选择是共用的，各活动的参数各自一套（催物連隊戦 = ev0_*） */
+            "ev_kind:i:0", "ev0_diff:i:3", "ev0_team:i:0", "ev0_chg_cap:b:true", "ev0_chg_every:f:1",
+            "ev0_kasou:i:1", "ev0_rest:f:1", "ev0_loop:f:2", "ev0_ticket_on:b:false", "ev0_ticket_num:f:99"
     };
 
     /** 当前所有参数的快照串（按 CFG_SPEC 逐项记下类型正确的值） */
@@ -3202,9 +3232,9 @@ public class MainActivity extends Activity {
         LinearLayout cDiff = subCard();
         cDiff.addView(cardTitle("難易度"));
         final String[] diffs = {"E1 易", "E2 普", "E3 難", "E4 超難"};
-        cDiff.addView(chipGrid(diffs, 2, Math.max(0, Math.min(3, sp.getInt("ev_diff", 3))),
+        cDiff.addView(chipGrid(diffs, 2, Math.max(0, Math.min(3, sp.getInt("ev0_diff", 3))),
                 i -> {
-                    sp.edit().putInt("ev_diff", i).apply();
+                    sp.edit().putInt("ev0_diff", i).apply();
                     evSave("難易度", diffs[i]);
                 }));
         p.addView(cDiff);
@@ -3213,9 +3243,9 @@ public class MainActivity extends Activity {
         LinearLayout cTeam = subCard();
         cTeam.addView(cardTitle("选择部队"));
         final String[] teams = {"一", "二", "三", "四", "五"};
-        cTeam.addView(chipGrid(teams, 5, Math.max(0, Math.min(4, sp.getInt("ev_team", 0))),
+        cTeam.addView(chipGrid(teams, 5, Math.max(0, Math.min(4, sp.getInt("ev0_team", 0))),
                 i -> {
-                    sp.edit().putInt("ev_team", i).apply();
+                    sp.edit().putInt("ev0_team", i).apply();
                     evSave("选择部队", "部队" + teams[i]);
                 }));
         p.addView(cTeam);
@@ -3223,18 +3253,18 @@ public class MainActivity extends Activity {
         /* 卡片：自动更换队长 */
         LinearLayout cCap = subCard();
         cCap.addView(cardTitle("自动更换队长"));
-        cCap.addView(settingToggle("开启自动更换", "ev_chg_cap", true,
+        cCap.addView(settingToggle("开启自动更换", "ev0_chg_cap", true,
                 "到部隊選択界面时，把気力最低（最累）的那把刀换到队长位"));
-        cCap.addView(numRowInlineBare("每刷几次图换一次", "ev_chg_every", 1, 1, 99, true));
+        cCap.addView(numRowInlineBare("每刷几次图换一次", "ev0_chg_every", 1, 1, 99, true));
         p.addView(cCap);
 
         /* 卡片：刀装不全弹警告时 */
         LinearLayout cKasou = subCard();
         cKasou.addView(cardTitle("刀装不全弹警告时"));
         final String[] kasou = {"照常出阵", "取消并停手"};
-        cKasou.addView(chipGrid(kasou, 2, Math.max(0, Math.min(1, sp.getInt("ev_kasou", 1))),
+        cKasou.addView(chipGrid(kasou, 2, Math.max(0, Math.min(1, sp.getInt("ev0_kasou", 1))),
                 i -> {
-                    sp.edit().putInt("ev_kasou", i).apply();
+                    sp.edit().putInt("ev0_kasou", i).apply();
                     evSave("刀装不全弹警告时", kasou[i]);
                 }));
         p.addView(cKasou);
@@ -3242,17 +3272,17 @@ public class MainActivity extends Activity {
         /* 卡片：流程 */
         LinearLayout cFlow = subCard();
         cFlow.addView(cardTitle("流程"));
-        cFlow.addView(numRowInlineBare("轮与轮之间休息（秒）", "ev_rest", 1, 0, 60, true));
-        cFlow.addView(numRowInlineBare("整套流程循环几次", "ev_loop", 2, 0, 999, true));
+        cFlow.addView(numRowInlineBare("轮与轮之间休息（秒）", "ev0_rest", 1, 0, 60, true));
+        cFlow.addView(numRowInlineBare("整套流程循环几次", "ev0_loop", 2, 0, 999, true));
         cFlow.addView(cardNote("循环次数填 0 = 一直刷，直到你点停止。"));
         p.addView(cFlow);
 
         /* 卡片：通行手形不足自动补充 */
         LinearLayout cTicket = subCard();
         cTicket.addView(cardTitle("通行手形不足自动补充"));
-        cTicket.addView(settingToggle("开启自动补充", "ev_ticket_on", false,
+        cTicket.addView(settingToggle("开启自动补充", "ev0_ticket_on", false,
                 "手形不够时去补充页补到下面这个数量，再回来继续刷"));
-        cTicket.addView(numRowInlineBare("补充手形数量", "ev_ticket_num", 99, 1, 99, true));
+        cTicket.addView(numRowInlineBare("补充手形数量", "ev0_ticket_num", 99, 1, 99, true));
         cTicket.addView(cardNote("数量 1~99，超范围会自动拉回边界。"));
         p.addView(cTicket);
 

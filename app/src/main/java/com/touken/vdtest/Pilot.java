@@ -43,6 +43,8 @@ public class Pilot {
     public static volatile int BOOT_TIMEOUT_SEC = 300;
     /** 本次要执行的页（按界面列表拖拽顺序排好的页序号 0~7）；PLAN 就是勾了且有执行器的那些 */
     public static volatile int[] PLAN = new int[0];
+    /** 限时活动选择的是不是「催物連隊戦」（0 号；本版只有它有独立执行模块 EventPilot） */
+    public static volatile boolean EV_ON = false;
 
     /** 出阵前按気力换队长：开关 / 每刷几次图换一次 / 本次任务已经出阵几次 */
     public static volatile boolean CHG_ON = false;
@@ -293,6 +295,7 @@ public class Pilot {
             long gapMs = Math.round(gf(sp, "tap_gap", 0.5f) * 1000);
             TAP_GAP_MS = Math.max(100, Math.min(5000, gapMs));
             MAP_DUMP = gb(sp, "map_dump", true);
+            EV_ON = gi(sp, "ev_kind", 0) == 0;
         } catch (Throwable t) {
             dt(cb, "⚠ 读设置出错：" + t + " → 全部按默认值跑（这时请把日志发我，不要直接开刷）");
             MODE = 0; ERA = 0; MAP = 0;
@@ -479,7 +482,10 @@ public class Pilot {
 
     /** 这一页有没有执行器。现在只有 1=部队出阵；其余页等各自的流程接上后再返回 true */
     private static boolean hasRunner(int pageIdx) {
-        return pageIdx == 1;
+        if (pageIdx == 1) return true;
+        /* 限时活动：本版只接了「催物連隊戦」这一个活动（独立模块 EventPilot），其余活动还是占位 */
+        if (pageIdx == 2) return EV_ON;
+        return false;
     }
 
     private static void loop(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb) {
@@ -540,7 +546,8 @@ public class Pilot {
         /* 页面识别用的模板：剔掉「旗」「旗_全屏」。旗子是地图上的标记，不是页面，
            留在页面集合里会出现“旗子认出来了但流程表没动作 → 停机”这种情况（v0.241 实测踩过）。 */
         List<Matcher.Tpl> pageTpls = new ArrayList<>();
-        for (Matcher.Tpl t : tpls) if (!t.name.startsWith("旗") && !"帰城确认".equals(t.name)) pageTpls.add(t);
+        for (Matcher.Tpl t : tpls) if (!t.name.startsWith("旗") && !t.name.startsWith("连_")
+                && !"帰城确认".equals(t.name)) pageTpls.add(t);
         dt(cb, "快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + pageTpls.size() + " 张");
         dt(cb, "自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH
                     + "，最多跑 " + (RUN_LIMIT_MS / 3600000) + " 小时（随时点停止）");
@@ -1141,6 +1148,14 @@ public class Pilot {
         } catch (Throwable t) {
             dt(cb, "自动驾驶出错：" + t);
         } finally {
+            /* 限时活动（催物連隊戦）：部队出阵这一轮跑完（或本来就没勾）之后，交给自己那个独立模块跑 */
+            if (CHK[2] && running) {
+                try {
+                    EventPilot.run(core, ctx, tpls, cb);
+                } catch (Throwable t) {
+                    dt(cb, "限时活动模块出错：" + t);
+                }
+            }
             /* 卡片收尾：唤醒没走完的也收掉；部队出阵卡按真正原因折叠成两行 */
             try {
                 java.util.List<VdService.TaskCard> cs = new java.util.ArrayList<>();
