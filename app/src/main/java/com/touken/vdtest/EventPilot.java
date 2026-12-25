@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 限时活动「催物連隊戦」独立模块（一个活动一份，参数/模板/卡片全部私有，不跟别的活动共用）。
+ * 限时活动「陸地連隊戦」独立模块（一个活动一份，参数/模板/卡片全部私有，不跟别的活动共用）。
  *
  * 与其它模块的边界：
  *   · 参数键一律 ev0_*（旧 ev_* 只在第一次读的时候搬一次过来，之后不再读）；
@@ -66,6 +66,7 @@ public class EventPilot {
 
     /* ===== 运行状态 ===== */
     static int ROUND_DONE = 0, BATTLE_DONE = 0;
+    static String EV_NAME = "陸地連隊戦";   /* 活动名直接取参数页里那个下拉选项，两处永远一致 */
     private static VdCore CORE;
 
     public static void run(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Pilot.Cb cb) {
@@ -73,15 +74,15 @@ public class EventPilot {
         readParams(ctx, cb);
         ROUND_DONE = 0;
         BATTLE_DONE = 0;
-        VdService.cardOpen(CARD, "催物連隊戦 · " + DIFF_NAME[Math.max(0, Math.min(3, DIFF))] + " · 第 1 戦");
+        VdService.cardOpen(CARD, EV_NAME + " · " + DIFF_NAME[Math.max(0, Math.min(3, DIFF))] + " · 第 1 戦");
         VdService.cardLine(CARD, "部队 第 " + (TEAM + 1) + " 队 · 循环 "
                 + (LOOP <= 0 ? "一直刷" : LOOP + " 轮") + " · 轮间休息 " + REST + " 秒");
         VdService.cardLine(CARD, "换队长 " + (CHG_ON ? "开（第 1 轮必换，之后每 " + CHG_EVERY + " 轮）" : "关")
                 + " · 刀装警告 " + (KASOU == 0 ? "照常出阵" : "取消并停手"));
         VdService.cardLine(CARD, "手形自动补充 " + (TICKET_ON ? "开（补到 " + TICKET_NUM + " 个）" : "关")
                 + " · 虚拟战斗，不读伤情");
-        VdService.notifySub("催物連隊戦 · " + DIFF_NAME[Math.max(0, Math.min(3, DIFF))] + " · 准备出陣");
-        VdService.detail("催物連隊戦开始：難易度 " + DIFF_NAME[Math.max(0, Math.min(3, DIFF))]
+        VdService.notifySub(EV_NAME + " · " + DIFF_NAME[Math.max(0, Math.min(3, DIFF))] + " · 准备出陣");
+        VdService.detail(EV_NAME + "开始：難易度 " + DIFF_NAME[Math.max(0, Math.min(3, DIFF))]
                 + "｜部队 第 " + (TEAM + 1) + " 队｜循环 " + (LOOP <= 0 ? "一直刷" : LOOP + " 轮")
                 + "｜伤情：虚拟战斗，不做伤情判定，不因伤停机");
 
@@ -90,8 +91,8 @@ public class EventPilot {
             while (Pilot.running) {
                 if (LOOP > 0 && ROUND_DONE >= LOOP) break;
                 int round = ROUND_DONE + 1;
-                VdService.notifySub("催物連隊戦 · 第 " + round + "/" + (LOOP <= 0 ? "-" : LOOP) + " 轮 · 归位准备出陣");
-                VdService.detail("===== 催物連隊戦 第 " + round + " 轮开始 =====");
+                VdService.notifySub(EV_NAME + " · 第 " + round + "/" + (LOOP <= 0 ? "-" : LOOP) + " 轮 · 归位准备出陣");
+                VdService.detail("===== " + EV_NAME + " 第 " + round + " 轮开始 =====");
 
                 /* ① 归位：不管在哪一屏 → 目録 → 出陣 */
                 Pilot.homeToSortie(CORE, tpls, cb);
@@ -176,8 +177,8 @@ public class EventPilot {
                 if (!done) { end = "这场没打完（战斗阶段超时或中途停下）"; break; }
                 ROUND_DONE++;
                 VdService.cardDone(CARD, "第 " + ROUND_DONE + " 轮完成 · 累计 " + BATTLE_DONE + " 戦");
-                VdService.detail("===== 催物連隊戦 第 " + ROUND_DONE + " 轮完成（回到活动页）=====");
-                VdService.notifySub("催物連隊戦 · 第 " + ROUND_DONE + " 轮完成 · 累计 " + BATTLE_DONE + " 戦");
+                VdService.detail("===== " + EV_NAME + " 第 " + ROUND_DONE + " 轮完成（回到活动页）=====");
+                VdService.notifySub(EV_NAME + " · 第 " + ROUND_DONE + " 轮完成 · 累计 " + BATTLE_DONE + " 戦");
                 if (LOOP > 0 && ROUND_DONE >= LOOP) {
                     end = "已跑满 " + LOOP + " 轮";
                     break;
@@ -188,15 +189,15 @@ public class EventPilot {
                 }
             }
         } catch (Throwable t) {
-            VdService.detail("催物連隊戦出错：" + t);
+            VdService.detail(EV_NAME + "出错：" + t);
         } finally {
             String head;
             if (end != null) head = "已停止：" + end;
             else if (Pilot.running) head = "已停止：跑到时间上限";
             else head = "你点了停止";
             VdService.cardDone(CARD, head + " · 完成 " + ROUND_DONE + " 轮 · 累计 " + BATTLE_DONE + " 戦");
-            VdService.notifySub("催物連隊戦 " + head);
-            VdService.detail("催物連隊戦结束：" + head + "（完成 " + ROUND_DONE + " 轮、累计 " + BATTLE_DONE + " 戦）");
+            VdService.notifySub(EV_NAME + " " + head);
+            VdService.detail(EV_NAME + "结束：" + head + "（完成 " + ROUND_DONE + " 轮、累计 " + BATTLE_DONE + " 戦）");
         }
     }
 
@@ -488,7 +489,7 @@ public class EventPilot {
                 lastBattle = System.currentTimeMillis();
                 BATTLE_DONE++;
                 VdService.cardLive(CARD, "第 " + (ROUND_DONE + 1) + " 轮 · 已打 " + BATTLE_DONE + " 戦");
-                VdService.notifySub("催物連隊戦 · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + BATTLE_DONE + " 戦");
+                VdService.notifySub(EV_NAME + " · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + BATTLE_DONE + " 戦");
                 tapN(BATTLE_X, BATTLE_Y);
                 VdService.detail("  ↳ 行動選択 → 点「現部隊で戦闘」(" + X(BATTLE_X) + "," + Y(BATTLE_Y) + ")，累计 "
                         + BATTLE_DONE + " 戦");
@@ -675,6 +676,8 @@ public class EventPilot {
         LOOP = clamp(Pilot.gi(sp, K_LOOP, legacy(sp, "ev_loop", 2)), 0, 999);
         TICKET_ON = Pilot.gb(sp, K_TICKET, false);
         TICKET_NUM = clamp(Pilot.gi(sp, K_NUM, legacy(sp, "ev_ticket_num", 99)), 1, 99);
+        int kind = clamp(Pilot.gi(sp, "ev_kind", 0), 0, MainActivity.EV_KINDS.length - 1);
+        EV_NAME = MainActivity.EV_KINDS[kind];
     }
 
     /** 老键只当第一次的默认值用（旧版本四活动共用 ev_*，现在按活动拆开，值搬一次） */

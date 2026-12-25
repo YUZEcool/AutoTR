@@ -179,7 +179,7 @@ public class MainActivity extends Activity {
         }
         if (e != null) {
             e.apply();
-            VdService.logS("限时活动参数已拆开：旧的共用参数搬到「催物連隊戦」自己那套（各活动以后互不影响）");
+            VdService.logS("限时活动参数已拆开：旧的共用参数搬到「陸地連隊戦」自己那套（各活动以后互不影响）");
         }
     }
 
@@ -3110,7 +3110,7 @@ public class MainActivity extends Activity {
 
     /* ======================= 限时活动 ======================= */
 
-    private static final String[] EV_KINDS = {"陸地連隊戦", "地下に眠る千両箱", "秘宝の里", "江戸城"};
+    static final String[] EV_KINDS = {"陸地連隊戦", "地下に眠る千両箱", "秘宝の里", "江戸城"};
 
     /** 限时活动页存参数：热保存 + 打日志 */
     private void evSave(String what, String value) {
