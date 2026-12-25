@@ -635,10 +635,9 @@ public class VdCore {
             use.compress(Bitmap.CompressFormat.JPEG, 88, fo);
             fo.close();
             if (use != b) use.recycle();
-            publish(tmp, SUB_SHOT, ascii);
-            String gal = saveToPictures(ascii, readFile(tmp));
+            String where = publish(tmp, SUB_SHOT, ascii);
             long kb = tmp.length() / 1024;
-            return "已存图 " + ascii + "（" + kb + " KB）→ 相册 Pictures/AutoTR" + (gal.startsWith("ok") ? "" : "（相册写入失败：" + gal + "）");
+            return "已存图 " + ascii + "（" + kb + " KB）→ " + where;
         } catch (Throwable t) {
             return "存图失败：" + t;
         }
@@ -655,31 +654,6 @@ public class VdCore {
             else if (why.contains("战斗")) tag = "battle";
         }
         return tag + "_" + new java.text.SimpleDateFormat("MMdd_HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".jpg";
-    }
-
-    /** 写进系统相册（Pictures/AutoTR），这样在豆包选图片时能从相册直接选到 */
-    public String saveToPictures(String name, byte[] data) {
-        try {
-            android.content.ContentResolver cr = act.getContentResolver();
-            android.net.Uri col = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-            try {
-                cr.delete(col, android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
-                        new String[]{name});
-            } catch (Throwable ignored) {}
-            android.content.ContentValues v = new android.content.ContentValues();
-            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
-            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
-            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/AutoTR");
-            android.net.Uri u = cr.insert(col, v);
-            if (u == null) return "insert null";
-            java.io.OutputStream os = cr.openOutputStream(u);
-            if (os == null) return "openOutputStream null";
-            os.write(data);
-            os.close();
-            return "ok";
-        } catch (Throwable t) {
-            return String.valueOf(t);
-        }
     }
 
     /** 拿一份当前帧的副本（给 /shot 用） */
