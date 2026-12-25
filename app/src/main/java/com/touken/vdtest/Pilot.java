@@ -43,6 +43,14 @@ public class Pilot {
     public static volatile int BOOT_TIMEOUT_SEC = 300;
     /** 本次要执行的页（按界面列表拖拽顺序排好的页序号 0~7）；PLAN 就是勾了且有执行器的那些 */
     public static volatile int[] PLAN = new int[0];
+    /** 出陣前手入（用户口径）：开关 / 一次最多修几把 / 修哪几档伤（位 1=軽 2=中 4=重）/ 用不用加速符 */
+    public static volatile boolean REP_ON = false;
+    public static volatile int REP_COUNT = 1;
+    public static volatile int REP_STATES = 4;
+    public static volatile boolean REP_TICKET = false;
+    /** 已经做过手入的轮次号：同一轮只做一次，避免停在本丸反复触发 */
+    private static int REP_DONE_ROUND = -1;
+
     /** 限时活动选择的是不是「催物連隊戦」（0 号；本版只有它有独立执行模块 EventPilot） */
     public static volatile boolean EV_ON = false;
 
@@ -288,6 +296,10 @@ public class Pilot {
             CHG_ON = gb(sp, "chg_cap", true);
             CHG_EVERY = Math.max(1, Math.min(99, gi(sp, "chg_every", 1)));
             KASOU = gi(sp, "kasou_policy", 0) == 1 ? 1 : 0;
+            REP_ON = gb(sp, "rep_on", false);
+            REP_COUNT = Math.max(1, Math.min(6, gi(sp, "rep_count", 1)));
+            REP_STATES = gi(sp, "rep_states", 4);
+            REP_TICKET = gb(sp, "rep_ticket", false);
             PT_GOAL = Math.max(1, Math.min(200, gi(sp, "battle_points", 20)));
             ROUND_REST = Math.max(0, Math.min(60, gi(sp, "round_rest", 1)));
             LOOP_TIMES = Math.max(0, Math.min(999, gi(sp, "loop_times", 2)));
@@ -696,6 +708,10 @@ public class Pilot {
                                 ? "开（每 " + CHG_EVERY + " 次出陣，把気力最低的拖到队长位）" : "关")
                                 + " · 刀装不全 " + (KASOU == 0 ? "照常出陣" : "取消并暂停"));
                         VdService.cardLine("sortie", "出陣前查伤 + 读気力，有重傷立即停手");
+                        VdService.cardLine("sortie", "手入 " + (REP_ON
+                                ? "开（第 2 轮起，回本丸后修最多 " + REP_COUNT + " 把，加速符 "
+                                        + (REP_TICKET ? "开" : "关") + "）"
+                                : "关"));
                     }
                     f.recycle();
                     continue;
@@ -1014,6 +1030,19 @@ public class Pilot {
                 if (lastRoundHere) {
                     dt(cb, "  ↳ 这是最后一轮（第 " + (ROUND_DONE + 1) + "/" + LOOP_TIMES
                             + " 轮）回到本丸 → 不点目録，直接停在这一屏");
+                }
+                /* 手入（用户口径）：第 1 轮不修；从第 2 轮起，回到本丸后、选地图之前插进来。
+                   手入自己会走到「目録 → 手入 → 部屋 → 选刀 → 手入開始」再退回部屋，
+                   这里接手后直接归位出陣，不再走本丸原来的「点目録」那一下。 */
+                if ("本丸".equals(page) && !lastRoundHere && REP_ON
+                        && ROUND_DONE >= 1 && REP_DONE_ROUND != ROUND_DONE) {
+                    REP_DONE_ROUND = ROUND_DONE;
+                    dt(cb, "  ↳ 第 " + (ROUND_DONE + 1) + " 轮出陣前插手入（回到本丸后、选地图前）");
+                    VdService.cardLine("sortie", "第 " + (ROUND_DONE + 1) + " 轮出陣前手入");
+                    RepPilot.run(core, REP_COUNT, REP_STATES, REP_TICKET);
+                    dt(cb, "  ↳ 手入结束 → 归位（目録 → 出陣），接原来的选时代/选地图流程");
+                    homeToSortie(core, tpls, cb);
+                    continue;
                 }
                 boolean quit = false;
                 for (int i = 0; i < acts.size() && !lastRoundHere; i++) {

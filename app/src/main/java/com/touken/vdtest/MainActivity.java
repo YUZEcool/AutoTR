@@ -2366,7 +2366,7 @@ public class MainActivity extends Activity {
             "wake_on:b:true", "wake_mode:i:1", "wake_timeout:i:0", "q_mute_launch:b:false",
             /* 部队出阵 */
             "mode:i:0", "era:i:0", "era_ikyo:i:0", "map:i:0", "map_ikyo:i:0", "team:i:0",
-            "rep_on:b:false", "rep_count:f:1", "rep_states:i:4",
+            "rep_on:b:false", "rep_ticket:b:false", "rep_count:f:1", "rep_states:i:4",
             "battle_points:f:20", "round_rest:f:1", "loop_times:f:2",
             "kasou_policy:i:0", "form:i:0", "tap_auto:b:true", "tap_gap:f:0.5",
             "chg_cap:b:true", "chg_every:f:1",
@@ -3401,6 +3401,7 @@ public class MainActivity extends Activity {
         /* 这张卡片没有标题，首行把为标题留出来的上间距收掉，跟其它卡片看起来一致 */
         repRow.setPadding(0, 0, 0, dp(3));
         cRep.addView(repRow);
+        cRep.addView(settingToggle("使用加速符", "rep_ticket", false, ""));
         cRep.addView(numRowInlineBare("手入几把刀", "rep_count", 1, 1, 6, true));
         cRep.addView(cardNote("对哪些状态的手入（可多选）"));
         final int[] states = {sp.getInt("rep_states", 4)};
@@ -3649,12 +3650,14 @@ public class MainActivity extends Activity {
         r.addView(head);
 
         TextView d = new TextView(this);
-        d.setText(desc);
-        d.setTextSize(11);
-        d.setTextColor(C_SUB);
-        d.setLineSpacing(dp(2), 1f);
-        d.setPadding(0, dp(3), 0, 0);
-        r.addView(d);
+        if (desc != null && desc.length() > 0) {
+            d.setText(desc);
+            d.setTextSize(11);
+            d.setTextColor(C_SUB);
+            d.setLineSpacing(dp(2), 1f);
+            d.setPadding(0, dp(3), 0, 0);
+            r.addView(d);
+        }
 
         /* 勾选写盘只走这一处：点开关本身、点整行都到这里，不会重复保存 */
         sw.setOnCheckedChangeListener((v, on) -> {
