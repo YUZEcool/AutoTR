@@ -97,40 +97,78 @@ public class EventPilot {
                 Pilot.homeToSortie(CORE, tpls, cb);
                 sleep(600);
 
-                /* ② 点「催物」页签：不认横幅，只用「红钮+白卡」的颜色探针确认到没到活动页，没到就再点 */
+                /* ② 认左侧页签：催物灰 = 活动页。点催物页签在任何一层都安全（只会切到催物） */
                 boolean onEvent = false;
-                for (int i = 1; i <= 4 && Pilot.running; i++) {
+                for (int i = 1; i <= 6 && Pilot.running; i++) {
+                    if (i == 4) {
+                        VdService.detail("  ↳ 3 次都没切到催物 → 重新归位（目録 → 出陣）再来");
+                        Pilot.homeToSortie(CORE, tpls, cb);
+                        sleep(600);
+                    }
+                    String b4 = whereNow(cb);
+                    if ("活动页".equals(b4)) { onEvent = true; VdService.detail("  ↳ 已在活动页（左侧「催物」页签是灰底选中态）"); break; }
                     tapN(CUIMONO_TAB_X, CUIMONO_TAB_Y);
                     sleep(900);
-                    String w = whereNow(cb);
-                    VdService.detail("  ↳ 第 " + i + " 次点左侧「催物」页签 (" + CUIMONO_TAB_X + ","
-                            + CUIMONO_TAB_Y + ") → 当前界面：" + w);
-                    if ("活动页".equals(w)) { onEvent = true; break; }
+                    String af = whereNow(cb);
+                    VdService.detail("  ↳ 第 " + i + " 次点「催物」页签 (" + CUIMONO_TAB_X + "," + CUIMONO_TAB_Y
+                            + ")：点前 " + b4 + " → 点后 " + af);
+                    if ("活动页".equals(af)) { onEvent = true; break; }
                 }
-                if (!onEvent) VdService.detail("  ↳ 4 次都没判成活动页 → 仍按位置往下点，失败会存图");
+                if (!onEvent) {
+                    saveShot("进不了催物页");
+                    end = "进不了催物页（左侧页签没切过去，没敢往下点）";
+                    break;
+                }
 
-                /* ③ 難易度：按位置点第 DIFF 格（超難和乱同格，只按位置） */
+                /* ③ 難易度：第 DIFF 格（超難/乱同格）。点完再看一眼还在不在活动页 */
                 tapN(DIFF_X[Math.max(0, Math.min(3, DIFF))], DIFF_Y);
                 VdService.detail("  ↳ 難易度：按位置点第 " + (DIFF + 1) + " 格（" + DIFF_NAME[DIFF] + "）");
-                sleep(600);
+                sleep(700);
+                VdService.detail("  ↳ 点完難易度，当前界面：" + whereNow(cb));
 
-                /* ④ 部隊選択红钮 → 确认到部隊選択页（橙色いざ出陣在）→ 核对队伍 */
+                /* ④ 部隊選択红钮：只有确认在活动页才点；每点一次看结果；不在活动页就先退回催物 */
                 boolean onTeam = false;
-                for (int i = 1; i <= 3 && Pilot.running; i++) {
+                for (int i = 1; i <= 4 && Pilot.running; i++) {
+                    String b4 = whereNow(cb);
+                    if ("部隊選択页".equals(b4)) { onTeam = true; break; }
+                    if (!"活动页".equals(b4)) {
+                        VdService.detail("  ↳ 当前是「" + b4 + "」不是活动页 → 不乱点，先点回催物页签");
+                        tapN(CUIMONO_TAB_X, CUIMONO_TAB_Y);
+                        sleep(900);
+                        continue;
+                    }
                     tapN(BTN_TEAM_SEL_X, BTN_TEAM_SEL_Y);
-                    sleep(1000);
-                    String w = whereNow(cb);
+                    sleep(1100);
+                    String af = whereNow(cb);
                     VdService.detail("  ↳ 第 " + i + " 次点「部隊選択」红钮 (" + BTN_TEAM_SEL_X + ","
-                            + BTN_TEAM_SEL_Y + ") → 当前界面：" + w);
-                    if ("部隊選択页".equals(w)) { onTeam = true; break; }
+                            + BTN_TEAM_SEL_Y + ")：点前 活动页 → 点后 " + af);
+                    if ("部隊選択页".equals(af)) { onTeam = true; break; }
                 }
-                if (!onTeam) VdService.detail("  ↳ 没判成部隊選択页 → 仍按位置点，失败会存图");
+                if (!onTeam) {
+                    saveShot("进不了部隊選択页");
+                    end = "进不了部隊選択页（红钮点了页面没切过去，没敢往下点）";
+                    break;
+                }
                 ensureTeam(cb);
                 maybeChangeLeader(cb);
 
-                /* ⑤ いざ出陣 → 出陣框 */
-                tapN(IZA_X, IZA_Y);
-                sleep(1300);
+                /* ⑤ いざ出陣：只在部隊選択页点；点完没出框就先确认页面再补点，绝不在别的页盲点 */
+                boolean dlg = false;
+                for (int i = 1; i <= 3 && Pilot.running; i++) {
+                    String b4 = whereNow(cb);
+                    if (!"部隊選択页".equals(b4)) {
+                        VdService.detail("  ↳ 想点いざ出陣，但当前是「" + b4 + "」→ 不盲点，停手");
+                        break;
+                    }
+                    tapN(IZA_X, IZA_Y);
+                    VdService.detail("  ↳ 第 " + i + " 次点「いざ出陣」(" + IZA_X + "," + IZA_Y + ")");
+                    sleep(1400);
+                    String af = whereNow(cb);
+                    VdService.detail("  ↳ 点后当前界面：" + af);
+                    if ("出陣框".equals(af) || "補充页".equals(af) || "補充確認".equals(af)
+                            || "警告_刀装".equals(af)) { dlg = true; break; }
+                }
+                if (!dlg) { saveShot("没有出陣框"); end = "点了いざ出陣也没出出陣框"; break; }
                 if (!sortieDialog(cb)) { end = "出陣框「決定」一直是灰的（手形补不上或小判不够）"; break; }
 
                 /* ⑥ 连战直到回到活动页 */
@@ -271,6 +309,15 @@ public class EventPilot {
         int after = selectedTeam(cb);
         VdService.detail("  ↳ 部队核对结果：" + (after == TEAM ? "已经切到第 " + (TEAM + 1) + " 队"
                 : "还是没切过去（页签 " + (after < 0 ? "看不准" : "第 " + (after + 1) + " 队") + "）"));
+    }
+
+    /** 存一张现场截图（名字带原因），失败不影响流程 */
+    private static void saveShot(String why) {
+        try {
+            Bitmap f = CORE.snapshot();
+            CORE.saveFrame(f, why);
+            VdService.detail("  ↳ 已存图：" + why);
+        } catch (Throwable ignored) {}
     }
 
     /** 当前界面叫什么（读不到就是「未知」），只用来写日志定位 */
@@ -502,34 +549,59 @@ public class EventPilot {
      * 结构探针：弹窗会把页面压暗（外圈 (84,82,81)），据此先分「亮页 / 暗页 / 暗幕弹窗」三档，
      * 再按几个固定坐标的按钮颜色区分是哪一个界面。所有阈值都取自 2772×1280 的实测帧。
      */
+    /** 只看左侧竖排页签：合戦場灰=合戦場页，催物灰=催物（活动）页。这是唯一可信的判据。 */
     private static Pg probePage(Bitmap f) {
         int w = f.getWidth(), h = f.getHeight();
         if (w <= 0 || h <= 0) return null;
-        int out = at(f, w, h, 200, 300);          /* 页面左上角：没弹窗时是米色，弹窗时被压暗 */
-        int lum = ((out >> 16) & 255) * 3 + ((out >> 8) & 255) * 3 + (out & 255) * 3;
-        lum /= 3;
-        int btn = at(f, w, h, 2382, 1114);        /* 活动页红钮 / 部隊選択页橙钮 同一个点 */
-        int r = (btn >> 16) & 255, g = (btn >> 8) & 255, b = btn & 255;
-        if (lum >= 170) {                          /* 亮页 */
-            if (r > 135 && g < 70 && b < 70) return pg("活动页", 0.50);
-            if (r > 190 && g > 75 && g < 145 && b < 70) return pg("部隊選択页", 0.50);
-            return null;
+        boolean gA = tabGrey(f, w, h, 370), rA = tabRed(f, w, h, 370);
+        boolean gB = tabGrey(f, w, h, 610), rB = tabRed(f, w, h, 610);
+        if (gA && rB) return pg("合戦場页", 0.60);      /* 合戦場选中、催物红 */
+        if (rA && gB) return pg("活动页", 0.60);        /* 催物选中 → 活动页 */
+        if (isOrange(at(f, w, h, IZA_X, IZA_Y))) return pg("部隊選択页", 0.60);
+        if (isGreen(at(f, w, h, DECIDE_X, DECIDE_Y))) return pg("出陣框", 0.60);
+        if (isGreen(at(f, w, h, SUP_YES_X, SUP_YES_Y))) return pg("補充確認", 0.55);
+        if (isGreen(at(f, w, h, SUP_DECIDE_X, SUP_DECIDE_Y))) return pg("補充页", 0.55);
+        if (isGreen(at(f, w, h, KASOU_YES_X, KASOU_YES_Y))) return pg("警告_刀装", 0.55);
+        int out = at(f, w, h, 200, 300);
+        int lum = (((out >> 16) & 255) + ((out >> 8) & 255) + (out & 255)) / 3;
+        if (lum <= 60) {
+            int c = at(f, w, h, 1385, 300);
+            if (((((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) / 3) > 235) return pg("清算", 0.55);
         }
-        if (lum <= 60) {                           /* 全暗：清算页 / 战斗演出 / 行動選択 */
-            int s = at(f, w, h, 1385, 300);
-            int sl = (((s >> 16) & 255) + ((s >> 8) & 255) + (s & 255)) / 3;
-            if (sl > 235) return pg("清算", 0.50);
-            return null;
-        }
-        /* 中间档 = 页面被压暗的弹窗 */
-        if (isGreen(at(f, w, h, 1642, 1022))) return pg("補充確認", 0.50);   /* 「はい」 */
-        if (isGreen(at(f, w, h, 1385, 1071))) return pg("補充页", 0.50);      /* 補充页「決定」 */
-        if (isGreen(at(f, w, h, 1650, 918))) return pg("警告_刀装", 0.50);    /* 刀装警告「はい」 */
-        int edge = at(f, w, h, 2460, 1150);
-        if ((((edge >> 16) & 255) + ((edge >> 8) & 255) + (edge & 255)) / 3 > 200)
-            return pg("出陣框", 0.50);                                        /* 出陣框面板比補充页宽 */
         return null;
     }
+
+    private static final int[] BAND_X = {32, 42, 58, 70, 82};   /* 页签带横向取样点 */
+
+    /** 页签带（y 那一行、x 32..82）是不是灰底：5 个取样点里至少 3 个是灰（避开白色竖排字和边缘高光） */
+    private static boolean tabGrey(Bitmap f, int w, int h, int y) {
+        int n = 0;
+        for (int x : BAND_X) if (isTabGrey(at(f, w, h, x, y))) n++;
+        return n >= 3;
+    }
+
+    /** 页签带是不是红底：同样 5 取 3 */
+    private static boolean tabRed(Bitmap f, int w, int h, int y) {
+        int n = 0;
+        for (int x : BAND_X) if (isTabRed(at(f, w, h, x, y))) n++;
+        return n >= 3;
+    }
+
+    private static boolean isTabGrey(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return Math.abs(r - g) < 12 && Math.abs(g - b) < 14 && r > 178 && r < 218;
+    }
+
+    private static boolean isTabRed(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return r > 150 && g < 60 && b < 60;
+    }
+
+    private static boolean isOrange(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return r > 195 && g > 85 && g < 140 && b < 45;
+    }
+
 
     private static Pg pg(String name, double score) {
         Pg p = new Pg();
