@@ -473,13 +473,15 @@ public class EventPilot {
         long t0 = System.currentTimeMillis();
         long lastBottom = 0, lastTap = 0;
         String lastSig = null, tappedSig = null;
-        int battleNo = 0;                      /* 本轮第几场：残敵数每变化一次 +1 */
+        String lastPg = null;                  /* 只用于后台日志：画面切换时记一行 */
+        int battleNo = 0;                      /* 本轮第几场：行动選択出现才 +1 */
         while (Pilot.running && System.currentTimeMillis() - t0 < ROUND_LIMIT_MS) {
             Bitmap f = CORE.snapshot();
             if (f == null) { sleep(250); continue; }
             String pg = null;
             Pg p = lookOn(f, cb);
             if (p != null) pg = p.name;
+            if (pg != null && !pg.equals(lastPg)) { lastPg = pg; VdService.detail("  · 画面：" + pg); }
 
             if ("清算".equals(pg)) {
                 if (System.currentTimeMillis() - lastBottom > 800) {
@@ -505,6 +507,8 @@ public class EventPilot {
 
             /* 行动選択出现 = 真正进入这一场战斗，这时候才把场次 +1（在活动页/行軍里不计数） */
             String sig = enemySig(f);
+            if (sig != null && !sig.equals(lastSig) && !diamondsDark(f))
+                VdService.detail("  · 残敵数签名变了（墨点 " + sig.substring(0, sig.indexOf(':')) + "）→ 已经进到下一场画面");
             if (diamondsDark(f) && sig != null && !sig.equals(tappedSig)
                     && System.currentTimeMillis() - lastTap > 900) {
                 lastTap = System.currentTimeMillis();
