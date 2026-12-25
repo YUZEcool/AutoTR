@@ -622,13 +622,63 @@ public class VdCore {
         try {
             File appDir = act.getExternalFilesDir(null);
             if (appDir == null) appDir = act.getFilesDir();
-            File tmp = new File(appDir, name);
+            /* 存给小图 JPEG：全分辨率 PNG 有好几 MB，手机上发给豆包容易传不上去 */
+            int w = b.getWidth();
+            Bitmap use = b;
+            if (w > 1440) {
+                int h = (int) (b.getHeight() * 1440.0 / w);
+                use = Bitmap.createScaledBitmap(b, 1440, h, true);
+            }
+            String ascii = shotName(name);            /* 纯英文文件名，中文名有些地方传不上去 */
+            File tmp = new File(appDir, ascii);
             FileOutputStream fo = new FileOutputStream(tmp);
-            b.compress(Bitmap.CompressFormat.PNG, 100, fo);
+            use.compress(Bitmap.CompressFormat.JPEG, 88, fo);
             fo.close();
-            return publish(tmp, SUB_SHOT, name);
+            if (use != b) use.recycle();
+            publish(tmp, SUB_SHOT, ascii);
+            String gal = saveToPictures(ascii, readFile(tmp));
+            long kb = tmp.length() / 1024;
+            return "已存图 " + ascii + "（" + kb + " KB）→ 相册 Pictures/AutoTR" + (gal.startsWith("ok") ? "" : "（相册写入失败：" + gal + "）");
         } catch (Throwable t) {
             return "存图失败：" + t;
+        }
+    }
+
+    /** 中文原因 → 纯英文文件名，带时间戳，避免重名 */
+    private static String shotName(String why) {
+        String tag = "shot";
+        if (why != null) {
+            if (why.contains("出陣框")) tag = "no_dialog";
+            else if (why.contains("催物")) tag = "no_cuimono";
+            else if (why.contains("部隊選択")) tag = "no_team";
+            else if (why.contains("超时")) tag = "battle_timeout";
+            else if (why.contains("战斗")) tag = "battle";
+        }
+        return tag + "_" + new java.text.SimpleDateFormat("MMdd_HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".jpg";
+    }
+
+    /** 写进系统相册（Pictures/AutoTR），这样在豆包选图片时能从相册直接选到 */
+    public String saveToPictures(String name, byte[] data) {
+        try {
+            android.content.ContentResolver cr = act.getContentResolver();
+            android.net.Uri col = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+            try {
+                cr.delete(col, android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                        new String[]{name});
+            } catch (Throwable ignored) {}
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/AutoTR");
+            android.net.Uri u = cr.insert(col, v);
+            if (u == null) return "insert null";
+            java.io.OutputStream os = cr.openOutputStream(u);
+            if (os == null) return "openOutputStream null";
+            os.write(data);
+            os.close();
+            return "ok";
+        } catch (Throwable t) {
+            return String.valueOf(t);
         }
     }
 

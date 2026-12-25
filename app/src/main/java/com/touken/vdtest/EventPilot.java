@@ -98,22 +98,29 @@ public class EventPilot {
                 Pilot.homeToSortie(CORE, tpls, cb);
                 sleep(600);
 
-                /* ② 认左侧页签：催物灰 = 活动页。点催物页签在任何一层都安全（只会切到催物） */
+                /* ② 认左侧页签：催物灰 = 活动页。先等页面稳定（淡入时整屏颜色都在变，不能这时点）再动手 */
                 boolean onEvent = false;
-                for (int i = 1; i <= 6 && Pilot.running; i++) {
-                    if (i == 4) {
-                        VdService.detail("  ↳ 3 次都没切到催物 → 重新归位（目録 → 出陣）再来");
-                        Pilot.homeToSortie(CORE, tpls, cb);
-                        sleep(600);
+                for (int cyc = 1; cyc <= 4 && Pilot.running; cyc++) {
+                    String w = waitStable(cb, 5);            /* 最多等 5 秒，等到能明确读出页面 */
+                    VdService.detail("  ↳ 第 " + cyc + " 轮：页面稳定为「" + w + "」");
+                    if ("活动页".equals(w)) {
+                        onEvent = true;
+                        VdService.detail("  ↳ 已在活动页（左侧「催物」页签是灰底选中态）");
+                        break;
                     }
-                    String b4 = whereNow(cb);
-                    if ("活动页".equals(b4)) { onEvent = true; VdService.detail("  ↳ 已在活动页（左侧「催物」页签是灰底选中态）"); break; }
-                    tapN(CUIMONO_TAB_X, CUIMONO_TAB_Y);
-                    sleep(900);
-                    String af = whereNow(cb);
-                    VdService.detail("  ↳ 第 " + i + " 次点「催物」页签 (" + CUIMONO_TAB_X + "," + CUIMONO_TAB_Y
-                            + ")：点前 " + b4 + " → 点后 " + af);
-                    if ("活动页".equals(af)) { onEvent = true; break; }
+                    if ("合戦場页".equals(w)) {
+                        tapN(CUIMONO_TAB_X, CUIMONO_TAB_Y);
+                        VdService.detail("  ↳ 点左侧「催物」页签 (" + CUIMONO_TAB_X + "," + CUIMONO_TAB_Y + ")");
+                        sleep(800);
+                    } else if ("部隊選択页".equals(w)) {
+                        VdService.detail("  ↳ 现在停在部隊選択页 → 不点页签，先归位");
+                        Pilot.homeToSortie(CORE, tpls, cb);
+                        sleep(500);
+                    } else {
+                        VdService.detail("  ↳ 读不准页面（" + w + "）→ 重新归位（目録 → 出陣）再来");
+                        Pilot.homeToSortie(CORE, tpls, cb);
+                        sleep(500);
+                    }
                 }
                 if (!onEvent) {
                     saveShot("进不了催物页");
@@ -334,6 +341,23 @@ public class EventPilot {
             CORE.saveFrame(f, why);
             VdService.detail("  ↳ 已存图：" + why);
         } catch (Throwable ignored) {}
+    }
+
+    /** 等页面稳定：连续两次读到同一个明确页面才算稳定；最多等 sec 秒，读不准就返回「未知」 */
+    private static String waitStable(Pilot.Cb cb, int sec) {
+        String last = null;
+        int same = 0;
+        long t0 = System.currentTimeMillis();
+        while (Pilot.running && System.currentTimeMillis() - t0 < sec * 1000L) {
+            Pg p = look(cb);
+            String w = p == null ? null : p.name;
+            if (w != null) {
+                if (w.equals(last)) { if (++same >= 2) return w; }
+                else { last = w; same = 1; }
+            } else { last = null; same = 0; }
+            sleep(350);
+        }
+        return last == null ? "未知" : last;
     }
 
     /** 当前界面叫什么（读不到就是「未知」），只用来写日志定位 */
