@@ -153,12 +153,27 @@ public class EventPilot {
                 ensureTeam(cb);
                 maybeChangeLeader(cb);
 
-                /* ⑤ いざ出陣：只在部隊選択页点；点完没出框就先确认页面再补点，绝不在别的页盲点 */
+                /* ⑤ いざ出陣：只在部隊選択页点。换队长后页面会刷新一下（按钮会短暂变灰），先等它稳定 */
                 boolean dlg = false;
+                String settled = null;
+                for (int i = 0; i < 4 && Pilot.running; i++) {          /* 最多等 2 秒让页面刷完 */
+                    settled = whereNow(cb);
+                    if ("部隊選択页".equals(settled)) break;
+                    sleep(500);
+                }
+                if (!"部隊選択页".equals(settled)) {
+                    Bitmap f0 = CORE.snapshot();
+                    if (f0 != null) {
+                        VdService.detail("  ↳ 换队长后等了 2 秒还是「" + settled + "」，取样 " + sampleHex(f0, f0.getWidth(), f0.getHeight()));
+                        f0.recycle();
+                    }
+                }
                 for (int i = 1; i <= 3 && Pilot.running; i++) {
                     String b4 = whereNow(cb);
                     if (!"部隊選択页".equals(b4)) {
                         VdService.detail("  ↳ 想点いざ出陣，但当前是「" + b4 + "」→ 不盲点，停手");
+                        Bitmap f1 = CORE.snapshot();
+                        if (f1 != null) { VdService.detail("  ↳ 取样 " + sampleHex(f1, f1.getWidth(), f1.getHeight())); f1.recycle(); }
                         break;
                     }
                     tapN(IZA_X, IZA_Y);
@@ -558,7 +573,7 @@ public class EventPilot {
         boolean gB = tabGrey(f, w, h, 610), rB = tabRed(f, w, h, 610);
         if (gA && rB) return pg("合戦場页", 0.60);      /* 合戦場选中、催物红 */
         if (rA && gB) return pg("活动页", 0.60);        /* 催物选中 → 活动页 */
-        if (isOrange(at(f, w, h, IZA_X, IZA_Y))) return pg("部隊選択页", 0.60);
+        if (orangeNear(f, w, h)) return pg("部隊選択页", 0.60);
         if (isGreen(at(f, w, h, DECIDE_X, DECIDE_Y))) return pg("出陣框", 0.60);
         if (isGreen(at(f, w, h, SUP_YES_X, SUP_YES_Y))) return pg("補充確認", 0.55);
         if (isGreen(at(f, w, h, SUP_DECIDE_X, SUP_DECIDE_Y))) return pg("補充页", 0.55);
@@ -596,6 +611,27 @@ public class EventPilot {
     private static boolean isTabRed(int c) {
         int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
         return r > 150 && g < 60 && b < 60;
+    }
+
+    /** いざ出陣 橙色键实测范围 x2262-2502 / y1015-1214，扫 3x3 小网格，容忍偏移和刷新态 */
+    private static boolean orangeNear(Bitmap f, int w, int h) {
+        int[] xs = {2300, 2382, 2470}, ys = {1045, 1114, 1190};
+        for (int y : ys) for (int x : xs) if (isOrange(at(f, w, h, x, y))) return true;
+        return false;
+    }
+
+    private static String hex(int c) {
+        return String.format("#%06X", c & 0xFFFFFF);
+    }
+
+    /** 未知界面时把几个关键点的颜色写进日志，下次不用看图就能定位 */
+    private static String sampleHex(Bitmap f, int w, int h) {
+        return "页签A(80,370)=" + hex(at(f, w, h, 80, 370))
+                + " 页签B(80,610)=" + hex(at(f, w, h, 80, 610))
+                + " いざ(2382,1114)=" + hex(at(f, w, h, IZA_X, IZA_Y))
+                + " 決定(1385,1147)=" + hex(at(f, w, h, DECIDE_X, DECIDE_Y))
+                + " 補充決定(1385,1071)=" + hex(at(f, w, h, SUP_DECIDE_X, SUP_DECIDE_Y))
+                + " 左上(200,300)=" + hex(at(f, w, h, 200, 300));
     }
 
     private static boolean isOrange(int c) {
