@@ -530,6 +530,8 @@ public class Pilot {
         long marchTapAt = 0;           /* 上一次点行軍的时间：没开自動行軍时每一步都要重按 */
         boolean armRound = false;      /* 本轮是否已完成过一次出陣：只有出陣过再回本丸才算一轮，回本丸后立刻解除，绝不重复计数 */
         boolean homed = false;         /* 出陣前归位做没做过：做一次就够，之后按逐页识别走 */
+        boolean inBattle = false;      /* 是否已经在出陣后的战斗段里（行軍/陣形選択/戦闘結果/会話）；
+                                          陣形選択只在这一段处理：进战斗点之后、部队行军之前 */
         String endReason = null;       /* 循环靠 break 退出时记下真正原因，别再套用「12 小时上限」 */
         if (!booting) {
             dt(cb, "未勾选「登录本丸」→ 不推启动链，按当前画面直接开始"
@@ -593,10 +595,11 @@ public class Pilot {
                     sleep(800);
                     continue;
                 }
-                /* 陣形選択（六卡）页：普通图不开自動行軍、或个别活动图里会弹出来。
-                   放在模板匹配之前先认 —— 这页按六块深蓝标签判，不看模板，也不看标题文字。
+                /* 陣形選択（六卡）页：用户定的时机是「进入战斗点之后、部队行军之前」这一段，
+                   所以只在战斗段（inBattle：行軍/陣形選択/戦闘結果/会話）里处理，别的时候不碰。
+                   这页按六块深蓝+六块红条判，不看模板、不看标题文字；
                    认出就按参数「默认阵型」点同一张卡，连点到这页消失（用户说一般要点两次）。 */
-                if (FormSel.isPage(f)) {
+                if (inBattle && FormSel.isPage(f)) {
                     FormSel.handle(core, cb, FORM, "陣形選択");
                     f.recycle();
                     continue;
@@ -665,6 +668,12 @@ public class Pilot {
                 LAST_SCORE = hit.score;
                 LAST_STEP = step;
                 pushState(hit.name);
+                if ("本丸".equals(hit.name) || "出陣".equals(hit.name)) {
+                    inBattle = false;
+                } else if ("行軍".equals(hit.name) || "陣形選択".equals(hit.name)
+                        || "戦闘結果".equals(hit.name) || "会話".equals(hit.name)) {
+                    inBattle = true;
+                }
 
                 /* ===== 伤情检查：每一帧都看，任何页面都生效 ===== */
                 Matcher.Hit hHeavy = pick(all, INJ_HEAVY);
@@ -1085,6 +1094,12 @@ public class Pilot {
                             quit = true;
                         }
                     } else if ("tapc".equals(act.kind)) {
+                        /* 行军前先看一眼：进战斗点后会弹陣形選択，先把阵型按参数点掉，这一下不去点行軍，
+                           省掉一次被这页吞掉的点击，也避免在没选阵型时把行军推过去 */
+                        if ("行軍".equals(page) && FormSel.handle(core, cb, FORM, "行軍前")) {
+                            sleep(300);
+                            continue;
+                        }
                         core.tapAt(cx, cy);
                         dt(cb, "  ↳ 第 " + (i + 1) + " 下：点模板中心 (" + cx + "," + cy + ")");
                     } else if ("blind".equals(act.kind)) {
