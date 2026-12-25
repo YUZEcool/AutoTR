@@ -66,22 +66,11 @@ public class EventPilot {
 
     /* ===== 运行状态 ===== */
     static int ROUND_DONE = 0, BATTLE_DONE = 0;
-    private static List<Matcher.Tpl> EV = new ArrayList<>();
     private static VdCore CORE;
 
     public static void run(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Pilot.Cb cb) {
         CORE = core;
         readParams(ctx, cb);
-        EV = new ArrayList<>();
-        for (Matcher.Tpl t : tpls) {
-            if (t.name.startsWith("连_") || "警告_刀装".equals(t.name)) EV.add(t);
-        }
-        int has = 0;
-        for (Matcher.Tpl t : EV) if (t.name.startsWith("连_")) has++;
-        if (has < 4) {
-            VdService.detail("催物連隊戦：活动模板不全（只有 " + has + "/4 张）→ 先把图发我，模板补齐再跑");
-            return;
-        }
         ROUND_DONE = 0;
         BATTLE_DONE = 0;
         VdService.cardOpen(CARD, "催物連隊戦 · " + DIFF_NAME[Math.max(0, Math.min(3, DIFF))] + " · 第 1 戦");
