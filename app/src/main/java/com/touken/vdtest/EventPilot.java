@@ -471,13 +471,16 @@ public class EventPilot {
     /** 连战：行動選択点「現部隊で戦闘」，结算页间隔点下方跳过，回到活动页算这一轮结束 */
     private static boolean battleLoop(Pilot.Cb cb) {
         long t0 = System.currentTimeMillis();
-        long lastBottom = 0, lastBattle = 0;
+        long lastBottom = 0, lastTap = 0;
+        String lastSig = null, tappedSig = null;
+        int battleNo = 0;                      /* 本轮第几场：残敵数每变化一次 +1 */
         while (Pilot.running && System.currentTimeMillis() - t0 < ROUND_LIMIT_MS) {
             Bitmap f = CORE.snapshot();
-            if (f == null) { sleep(300); continue; }
+            if (f == null) { sleep(250); continue; }
             String pg = null;
             Pg p = lookOn(f, cb);
             if (p != null) pg = p.name;
+
             if ("清算".equals(pg)) {
                 if (System.currentTimeMillis() - lastBottom > 800) {
                     lastBottom = System.currentTimeMillis();
@@ -490,30 +493,41 @@ public class EventPilot {
             }
             if ("活动页".equals(pg)) {
                 f.recycle();
-                VdService.detail("  ↳ 已回到活动页 → 这一轮打完");
+                VdService.detail("  ↳ 已回到活动页 → 这一轮打完（本轮共 " + battleNo + " 场）");
                 return true;
             }
-            if ("出陣框".equals(pg)) {
+            if ("出陣框".equals(pg) || "補充页".equals(pg) || "補充確認".equals(pg)) {
                 f.recycle();
-                VdService.detail("  ↳ 战斗阶段又看到出陣框（多半是游戏回到活动页前的残留）→ 等它自己收");
+                VdService.detail("  ↳ 战斗阶段又冒出「" + pg + "」→ 等它自己收");
                 sleep(500);
                 continue;
             }
-            /* 行動選択：四颗菱形都在（深色），点右下「現部隊で戦闘」，3 秒倒计时别犹豫 */
-            if (diamondsDark(f) && System.currentTimeMillis() - lastBattle > 1000) {
-                lastBattle = System.currentTimeMillis();
+
+            /* 残敵数变化 = 进入下一场。第 1 次看到算第 1 场，之后每变一次 +1（封顶按本轮实际"清算"结束） */
+            String sig = enemySig(f);
+            boolean fresh = sig != null && !sig.equals(lastSig);
+            if (fresh) {
+                lastSig = sig;
+                battleNo++;
                 BATTLE_DONE++;
-                VdService.cardLive(CARD, "第 " + (ROUND_DONE + 1) + " 轮 · 已打 " + BATTLE_DONE + " 戦");
-                VdService.notifySub(EV_NAME + " · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + BATTLE_DONE + " 戦");
+                if (battleNo > 12) VdService.detail("  ↳ 注意：本轮已数到第 " + battleNo + " 场（超过常见 10 场）");
+                VdService.cardLive(CARD, "第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦 · 累计 " + BATTLE_DONE + " 戦");
+                VdService.notifySub(EV_NAME + " · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦");
+            }
+
+            /* 行動選択：四颗菱形都在 → 点右下「現部隊で戦闘」；同一场只点一次，不再重复计数 */
+            if (diamondsDark(f) && sig != null && !sig.equals(tappedSig)
+                    && System.currentTimeMillis() - lastTap > 900) {
+                lastTap = System.currentTimeMillis();
+                tappedSig = sig;
                 tapN(BATTLE_X, BATTLE_Y);
-                VdService.detail("  ↳ 行動選択 → 点「現部隊で戦闘」(" + X(BATTLE_X) + "," + Y(BATTLE_Y) + ")，累计 "
-                        + BATTLE_DONE + " 戦");
+                VdService.detail("  ↳ 行動選択 → 第 " + battleNo + " 戦 点「現部隊で戦闘」(" + X(BATTLE_X) + ","
+                        + Y(BATTLE_Y) + ")，累计 " + BATTLE_DONE + " 戦");
                 f.recycle();
                 sleep(300);
                 continue;
             }
             f.recycle();
-            /* 战斗演出/会話/戦闘結果：点屏幕下方推进，节奏比参数里略慢，避免点飞 */
             if (System.currentTimeMillis() - lastBottom > 900) {
                 lastBottom = System.currentTimeMillis();
                 tapN((int) (0.5 * 2772), (int) (0.95 * 1280));
@@ -521,11 +535,10 @@ public class EventPilot {
             sleep(180);
         }
         VdService.detail("  ↳ 战斗阶段超时 " + (ROUND_LIMIT_MS / 60000) + " 分钟还没回到活动页 → 停手存图");
-        Bitmap k = CORE.snapshot();
-        if (k != null) VdService.detail("  ↳ 已存图：" + CORE.saveFrame(k, "战斗超时_"
-                + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
+        saveShot("战斗超时");
         return false;
     }
+
 
     /* ================= 识别 ================= */
 
@@ -632,6 +645,32 @@ public class EventPilot {
                 + " 決定(1385,1147)=" + hex(at(f, w, h, DECIDE_X, DECIDE_Y))
                 + " 補充決定(1385,1071)=" + hex(at(f, w, h, SUP_DECIDE_X, SUP_DECIDE_Y))
                 + " 左上(200,300)=" + hex(at(f, w, h, 200, 300));
+    }
+
+    /**
+     * 左上「残敵数」数字的墨迹签名：一变化就说明进入了下一场战斗。
+     * 不认字形（这页字体是窄高体，跟部队页那套字形对不上），只比较墨迹——
+     * 残敵数每场固定 −1，同一场内字形完全一样，所以签名变化 = 新的一场。
+     */
+    private static String enemySig(Bitmap f) {
+        if (f == null) return null;
+        int w = f.getWidth(), h = f.getHeight();
+        if (w <= 0 || h <= 0) return null;
+        int x0 = X(195), x1 = X(270), y0 = Y(62), y1 = Y(115);
+        if (x0 < 0 || y0 < 0 || x1 >= w || y1 >= h) return null;
+        StringBuilder sb = new StringBuilder(1200);
+        int ink = 0;
+        for (int y = y0; y < y1; y += 2) {
+            for (int x = x0; x < x1; x += 2) {
+                int c = f.getPixel(x, y);
+                int lum = (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) / 3;
+                boolean on = lum > 150;
+                if (on) ink++;
+                sb.append(on ? '1' : '0');
+            }
+        }
+        if (ink < 20) return null;                 /* 数字没出来（加载/被挡）就不算 */
+        return ink + ":" + sb.toString().hashCode();
     }
 
     private static boolean isOrange(int c) {
