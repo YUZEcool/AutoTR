@@ -48,10 +48,10 @@ public class EventPilot {
     private static final int BTN_TEAM_SEL_X = 2382, BTN_TEAM_SEL_Y = 1127;   /* 活动页「部隊選択」 */
     private static final int IZA_X = 2382, IZA_Y = 1114;                     /* 部隊選択页「いざ出陣!!」 */
     private static final int DECIDE_X = 1385, DECIDE_Y = 1147;               /* 出陣框「決定」 */
-    private static final int PLUS_TICKET_X = 1862, PLUS_TICKET_Y = 200;      /* 出陣框手形行绿色＋ */
+    private static final int PLUS_TICKET_X = 1877, PLUS_TICKET_Y = 211;      /* 出陣框手形行绿色＋（绿圈实测 x1852-1903 y192-231） */
     private static final int SUP_DECIDE_X = 1385, SUP_DECIDE_Y = 1071;       /* 補充页「決定」 */
-    private static final int SUP_MINUS_X = 1030, SUP_MINUS_Y = 920;          /* 補充页滑条「−」 */
-    private static final int SUP_PLUS_X = 1650, SUP_PLUS_Y = 918;            /* 補充页滑条「＋」 */
+    private static final int SUP_MINUS_X = 1018, SUP_MINUS_Y = 915;          /* 補充页滑条「−」（实测方块 975-1060 / y 880-950） */
+    private static final int SUP_PLUS_X = 1755, SUP_PLUS_Y = 915;            /* 補充页滑条「＋」（实测方块 1715-1795，1650 落在滑轨上） */
     private static final int SUP_YES_X = 1642, SUP_YES_Y = 1022;             /* 補充二次确认「はい」 */
     private static final int BATTLE_X = 2438, BATTLE_Y = 1035;               /* 行動選択「現部隊で戦闘」 */
     private static final int KASOU_YES_X = 1642, KASOU_YES_Y = 912;          /* 刀装警告「はい」 */
@@ -386,7 +386,7 @@ public class EventPilot {
         }
         int target = Math.max(1, Math.min(99, TICKET_NUM));
         /* ① 按住滑条往左拖到最小（拖到底就是 1），再补几下「−」确保已经在 1 */
-        CORE.dragAt(X(SUP_PLUS_X), Y(SUP_PLUS_Y), X(SUP_MINUS_X) - 40, Y(SUP_MINUS_Y), 260, 6, 40);
+        CORE.dragAt(X(1140), Y(915), X(985), Y(915), 260, 6, 40);   /* 按住滑条圆钮往左拖到最小 */
         sleep(300);
         for (int i = 0; i < 4; i++) { tapN(SUP_MINUS_X, SUP_MINUS_Y); sleep(140); }
         VdService.detail("  ↳ 补充数：先拖到最小（1），准备点 ＋ " + (target - 1) + " 次到 " + target);
