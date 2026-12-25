@@ -187,6 +187,9 @@ public class Pilot {
     /** 参数「部队」：0~4 = 第 1~5 队 */
     static int TEAM = 0;
 
+    /** 参数「弹阵型选择时的默认阵型」：0 鱼鳞 1 横队 2 雁行 3 鹤翼 4 方阵 5 逆行（设置键 form） */
+    public static int FORM = 0;
+
     /** 行軍页右侧两个六边形按钮（实测 2772x1280）：本丸へ帰城、部隊を回復 */
     static final double[] P_HOME = {0.9531, 0.6203};
     static final double[] P_HEAL = {0.8484, 0.6203};
@@ -293,6 +296,7 @@ public class Pilot {
             CHK[0] = gb(sp, "wake_on", true);
             for (int i = 1; i <= 7; i++) CHK[i] = gb(sp, "chk_" + i, false);
             TEAM = Math.max(0, Math.min(4, gi(sp, "team", 0)));
+            FORM = Math.max(0, Math.min(5, gi(sp, "form", 0)));
             CHG_ON = gb(sp, "chg_cap", true);
             CHG_EVERY = Math.max(1, Math.min(99, gi(sp, "chg_every", 1)));
             KASOU = gi(sp, "kasou_policy", 0) == 1 ? 1 : 0;
@@ -403,7 +407,7 @@ public class Pilot {
         m.put("警告_重傷", acts(ratio(0.407, 0.713), halt()));
         m.put("警告_刀装", acts(new Act("kasou")));
         m.put("編成", acts(blind(0.862, 0.836, 4000)));
-        m.put("陣形選択", acts(ratio(0.348, 0.422)));
+        m.put("陣形選択", acts(new Act("form")));
         m.put("戦闘結果", acts(ratio(0.5, 0.95)));
         m.put("会話", acts(ratio(0.5, 0.95)));
         m.put("行軍", acts(tapc()));
@@ -589,6 +593,14 @@ public class Pilot {
                     sleep(800);
                     continue;
                 }
+                /* 陣形選択（六卡）页：普通图不开自動行軍、或个别活动图里会弹出来。
+                   放在模板匹配之前先认 —— 这页按六块深蓝标签判，不看模板，也不看标题文字。
+                   认出就按参数「默认阵型」点同一张卡，连点到这页消失（用户说一般要点两次）。 */
+                if (FormSel.isPage(f)) {
+                    FormSel.handle(core, cb, FORM, "陣形選択");
+                    f.recycle();
+                    continue;
+                }
                 /* 不再按「键盘弹着」整轮停手：注入只打到虚拟屏，干扰最多是焦点层面，
                    而停手会让你切去用手机时整场不动（v0.268/0.269 的教训）。
                    现在一律照跑：该点就点、该计数就计数。 */
@@ -708,6 +720,7 @@ public class Pilot {
                                 ? "开（每 " + CHG_EVERY + " 次出陣，把気力最低的拖到队长位）" : "关")
                                 + " · 刀装不全 " + (KASOU == 0 ? "照常出陣" : "取消并暂停"));
                         VdService.cardLine("sortie", "出陣前查伤 + 读気力，有重傷立即停手");
+                        VdService.cardLine("sortie", "弹陣形選択 → 点「" + FormSel.NAMES[FORM] + "」");
                         VdService.cardLine("sortie", "手入 " + (REP_ON
                                 ? "开（第 2 轮起，回本丸后修最多 " + REP_COUNT + " 把，加速符 "
                                         + (REP_TICKET ? "开" : "关") + "）"
@@ -1083,6 +1096,8 @@ public class Pilot {
                         core.tapAt(x, y);
                         if ("編成".equals(page)) { sortieTapAt = System.currentTimeMillis(); }
                     } else if (false) {
+                    } else if ("form".equals(act.kind)) {
+                        FormSel.handle(core, cb, FORM, "陣形選択");
                     } else if ("era".equals(act.kind)) {
                         tapTarget(core, cb, true);
                     } else if ("map".equals(act.kind)) {
