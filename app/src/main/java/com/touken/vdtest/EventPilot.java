@@ -74,7 +74,7 @@ public class EventPilot {
         readParams(ctx, cb);
         ROUND_DONE = 0;
         BATTLE_DONE = 0;
-        VdService.cardOpen(CARD, EV_NAME + " · " + DIFF_NAME[Math.max(0, Math.min(3, DIFF))] + " · 第 1 戦");
+        VdService.cardOpen(CARD, EV_NAME + " · " + DIFF_NAME[Math.max(0, Math.min(3, DIFF))] + " · 等待出陣");
         VdService.cardLine(CARD, "部队 第 " + (TEAM + 1) + " 队 · 循环 "
                 + (LOOP <= 0 ? "一直刷" : LOOP + " 轮") + " · 轮间休息 " + REST + " 秒");
         VdService.cardLine(CARD, "换队长 " + (CHG_ON ? "开（第 1 轮必换，之后每 " + CHG_EVERY + " 轮）" : "关")
@@ -503,23 +503,18 @@ public class EventPilot {
                 continue;
             }
 
-            /* 残敵数变化 = 进入下一场。第 1 次看到算第 1 场，之后每变一次 +1（封顶按本轮实际"清算"结束） */
+            /* 行动選択出现 = 真正进入这一场战斗，这时候才把场次 +1（在活动页/行軍里不计数） */
             String sig = enemySig(f);
-            boolean fresh = sig != null && !sig.equals(lastSig);
-            if (fresh) {
+            if (diamondsDark(f) && sig != null && !sig.equals(tappedSig)
+                    && System.currentTimeMillis() - lastTap > 900) {
+                lastTap = System.currentTimeMillis();
+                tappedSig = sig;
                 lastSig = sig;
                 battleNo++;
                 BATTLE_DONE++;
                 if (battleNo > 12) VdService.detail("  ↳ 注意：本轮已数到第 " + battleNo + " 场（超过常见 10 场）");
                 VdService.cardLive(CARD, "第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦 · 累计 " + BATTLE_DONE + " 戦");
                 VdService.notifySub(EV_NAME + " · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦");
-            }
-
-            /* 行動選択：四颗菱形都在 → 点右下「現部隊で戦闘」；同一场只点一次，不再重复计数 */
-            if (diamondsDark(f) && sig != null && !sig.equals(tappedSig)
-                    && System.currentTimeMillis() - lastTap > 900) {
-                lastTap = System.currentTimeMillis();
-                tappedSig = sig;
                 tapN(BATTLE_X, BATTLE_Y);
                 VdService.detail("  ↳ 行動選択 → 第 " + battleNo + " 戦 点「現部隊で戦闘」(" + X(BATTLE_X) + ","
                         + Y(BATTLE_Y) + ")，累计 " + BATTLE_DONE + " 戦");
