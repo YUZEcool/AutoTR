@@ -622,19 +622,12 @@ public class VdCore {
         try {
             File appDir = act.getExternalFilesDir(null);
             if (appDir == null) appDir = act.getFilesDir();
-            /* 存给小图 JPEG：全分辨率 PNG 有好几 MB，手机上发给豆包容易传不上去 */
-            int w = b.getWidth();
-            Bitmap use = b;
-            if (w > 1440) {
-                int h = (int) (b.getHeight() * 1440.0 / w);
-                use = Bitmap.createScaledBitmap(b, 1440, h, true);
-            }
+            /* 尺寸不缩放，保持原生 2772×1280；只用 JPEG 压小体积，方便手机上发出去 */
             String ascii = shotName(name);            /* 纯英文文件名，中文名有些地方传不上去 */
             File tmp = new File(appDir, ascii);
             FileOutputStream fo = new FileOutputStream(tmp);
-            use.compress(Bitmap.CompressFormat.JPEG, 88, fo);
+            b.compress(Bitmap.CompressFormat.JPEG, 90, fo);
             fo.close();
-            if (use != b) use.recycle();
             String where = publish(tmp, SUB_SHOT, ascii);
             long kb = tmp.length() / 1024;
             return "已存图 " + ascii + "（" + kb + " KB）→ " + where;
