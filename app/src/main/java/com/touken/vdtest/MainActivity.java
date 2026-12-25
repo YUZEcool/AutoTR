@@ -4215,14 +4215,6 @@ public class MainActivity extends Activity {
         logCards.removeAllViews();
         java.util.List<VdService.TaskCard> snap = new java.util.ArrayList<>();
         synchronized (VdService.CARDS) { snap.addAll(VdService.CARDS); }
-        if (snap.isEmpty()) {
-            TextView t = new TextView(this);
-            t.setText("点「开始任务」后，按勾选的任务顺序一张一张出现卡片；跑完的会折叠成两行。");
-            t.setTextSize(11);
-            t.setTextColor(C_SUB);
-            t.setPadding(dp(2), dp(4), dp(2), dp(4));
-            logCards.addView(t);
-        }
         for (VdService.TaskCard cc : snap) logCards.addView(taskCardView(cc));
         if (logScroll == null) { logRefreshing = false; return; }
         logScroll.post(() -> {
