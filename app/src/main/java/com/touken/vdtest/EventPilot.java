@@ -44,7 +44,7 @@ public class EventPilot {
     /* ===== 坐标（2772x1280 实测，运行按当前屏比例换算） ===== */
     private static final int[] DIFF_X = {686, 1217, 1748, 2247};
     private static final int DIFF_Y = 560;
-    private static final int CUIMONO_TAB_X = 50, CUIMONO_TAB_Y = 610;
+    private static final int CUIMONO_TAB_X = 50, CUIMONO_TAB_Y = 610;   /* 出陣页左侧竖排「催物」 */
     private static final int BTN_TEAM_SEL_X = 2382, BTN_TEAM_SEL_Y = 1127;   /* 活动页「部隊選択」 */
     private static final int IZA_X = 2382, IZA_Y = 1114;                     /* 部隊選択页「いざ出陣!!」 */
     private static final int DECIDE_X = 1385, DECIDE_Y = 1147;               /* 出陣框「決定」 */
@@ -56,8 +56,8 @@ public class EventPilot {
     private static final int BATTLE_X = 2438, BATTLE_Y = 1035;               /* 行動選択「現部隊で戦闘」 */
     private static final int KASOU_YES_X = 1642, KASOU_YES_Y = 912;          /* 刀装警告「はい」 */
     private static final int KASOU_NO_X = 1122, KASOU_NO_Y = 911;            /* 刀装警告「いいえ」 */
-    private static final int[] TAB_X = {532, 719, 921, 1105, 1296};          /* 部隊選択页五个页签 */
-    private static final int TAB_Y = 178;
+    private static final int[] TAB_X = {505, 721, 937, 1153, 1369};          /* 部隊選択页五个页签 */
+    private static final int TAB_Y = 185;
     /* 行動選択页四颗菱形键（本模块只点「現部隊で戦闘」，另三颗只用来判断页面在不在，绝不点） */
     private static final int[][] DIAMONDS = {{2295, 792}, {2584, 791}, {2089, 1051}, {2438, 1035}};
 
@@ -97,20 +97,34 @@ public class EventPilot {
                 Pilot.homeToSortie(CORE, tpls, cb);
                 sleep(600);
 
-                /* ② 点「催物」页签：活动是你在参数里选好的，不认横幅、不做「是不是活动页」的判定 */
-                tapN(CUIMONO_TAB_X, CUIMONO_TAB_Y);
-                VdService.detail("  ↳ 点左侧「催物」页签 → 进活动页（按参数执行，不认横幅）");
-                sleep(950);
+                /* ② 点「催物」页签：不认横幅，只用「红钮+白卡」的颜色探针确认到没到活动页，没到就再点 */
+                boolean onEvent = false;
+                for (int i = 1; i <= 4 && Pilot.running; i++) {
+                    tapN(CUIMONO_TAB_X, CUIMONO_TAB_Y);
+                    sleep(900);
+                    String w = whereNow(cb);
+                    VdService.detail("  ↳ 第 " + i + " 次点左侧「催物」页签 (" + CUIMONO_TAB_X + ","
+                            + CUIMONO_TAB_Y + ") → 当前界面：" + w);
+                    if ("活动页".equals(w)) { onEvent = true; break; }
+                }
+                if (!onEvent) VdService.detail("  ↳ 4 次都没判成活动页 → 仍按位置往下点，失败会存图");
 
                 /* ③ 難易度：按位置点第 DIFF 格（超難和乱同格，只按位置） */
                 tapN(DIFF_X[Math.max(0, Math.min(3, DIFF))], DIFF_Y);
                 VdService.detail("  ↳ 難易度：按位置点第 " + (DIFF + 1) + " 格（" + DIFF_NAME[DIFF] + "）");
-                sleep(500);
+                sleep(600);
 
-                /* ④ 部隊選択红钮 → 部隊選択页，核对页签（看不清也照样按参数点过去，不停） */
-                tapN(BTN_TEAM_SEL_X, BTN_TEAM_SEL_Y);
-                VdService.detail("  ↳ 点活动页「部隊選択」红钮 (" + BTN_TEAM_SEL_X + "," + BTN_TEAM_SEL_Y + ")");
-                sleep(1000);
+                /* ④ 部隊選択红钮 → 确认到部隊選択页（橙色いざ出陣在）→ 核对队伍 */
+                boolean onTeam = false;
+                for (int i = 1; i <= 3 && Pilot.running; i++) {
+                    tapN(BTN_TEAM_SEL_X, BTN_TEAM_SEL_Y);
+                    sleep(1000);
+                    String w = whereNow(cb);
+                    VdService.detail("  ↳ 第 " + i + " 次点「部隊選択」红钮 (" + BTN_TEAM_SEL_X + ","
+                            + BTN_TEAM_SEL_Y + ") → 当前界面：" + w);
+                    if ("部隊選択页".equals(w)) { onTeam = true; break; }
+                }
+                if (!onTeam) VdService.detail("  ↳ 没判成部隊選択页 → 仍按位置点，失败会存图");
                 ensureTeam(cb);
                 maybeChangeLeader(cb);
 
@@ -259,48 +273,31 @@ public class EventPilot {
                 : "还是没切过去（页签 " + (after < 0 ? "看不准" : "第 " + (after + 1) + " 队") + "）"));
     }
 
-    /** 扫页签条：选中态是灰底（低饱和 150~235），未选中是红底；返回 0..4 或 -1 */
+    /** 当前界面叫什么（读不到就是「未知」），只用来写日志定位 */
+    private static String whereNow(Pilot.Cb cb) {
+        Pg p = look(cb);
+        return p == null ? "未知" : p.name;
+    }
+
+    /** 五个页签中心直接取色：选中态是灰 (189,189,189)，未选中是红 (172,25,22)；返回 0..4 或 -1 */
     private static int selectedTeam(Pilot.Cb cb) {
-        Bitmap f = CORE.snapshot();
+        Bitmap f = norm(CORE.snapshot());
         if (f == null) return -1;
-        int y = Y(TAB_Y);
-        int x0 = X(380), x1 = X(1600);
-        int bestLen = 0, bestCenter = -1;
-        int runStart = -1;
-        for (int x = x0; x < x1; x++) {
-            int c = f.getPixel(x, y);
+        int sel = -1, red = 0;
+        for (int i = 0; i < TAB_X.length; i++) {
+            int c = at(f, f.getWidth(), f.getHeight(), TAB_X[i], TAB_Y);
             int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-            boolean gray = Math.abs(r - g) < 16 && Math.abs(g - b) < 16 && r > 150 && r < 236;
-            if (gray) {
-                if (runStart < 0) runStart = x;
-            } else {
-                if (runStart >= 0) {
-                    int len = x - runStart;
-                    if (len > bestLen) { bestLen = len; bestCenter = (runStart + x) / 2; }
-                    runStart = -1;
-                }
-            }
-        }
-        if (runStart >= 0) {
-            int len = x1 - runStart;
-            if (len > bestLen) { bestLen = len; bestCenter = (runStart + x1) / 2; }
+            boolean grey = Math.abs(r - g) < 12 && Math.abs(g - b) < 12 && r > 160 && r < 215;
+            boolean isRed = r > 140 && g < 70 && b < 70;
+            if (grey) sel = i;
+            if (isRed) red++;
         }
         f.recycle();
-        if (bestLen < X(80)) {
-            VdService.detail("  ↳ 部队核对：页签条上没找到灰底选中态（最长灰块 " + bestLen + "px）");
+        if (red < 3) {
+            VdService.detail("  ↳ 部队核对：只数到 " + red + " 个红色页签（应在 4 个）→ 大概率不在部隊選択页");
             return -1;
         }
-        int idx = -1;
-        int bestD = Integer.MAX_VALUE;
-        for (int i = 0; i < TAB_X.length; i++) {
-            int d = Math.abs(X(TAB_X[i]) - bestCenter);
-            if (d < bestD) { bestD = d; idx = i; }
-        }
-        if (bestD > X(160)) {
-            VdService.detail("  ↳ 部队核对：灰底位置 " + bestCenter + " 离五个页签都太远，判不出是第几队");
-            return -1;
-        }
-        return idx;
+        return sel;
     }
 
     /**
