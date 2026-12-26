@@ -921,13 +921,10 @@ public class Pilot {
                     /* 战斗点的主判据仍然是「旗子停到节点上」（每进一张新图自己标定节点）。
                        只有这张图标定失败（节点表没建出来）时，才退一步用结算页计点，
                        保证换到任何图都不至于一个点都不计。 */
-                    /* 战斗点按「实际进过几场战斗」计：每出现一次「戦闘結果」就 +1，
-                       同一节点被沟率带回再打一次也照样 +1（8-4 那种图就是这个口径）。
-                       旗子停在哪号节点只写进日志用来核对走位，不再拿节点去重压计数。 */
-                    PT_DONE++;
-                    ptNodes.append(ptNodes.length() == 0 ? "" : ",").append("K" + PT_DONE);
-                    dt(cb, "  ↳ 战斗点判定（按实际战斗计）：本轮第 " + PT_DONE + " 个战斗点（上限 "
-                            + PT_GOAL + "）；这一次是第 " + battleSeen + " 次「戦闘結果」"
+                    /* 计点口径回到你定的那套：只认「旗子停到节点上」，结算页只做核对。
+                       这里不 +1。 */
+                    dt(cb, "  ↳ 结算页核对：看到第 " + battleSeen + " 次「戦闘結果」，"
+                            + "战斗点仍按旗子落点计（当前已计 " + PT_DONE + " 个）"
                             + (lastFlagNode >= 0 ? "，旗子在第 " + lastFlagNode + " 号节点" : ""));
                 }
 
@@ -1626,9 +1623,10 @@ public class Pilot {
         }
         /* 旗面画在节点左上方：实测偏移（以旗子模板宽 60、高 92 为单位）
            起点帧 48px/72px、紫点帧 46px/73px → 0.79 宽 / 0.79 高 */
-        /* 真帧量下来两图的旗子→节点偏移并不一样：8-4 是 (0.80 宽,0.79 高)，1-1 是 (0.53 宽,0.86 高)。
-           取一组两图都吃得下的值 (0.55 宽,0.85 高)，容差放宽到 0.022（约 61px），节点间距 0.05W 以上都不会串。 */
-        double kx = 0.55, ky = 0.85;
+        /* 旗子→节点偏移按图取：1-1（過去 第1时代 第1张）实测 (0.53 宽, 0.86 高)；
+           8-4 实测 (0.80 宽, 0.79 高)，其它图先沿用 0.79/0.79，量到再补。 */
+        double[] off = flagOffset();
+        double kx = off[0], ky = off[1];
         double nx = (h.cx() + kx * h.tw) / (double) f.getWidth();
         double ny = (h.cy() + ky * h.th) / (double) f.getHeight();
         int best = -1;
@@ -1641,7 +1639,7 @@ public class Pilot {
         long now = System.currentTimeMillis();
         boolean nodeChanged = best != lastFlagNode;
         boolean mayLog = nodeChanged || now - flagLogAt > 1500;
-        if (best < 0 || bd > 0.0220) {
+        if (best < 0 || bd > 0.0120) {
             if (mayLog) {
                 flagLogAt = now;
                 dt(cb, String.format(Locale.US,
@@ -1654,9 +1652,10 @@ public class Pilot {
         String cn = colorName(col);
         if ((col == 1 || col == 2) && best != countedNode) {
             countedNode = best;
-            /* 计数口径已改成「按实际战斗次数」（结算页每出现一次 +1），这里只记走位，不再 +1 */
+            PT_DONE++;
+            ptNodes.append(ptNodes.length() == 0 ? "" : ",").append(best + 1);
             dt(cb, String.format(Locale.US,
-                    "  ↳ 走位核对（%s）：旗子停在第 %d 号节点 (%.3f,%.3f)，%s（距 %.3f）；战斗点仍按实际战斗次数计（当前 %d 个）",
+                    "  ↳ 战斗点判定（%s）：旗子停在第 %d 号节点 (%.3f,%.3f)，%s（距 %.3f）→ 计 1 个战斗点（本轮第 %d 个）",
                     where, best + 1, tab[best][0], tab[best][1], cn, bd, PT_DONE));
         } else if (col == 1 || col == 2) {
             if (mayLog) { flagLogAt = now;
@@ -1672,6 +1671,32 @@ public class Pilot {
         return true;
     }
 
+    /** 每张图各自的一份预设：节点表 + 旗子→节点偏移。没量过的图（八幡寺、8-4 等）一律按原样走 */
+    static class MapPreset {
+        final double[][] nodes;   /* 节点表：[x/W, y/H, 1紫 2红 3绿 4白]，只收紫/红这类战斗点 */
+        final double kx, ky;      /* 旗子→节点偏移（以旗子模板宽 60、高 92 为单位） */
+        MapPreset(double[][] nodes, double kx, double ky) {
+            this.nodes = nodes; this.kx = kx; this.ky = ky;
+        }
+    }
+
+    static MapPreset preset() {
+        if (ERA == 0 && MAP == 0) {
+            /* 1-1 函館：真帧两帧量出来的 3 个战斗点（2 紫 + 1 红），偏移 (0.53 宽, 0.86 高) */
+            return new MapPreset(new double[][]{
+                    {1210.0 / 2772, 746.0 / 1280, 1},
+                    {1625.0 / 2772, 936.0 / 1280, 1},
+                    {1939.0 / 2772, 531.0 / 1280, 2},
+            }, 0.53, 0.86);
+        }
+        return null;
+    }
+
+    static double[] flagOffset() {
+        MapPreset p = preset();
+        return p == null ? new double[]{0.79, 0.79} : new double[]{p.kx, p.ky};
+    }
+
     private static Matcher.Hit bestHit(List<Matcher.Hit> hs) {
         Matcher.Hit b = null;
         for (Matcher.Hit t : hs) if (b == null || t.score > b.score) b = t;
@@ -1685,6 +1710,21 @@ public class Pilot {
     private static boolean calibrate(VdCore core, Bitmap f, Cb cb) {
         if (CALIB_TRIES >= 5) return false;
         CALIB_TRIES++;
+        MapPreset pre = preset();
+        if (pre != null && pre.nodes != null && pre.nodes.length >= 3) {
+            NODES_FULL = pre.nodes;
+            NODES_LOOSE = true;
+            int np = 0, nr = 0;
+            for (double[] d : pre.nodes) { if (d[2] == 1) np++; else if (d[2] == 2) nr++; }
+            dt(cb, "===== 地图标定：这张图用预设（" + pre.nodes.length + " 个战斗点：紫 " + np + "、红 " + nr
+                    + "；旗子偏移 " + String.format(Locale.US, "%.2f/%.2f", pre.kx, pre.ky) + "），不现场扫");
+            if (MAP_DUMP && !NEWMAP_DUMPED) {
+                NEWMAP_DUMPED = true;
+                String p0 = dumpFrame(f, "map_" + stampNow());
+                if (p0 != null) dt(cb, "  ↳ 进图首帧已存：" + p0);
+            }
+            return true;
+        }
         Object[] r = detectNodes(f);
         double[][] nd = (double[][]) r[0];
         String desc = (String) r[1];
