@@ -91,6 +91,7 @@ public class RepPilot {
     private static boolean waitRoom(VdCore core, int sec) {
         long end = System.currentTimeMillis() + sec * 1000L;
         while (System.currentTimeMillis() < end) {
+            if (!Pilot.running) return false;
             Bitmap f = core.snapshot();
             if (f != null) {
                 boolean ok = isRoom(f);
@@ -244,6 +245,7 @@ public class RepPilot {
 
         int ml = minLevel(mask);
         for (int round = 0; round <= MAX_SWIPE; round++) {
+            if (!Pilot.running) return 0;
             Bitmap f = core.snapshot();
             if (f == null) { sleep(600); continue; }
             int[] rows = findRows(f);
@@ -328,6 +330,7 @@ public class RepPilot {
 
         int done = 0;
         while (done < need) {
+            if (!Pilot.running) return false;
             Bitmap f = core.snapshot();
             if (f == null) { sleep(600); continue; }
             StringBuilder sb = new StringBuilder();

@@ -390,6 +390,19 @@ public class Pilot {
 
     public static void stop() {
         running = false;
+        /* 一按停止就把卡片收掉：卡片上是「已停止」，不会再让人看到明明停了还写「运行中」 */
+        try {
+            synchronized (VdService.CARDS) {
+                for (VdService.TaskCard c : VdService.CARDS) {
+                    if (c.done) continue;
+                    c.done = true;
+                    c.status = "已停止：你点了停止";
+                    c.t1 = System.currentTimeMillis();
+                }
+                VdService.CARDS_VER++;
+            }
+            VdService.notifySub("已停止：你点了停止");
+        } catch (Throwable ignored) { }
         /* 停止任务就把屏幕还给系统：否则自动锁屏一直是「永不」，手机待机时不会自己熄屏 */
         VdService.onTaskStopped();
     }
@@ -1038,11 +1051,15 @@ public class Pilot {
                 /* 手入（用户口径）：第 1 轮不修；从第 2 轮起，回到本丸后、选地图之前插进来。
                    手入自己会走到「目録 → 手入 → 部屋 → 选刀 → 手入開始」再退回部屋，
                    这里接手后直接归位出陣，不再走本丸原来的「点目録」那一下。 */
+                /* 这一屏回到本丸时，本轮的计数还没加上（ROUND_DONE 在下面才 ++），
+                   所以这里按「已经跑完的轮数」算：armRound 说明是出去过又回来的，
+                   有效轮数 = ROUND_DONE + 1。 */
+                int repRound = ROUND_DONE + (armRound ? 1 : 0);
                 if ("本丸".equals(page) && !lastRoundHere && REP_ON
-                        && ROUND_DONE >= 1 && REP_DONE_ROUND != ROUND_DONE) {
-                    REP_DONE_ROUND = ROUND_DONE;
-                    dt(cb, "  ↳ 第 " + (ROUND_DONE + 1) + " 轮出陣前插手入（回到本丸后、选地图前）");
-                    VdService.cardLine("sortie", "第 " + (ROUND_DONE + 1) + " 轮出陣前手入");
+                        && repRound >= 1 && REP_DONE_ROUND != repRound) {
+                    REP_DONE_ROUND = repRound;
+                    dt(cb, "  ↳ 第 " + (repRound + 1) + " 轮出陣前插手入（回到本丸后、选地图前）");
+                    VdService.cardLine("sortie", "第 " + (repRound + 1) + " 轮出陣前手入");
                     RepPilot.run(core, REP_COUNT, REP_STATES, REP_TICKET);
                     dt(cb, "  ↳ 手入结束 → 归位（目録 → 出陣），接原来的选时代/选地图流程");
                     homeToSortie(core, tpls, cb);
@@ -1089,7 +1106,17 @@ public class Pilot {
                         int y = (int) Math.round(act.y / 10000.0 * core.curHeight());
                         dt(cb, "  ↳ 第 " + (i + 1) + " 下：先等 " + act.ms + "ms，再盲点 (" + x + "," + y + ")"
                                 + "（这页没模板，按 JS6 的 sortieGo 坐标点「いざ出陣」）");
-                        sleep(act.ms);
+                        int left = act.ms;
+                        while (left > 0 && running) {
+                            int seg = Math.min(200, left);
+                            sleep(seg);
+                            left -= seg;
+                        }
+                        if (!running) {
+                            dt(cb, "  ↳ 等这 " + act.ms + "ms 期间你点了停止 → 这一下不点了");
+                            quit = true;
+                            break;
+                        }
                         core.tapAt(x, y);
                         if ("編成".equals(page)) { sortieTapAt = System.currentTimeMillis(); }
                     } else if (false) {
@@ -1263,6 +1290,7 @@ public class Pilot {
         Matcher.Tpl tOut = null;
         for (Matcher.Tpl t : tpls) if ("出陣".equals(t.name)) tOut = t;
         for (int i = 1; i <= 3; i++) {
+            if (!running) { dt(cb, "  ↳ 归位途中你点了停止 → 不再点目録"); return false; }
             int mx = (int) Math.round(0.9668 * core.curWidth());
             int my = (int) Math.round(0.0508 * core.curHeight());
             core.tapAt(mx, my);

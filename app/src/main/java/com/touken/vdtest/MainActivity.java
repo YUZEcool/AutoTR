@@ -1381,9 +1381,11 @@ public class MainActivity extends Activity {
         fsBg.setColor(0x99000000);
         fsBg.setCornerRadius(dp(18));
         fs.setBackground(fsBg);
+        /* 全屏入口挪到左下角：原来在右下角，正好压在游戏右下的いざ出陣／目録那一列，
+           看着挡键、也不方便（用户 2026-12-26 要求）。 */
         FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(dp(36), dp(36),
-                Gravity.BOTTOM | Gravity.END);
-        flp.setMargins(0, 0, dp(10), dp(10));
+                Gravity.BOTTOM | Gravity.START);
+        flp.setMargins(dp(10), 0, 0, dp(10));
         fs.setOnClickListener(v -> {
             if (core == null || core.getDisplayId() < 0) {
                 toast("还没有虚拟屏，先在首页看服务状态");
