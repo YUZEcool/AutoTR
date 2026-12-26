@@ -58,6 +58,7 @@ public class Pilot {
     public static volatile boolean CHG_ON = false;
     public static volatile int CHG_EVERY = 1;
     private static int SORTIE_CNT = 0;
+    private static boolean battlePageDone = false;   /* 这一张结算页已经计过点了，离开前不再重复计 */
 
     /** 要不要推启动链（界面「登录本丸」）：false 时只按当前画面开始，不点任何启动按钮 */
     public static volatile boolean BOOT_PUSH = true;
@@ -906,8 +907,18 @@ public class Pilot {
                 if (page.equals(lastPage) && nowMs - lastHitAt < 8000) pageHits++;
                 else { pageHits = 1; lastPage = page; }
                 lastHitAt = nowMs;
-                /* 每场战斗都会经过一次「戦闘結果」，用它跟计到的点数交叉核对 */
-                if ("戦闘結果".equals(page) && pageHits == 1) battleSeen++;
+                /* 战斗点口径（换图通用）：每经过一个战斗点，游戏必出一次「戦闘結果」结算页，
+                   所以直接拿结算页计点；不再依赖某一张图标定出来的节点表和旗子阈值
+                   （1-1 这种小图的节点根本不聚簇、旗子也只有 0.5x，换图就一个点都不计）。
+                   pageHits==1 保证同一页连点上不会重复 +1。 */
+                if (!"戦闘結果".equals(page)) battlePageDone = false;
+                if ("戦闘結果".equals(page) && pageHits == 1 && !battlePageDone) {
+                    battlePageDone = true;
+                    battleSeen++;
+                    PT_DONE++;
+                    ptNodes.append(ptNodes.length() == 0 ? "" : ",").append("K" + PT_DONE);
+                    dt(cb, "  ↳ 战斗点判定（按结算页计）：本轮第 " + PT_DONE + " 个战斗点（上限 " + PT_GOAL + "）");
+                }
 
                 /* 游戏机制：队长在战斗中被判重傷，会直接强制撤退回本丸，不经过帰城结算页。
                    所以“战斗链上的页 → 本丸”既可能是刷完一轮正常回城，也可能是被踢回来，两者目前分不开，
@@ -1089,6 +1100,12 @@ public class Pilot {
                     homeToSortie(core, tpls, cb);
                     continue;
                 }
+                if ("編成".equals(page) && sortieTapAt > 0
+                        && System.currentTimeMillis() - sortieTapAt < 12000) {
+                    dt(cb, "  ↳ 刚点过いざ出陣（" + ((System.currentTimeMillis() - sortieTapAt) / 1000)
+                            + " 秒前），这页还在过场 → 不再补点，等画面自己走过去");
+                    continue;
+                }
                 boolean quit = false;
                 for (int i = 0; i < acts.size() && !lastRoundHere; i++) {
                     Act act = acts.get(i);
@@ -1142,7 +1159,14 @@ public class Pilot {
                             break;
                         }
                         core.tapAt(x, y);
-                        if ("編成".equals(page)) { sortieTapAt = System.currentTimeMillis(); }
+                        if ("編成".equals(page)) {
+                            sortieTapAt = System.currentTimeMillis();
+                            armRound = true;   /* 真点了いざ出陣：回本丸时一定算一轮 */
+                            SORTIE_CNT++;
+                            dt(cb, "  ↳ 已出阵第 " + SORTIE_CNT + " 次"
+                                    + (CHG_ON ? "，下次出阵" + ((SORTIE_CNT % CHG_EVERY == 0) ? "要" : "不要")
+                                    + "换队长" : ""));
+                        }
                     } else if (false) {
                     } else if ("form".equals(act.kind)) {
                         FormSel.handle(core, cb, FORM, "陣形選択");
@@ -1232,13 +1256,7 @@ public class Pilot {
                             + (TEAM + 1) + " 队 · 気力 "
                             + (FAT_ROW == null ? "没读出来" : Fatigue.show(FAT_ROW)) + "）");
                 }
-                if ("編成".equals(page)) {
-                    armRound = true;    /* 真点了いざ出陣：回本丸时一定算一轮 */
-                    SORTIE_CNT++;
-                    dt(cb, "  ↳ 已出阵第 " + SORTIE_CNT + " 次"
-                            + (CHG_ON ? "，下次出阵" + ((SORTIE_CNT % CHG_EVERY == 0) ? "要" : "不要")
-                            + "换队长" : ""));
-                }
+
             }
         } catch (Throwable t) {
             dt(cb, "自动驾驶出错：" + t);
