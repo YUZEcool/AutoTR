@@ -321,6 +321,7 @@ public class Pilot {
            否则同一进程里连着跑第二次（或换了时代/地图）会拿上一张图的旧节点表硬算，
            计点会偏；而且之前那 5 次重试次数不清零，失败过一次就再也不会标定。 */
         NODES_FULL = null;
+        NODES_BY_PRESET = false;
         CALIB_TRIES = 0;
         NODES_LOOSE = false;
         NEWMAP_DUMPED = false;
@@ -1471,6 +1472,8 @@ public class Pilot {
     static int CALIB_TRIES = 0;
     /** 这张图的节点表是不是靠「小图放宽」标出来的（小图旗子更小，旗子阈值要跟着降） */
     static boolean NODES_LOOSE = false;
+    /** 节点表来自每图预设（类型已量死）：判点以预设计为准，实时取色只做日志 */
+    static boolean NODES_BY_PRESET = false;
     /** 这张图是否已经存过「进图首帧原图」 */
     static boolean NEWMAP_DUMPED = false;
     /** 这张图标定失败已经存了几张原图（最多 2 张，避免刷屏） */
@@ -1639,7 +1642,10 @@ public class Pilot {
         long now = System.currentTimeMillis();
         boolean nodeChanged = best != lastFlagNode;
         boolean mayLog = nodeChanged || now - flagLogAt > 1500;
-        if (best < 0 || bd > 0.0120) {
+        /* 预设图的节点彼此隔得远（1-1 相邻约 0.15 屏宽），容差放宽到 0.020，
+           旗子走位有一点点抖也不会漏点；现场扫出来的图仍用紧容差 0.0120。 */
+        double tol = (NODES_BY_PRESET && tab.length <= 8) ? 0.020 : 0.0120;
+        if (best < 0 || bd > tol) {
             if (mayLog) {
                 flagLogAt = now;
                 dt(cb, String.format(Locale.US,
@@ -1648,8 +1654,20 @@ public class Pilot {
             }
             return true;
         }
-        int col = nodeColor(f, tab, best);
-        String cn = colorName(col);
+        int col;
+        String cn;
+        if (NODES_BY_PRESET && tab[best].length > 2 && tab[best][2] >= 1 && tab[best][2] <= 4) {
+            /* 预设图的每个节点类型是量帧量死的（紫/红/绿/白），判点只认预设计：
+               旗面压住节点、boss 演出、闪光都会让实时取色读不准，不能因此漏点。 */
+            col = (int) tab[best][2];
+            cn = colorName(col);
+            int live = nodeColor(f, tab, best);
+            if (live != col) dt(cb, "  ↳ 取色核对：第 " + (best + 1) + " 号节点预设计 " + cn
+                    + "，实时取到 " + colorName(live) + "（旗面/演出遮挡就读不准）→ 按预设计");
+        } else {
+            col = nodeColor(f, tab, best);
+            cn = colorName(col);
+        }
         if ((col == 1 || col == 2) && best != countedNode) {
             countedNode = best;
             PT_DONE++;
@@ -1732,6 +1750,7 @@ public class Pilot {
         if (pre != null && pre.nodes != null && pre.nodes.length >= 3) {
             NODES_FULL = pre.nodes;
             NODES_LOOSE = true;
+            NODES_BY_PRESET = true;
             int np = 0, nr = 0;
             for (double[] d : pre.nodes) { if (d[2] == 1) np++; else if (d[2] == 2) nr++; }
             dt(cb, "===== 地图标定：这张图用预设 " + sortieKey() + "（" + pre.nodes.length + " 个战斗点：紫 " + np + "、红 " + nr
@@ -1747,6 +1766,7 @@ public class Pilot {
         double[][] nd = (double[][]) r[0];
         String desc = (String) r[1];
         NODES_LOOSE = desc != null && desc.contains("小图自适应标定");
+        NODES_BY_PRESET = false;
         if (MAP_DUMP && !NEWMAP_DUMPED) {
             NEWMAP_DUMPED = true;
             String p0 = dumpFrame(f, "map_" + stampNow());
@@ -2058,19 +2078,23 @@ public class Pilot {
     private static int nodeColor(Bitmap f, double[][] tab, int idx) {
         int cx = (int) Math.round(tab[idx][0] * f.getWidth());
         int cy = (int) Math.round(tab[idx][1] * f.getHeight());
-        int r = Math.max(5, (int) Math.round(0.0040 * f.getWidth()));
+        int r1 = Math.max(5, (int) Math.round(0.0040 * f.getWidth()));
+        int r2 = Math.max(8, (int) Math.round(0.0065 * f.getWidth()));
         int[] votes = new int[5];
-        for (int k = 0; k < 8; k++) {
-            double ang = k * Math.PI / 4;
-            int x = cx + (int) Math.round(Math.cos(ang) * r);
-            int y = cy + (int) Math.round(Math.sin(ang) * r);
-            if (x < 0 || y < 0 || x >= f.getWidth() || y >= f.getHeight()) continue;
-            byte c = clsOf(f.getPixel(x, y));
-            if (c > 0) votes[c]++;
+        for (int ring = 0; ring < 2; ring++) {
+            int r = ring == 0 ? r1 : r2;
+            for (int k = 0; k < 8; k++) {
+                double ang = k * Math.PI / 4 + (ring == 1 ? Math.PI / 8 : 0);
+                int x = cx + (int) Math.round(Math.cos(ang) * r);
+                int y = cy + (int) Math.round(Math.sin(ang) * r);
+                if (x < 0 || y < 0 || x >= f.getWidth() || y >= f.getHeight()) continue;
+                byte c = clsOf(f.getPixel(x, y));
+                if (c > 0) votes[c]++;
+            }
         }
         int bi = 0, bn = 0;
         for (int i = 1; i <= 4; i++) if (votes[i] > bn) { bn = votes[i]; bi = i; }
-        return bn >= 2 ? bi : 0;
+        return bn >= 3 ? bi : 0;   /* 16 个取样点里至少 3 点同色才算认得 */
     }
 
     /* ===== 出阵前确认部队（顶部五个标签，灰色=当前选中） ===== */
