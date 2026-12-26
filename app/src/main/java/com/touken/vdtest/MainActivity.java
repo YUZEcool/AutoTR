@@ -151,6 +151,10 @@ public class MainActivity extends Activity {
     /** 配置管理：左列入口 + 右侧管理面板 */
     private LinearLayout panelCfgMgr, cfgListBox;
     private LinearLayout panelEditTask, editTaskList;
+    /* 当前所在的主页签（0首页/1任务/2设置）与任务页内分页，重建界面时接着停在同一屏 */
+    private static int lastNav = 0;
+    private static int lastMainTab = 0;
+
     private LinearLayout cfgEntryCard;
     private TextView cfgEntryText;
 
@@ -164,7 +168,6 @@ public class MainActivity extends Activity {
     private boolean serviceOff = false;
 
     /* 设置页 */
-    private TextView tvThemeVal;
     private TextView tvOutDir, tvCache;
     private Switch swAutoClean;
     private TextView tvAutoCleanSub;
@@ -722,6 +725,10 @@ public class MainActivity extends Activity {
     /* ======================= 骨架 ======================= */
 
     private View buildUi() {
+        /* 先把「上次停在哪一屏」记下来：建页面过程中 pageTask 自己会 switchMain(0)，
+           会把 lastMainTab 冲掉，所以这里先取一份 */
+        final int wantNav = lastNav, wantMain = lastMainTab;
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(C_BG);
@@ -747,7 +754,8 @@ public class MainActivity extends Activity {
             v.setPadding(0, 0, 0, bottom);
             return ins;
         });
-        switchNav(0);
+        switchNav(wantNav >= 0 && wantNav < navPages.size() ? wantNav : 0);
+        if (wantNav == 1 && wantMain >= 0 && wantMain < 4) switchMain(wantMain);
         return root;
     }
 
@@ -791,6 +799,7 @@ public class MainActivity extends Activity {
     }
 
     private void switchNav(int idx) {
+        lastNav = idx;
         for (int i = 0; i < navPages.size(); i++)
             navPages.get(i).setVisibility(i == idx ? View.VISIBLE : View.GONE);
         for (int i = 0; i < navIcons.size(); i++) {
@@ -1550,6 +1559,7 @@ public class MainActivity extends Activity {
 
     private void switchMain(int idx) {
         curMain = idx;
+        lastMainTab = idx;
         String[] mt = {"一键挂机", "资源查询", "攻略查询", "运行日志"};
         for (int i = 0; i < 4; i++) {
             boolean on = i == idx;
@@ -4556,10 +4566,6 @@ public class MainActivity extends Activity {
         TextView thT = rowTitle("主题模式");
         thRow.addView(thT, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        tvThemeVal = new TextView(this);
-        tvThemeVal.setTextSize(11);
-        tvThemeVal.setTextColor(C_SUB);
-        thRow.addView(tvThemeVal);
         card3.addView(thRow);
         card3.addView(themeSeg());
         c.addView(card3);
@@ -4602,7 +4608,6 @@ public class MainActivity extends Activity {
             track.addView(v);
         }
         paintThemeSeg(seg, cur);
-        if (tvThemeVal != null) tvThemeVal.setText(TN[cur]);
         return track;
     }
 
