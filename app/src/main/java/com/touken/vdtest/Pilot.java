@@ -573,6 +573,8 @@ public class Pilot {
         try {
             dt(cb, Official.stamp(ctx));
         } catch (Throwable ignored) {}
+        /* 卡片在开跑的时候就开好：只勾「部队出阵」不勾「开始唤醒」时，以前这张卡永远不会出现 */
+        if (CHK[1] && !booting) openSortieCard();
         try {
             while (running && System.currentTimeMillis() - t0 < RUN_LIMIT_MS) {
                 /* 勾选闸门：没勾「部队出阵」就只做唤醒，唤醒完成立刻停下 */
@@ -714,27 +716,7 @@ public class Pilot {
                     dt(cb, "启动阶段结束 → 已进入游戏主界面，转入正常流程");
                     VdService.cardDone("wake", "已登录本丸 · 任务结束（用时 "
                             + ((System.currentTimeMillis() - t0) / 1000) + " 秒）");
-                    if (CHK[1]) {
-                        VdService.TASK_NOW = taskIndexInPlan(1);
-                        VdService.cardOpen("sortie", sortieTitle());
-                        VdService.notifySub((ERA + 1) + "-" + (MAP + 1)
-                                + (MODE == 1 ? "（異去）" : "（過去）")
-                                + " · " + (LOOP_TIMES <= 0 ? "一直刷" : "第 1/" + LOOP_TIMES + " 轮"));
-                        /* 开跑先把这次的全部设定摊在卡上，让人一眼知道这轮会怎么跑 */
-                        VdService.cardLine("sortie", "队伍 第 " + (TEAM + 1) + " 队"
-                                + " · 每轮战斗点上限 " + PT_GOAL
-                                + " · 轮间休息 " + ROUND_REST + " 秒");
-                        VdService.cardLine("sortie", "点间隔 " + TAP_GAP_MS + "ms");
-                        VdService.cardLine("sortie", "换队长 " + (CHG_ON
-                                ? "开（每 " + CHG_EVERY + " 次出陣，把気力最低的拖到队长位）" : "关")
-                                + " · 刀装不全 " + (KASOU == 0 ? "照常出陣" : "取消并暂停"));
-                        VdService.cardLine("sortie", "出陣前查伤 + 读気力，有重傷立即停手");
-                        VdService.cardLine("sortie", "弹陣形選択 → 点「" + FormSel.NAMES[FORM] + "」");
-                        VdService.cardLine("sortie", "手入 " + (REP_ON
-                                ? "开（第 2 轮起，回本丸后修最多 " + REP_COUNT + " 把，加速符 "
-                                        + (REP_TICKET ? "开" : "关") + "）"
-                                : "关"));
-                    }
+                    if (CHK[1]) openSortieCard();
                     f.recycle();
                     continue;
                 }
@@ -1159,6 +1141,7 @@ public class Pilot {
                                 + ptsThisRound + " 个战斗点，上限 " + PT_GOAL + "）====="
                                 + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
 
+                        ky("第 " + ROUND_DONE + " 轮完成 → 回到本丸");
                         VdService.cardLine("sortie", "第 " + ROUND_DONE + " 轮完成：走过 "
                                 + ptsThisRound + " 个战斗点 · 用时 "
                                 + ((System.currentTimeMillis() - roundT0) / 1000) + " 秒");
@@ -1193,6 +1176,7 @@ public class Pilot {
                 if ("出陣".equals(page)) {
                     armRound = true;
                     roundT0 = System.currentTimeMillis();
+                    ky("第 " + (ROUND_DONE + 1) + " 轮出发");
                     VdService.cardLine("sortie", "第 " + (ROUND_DONE + 1) + " 轮出发（第 "
                             + (TEAM + 1) + " 队 · 気力 "
                             + (FAT_ROW == null ? "没读出来" : Fatigue.show(FAT_ROW)) + "）");
@@ -1234,6 +1218,7 @@ public class Pilot {
                 }
             } catch (Throwable ignored) {}
             VdService.setState("");
+            ky(endReason != null ? ("跑图结束：" + endReason) : (running ? "跑图结束：到时间上限" : "跑图结束：你点了停止"));
             if (running) {
                 dt(cb, "自动驾驶结束：" + (endReason != null ? endReason
                         : "跑到 " + (RUN_LIMIT_MS / 3600000) + " 小时上限（正常刷图不会碰到，"
@@ -1418,6 +1403,35 @@ public class Pilot {
     private static void dt(Cb cb, String s) { VdService.detail(s); }
 
     private static void ky(String s) { VdService.status(s); }
+
+    /**
+     * 勾了「部队出阵」就把跑图卡片开出来、把这次设定摊在卡上。
+     * 以前这段只在「开始唤醒」跑完那一下执行 —— 不勾唤醒、只勾部队出阵时，
+     * 这张卡从来不会出现，卡上的行也没地方落（cardLine 找不到卡就静默丢掉），
+     * 界面上看就是「什么都没显示」。现在开跑就开卡，跟勾不勾唤醒无关。
+     */
+    private static void openSortieCard() {
+        VdService.TASK_NOW = taskIndexInPlan(1);
+        VdService.cardOpen("sortie", sortieTitle());
+        VdService.notifySub((ERA + 1) + "-" + (MAP + 1)
+                + (MODE == 1 ? "（異去）" : "（過去）")
+                + " · " + (LOOP_TIMES <= 0 ? "一直刷" : "第 1/" + LOOP_TIMES + " 轮"));
+        VdService.cardLine("sortie", "队伍 第 " + (TEAM + 1) + " 队"
+                + " · 每轮战斗点上限 " + PT_GOAL
+                + " · 轮间休息 " + ROUND_REST + " 秒");
+        VdService.cardLine("sortie", "点间隔 " + TAP_GAP_MS + "ms");
+        VdService.cardLine("sortie", "换队长 " + (CHG_ON
+                ? "开（每 " + CHG_EVERY + " 次出陣，把気力最低的拖到队长位）" : "关")
+                + " · 刀装不全 " + (KASOU == 0 ? "照常出陣" : "取消并暂停"));
+        VdService.cardLine("sortie", "出陣前查伤 + 读気力，有重傷立即停手");
+        VdService.cardLine("sortie", "弹陣形選択 → 点「" + FormSel.NAMES[FORM] + "」");
+        VdService.cardLine("sortie", "手入 " + (REP_ON
+                ? "开（第 2 轮起，回本丸后修最多 " + REP_COUNT + " 把，加速符 "
+                        + (REP_TICKET ? "开" : "关") + "）"
+                : "关"));
+        ky("部队出阵开始：" + (ERA + 1) + "-" + (MAP + 1)
+                + (MODE == 1 ? "（異去）" : "（過去）") + " · 第 " + (TEAM + 1) + " 队");
+    }
 
     /** 面板顶部状态行用的阶段中文名 */
     static String stageCn(String page) {
