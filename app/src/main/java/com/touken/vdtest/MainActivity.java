@@ -44,19 +44,36 @@ import java.util.List;
  */
 public class MainActivity extends Activity {
 
-    /* 配色：灰粉（主色 0xFFC9788E） */
-    private static final int C_BG = 0xFFF7F4F5;
-    private static final int C_CARD = 0xFFFFFFFF;
-    private static final int C_MAIN = 0xFFC9788E;
-    private static final int C_MAIN_D = 0xFFB04A63;
-    private static final int C_TITLE = 0xFF3A3A3E;
-    private static final int C_TEXT = 0xFF4A4648;
-    private static final int C_SUB = 0xFF9A8F92;
-    private static final int C_LINE = 0xFFEDE7E9;
-    private static final int C_OK = 0xFF3E9B5F;
-    private static final int C_BAD = 0xFFC0392B;
-    private static final int C_WARN = 0xFFD08A2A;
-    private static final int C_IDLE = 0xFFA8A2A6;
+    /* 配色：灰粉（主色 Theme.c(0xFFC9788E)） */
+    /* 界面配色统一从 Theme 色板取（浅色=现值不变，深色=另一套），只影响外观 */
+    private static int C_BG, C_CARD, C_MAIN, C_MAIN_D, C_TITLE, C_TEXT, C_SUB, C_LINE;
+    private static int C_OK, C_BAD, C_WARN, C_IDLE, C_SOFT, C_TRACK;
+
+    /** 状态栏 / 导航栏跟着主题走，深色下图标转白 */
+    private void paintSystemBars() {
+        try {
+            getWindow().setStatusBarColor(C_BG);
+            getWindow().setNavigationBarColor(C_BG);
+            android.view.View dv = getWindow().getDecorView();
+            int f = dv.getSystemUiVisibility();
+            if (Theme.dark) {
+                f &= ~android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= 26) f &= ~android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            } else {
+                f |= android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= 26) f |= android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            dv.setSystemUiVisibility(f);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void usePalette() {
+        C_BG = Theme.bg;      C_CARD = Theme.card;    C_MAIN = Theme.primary;
+        C_MAIN_D = Theme.primaryD;  C_TITLE = Theme.title;  C_TEXT = Theme.text;
+        C_SUB = Theme.sub;    C_LINE = Theme.line;
+        C_OK = Theme.ok;      C_BAD = Theme.bad;      C_WARN = Theme.warn;
+        C_IDLE = Theme.idle;  C_SOFT = Theme.soft;    C_TRACK = Theme.track;
+    }
 
     public static final String PREF = "vd_pref";
     public static final String KEY_AUTO_CLEAN = "auto_clean";
@@ -147,6 +164,7 @@ public class MainActivity extends Activity {
     private boolean serviceOff = false;
 
     /* 设置页 */
+    private TextView tvThemeVal;
     private TextView tvOutDir, tvCache;
     private Switch swAutoClean;
     private TextView tvAutoCleanSub;
@@ -188,6 +206,10 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         Crash.install(this);
         VdCore.initOutDir(this);
+
+        Theme.load(this);
+        usePalette();
+        paintSystemBars();
 
         /* 第一次使用：唤醒方式默认选中「登录本丸」（1），写进配置里以后就不用再猜默认值 */
         SharedPreferences sp0 = getSharedPreferences(PREF, MODE_PRIVATE);
@@ -347,7 +369,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
         dlp.setMargins(0, dp(12), 0, 0);
         div.setLayoutParams(dlp);
-        div.setBackgroundColor(0xFFF0E6EA);
+        div.setBackgroundColor(Theme.c(0xFFF0E6EA));
         box.addView(div);
 
         box.addView(qLabel("自动设置"));
@@ -375,7 +397,7 @@ public class MainActivity extends Activity {
         TextView v = new TextView(this);
         v.setText(t);
         v.setTextSize(12);
-        v.setTextColor(0xFF8C8690);
+        v.setTextColor(Theme.c(0xFF8C8690));
         v.setPadding(0, dp(12), 0, 0);
         return v;
     }
@@ -390,9 +412,9 @@ public class MainActivity extends Activity {
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(4), 0, dp(4), 0);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFFBEEF2);
+        g.setColor(Theme.c(0xFFFBEEF2));
         g.setCornerRadius(dp(12));
-        g.setStroke(dp(1), 0xFFF0DCE3);
+        g.setStroke(dp(1), Theme.c(0xFFF0DCE3));
         b.setBackground(g);
         b.setOnClickListener(v -> act.run());
         return b;
@@ -437,10 +459,10 @@ public class MainActivity extends Activity {
         if (on) {
             g.setColor(C_MAIN);
             v.setText("\u2713");
-            v.setTextColor(Color.WHITE);
+            v.setTextColor(Theme.onPrimary());
         } else {
             g.setColor(0x00000000);
-            g.setStroke(dp(2), 0xFFD8C8CE);
+            g.setStroke(dp(2), Theme.c(0xFFD8C8CE));
             v.setText("");
         }
         v.setBackground(g);
@@ -530,13 +552,13 @@ public class MainActivity extends Activity {
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(12));
         if (muted) {
-            g.setColor(0xFFECECEC);
-            g.setStroke(dp(1), 0xFFDEDEDE);
-            b.setTextColor(0xFF9A9A9A);
+            g.setColor(Theme.c(0xFFECECEC));
+            g.setStroke(dp(1), Theme.c(0xFFDEDEDE));
+            b.setTextColor(Theme.c(0xFF9A9A9A));
             b.setText("\u266A  开启游戏声音");
         } else {
-            g.setColor(0xFFFBEEF2);
-            g.setStroke(dp(1), 0xFFF0DCE3);
+            g.setColor(Theme.c(0xFFFBEEF2));
+            g.setStroke(dp(1), Theme.c(0xFFF0DCE3));
             b.setTextColor(C_TEXT);
             b.setText("\u266A  关闭游戏声音");
         }
@@ -1352,7 +1374,7 @@ public class MainActivity extends Activity {
         FrameLayout box = new FrameLayout(this);
         previewBox = box;
         ivPreview = new ImageView(this);
-        ivPreview.setBackgroundColor(0xFF0E0E12);
+        ivPreview.setBackgroundColor(Theme.c(0xFF0E0E12));
         ivPreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         box.addView(ivPreview, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -1466,7 +1488,7 @@ public class MainActivity extends Activity {
         btnStart.setTextSize(16);
         btnStart.setAllCaps(false);
         btnStart.setTypeface(null, Typeface.BOLD);
-        btnStart.setTextColor(Color.WHITE);
+        btnStart.setTextColor(Theme.onPrimary());
         GradientDrawable bg1 = new GradientDrawable();
         bg1.setColor(C_MAIN);
         bg1.setCornerRadius(dp(14));
@@ -1495,7 +1517,7 @@ public class MainActivity extends Activity {
         GradientDrawable bg2 = new GradientDrawable();
         bg2.setColor(C_CARD);
         bg2.setCornerRadius(dp(14));
-        bg2.setStroke(dp(1), 0xFFE3DCDE);
+        bg2.setStroke(dp(1), Theme.c(0xFFE3DCDE));
         quick.setBackground(bg2);
         quick.setMinHeight(0);
         quick.setMinimumHeight(0);
@@ -1532,7 +1554,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 4; i++) {
             boolean on = i == idx;
             mainTabs[i].setText(mt[i]);
-            mainTabs[i].setTextColor(on ? C_MAIN_D : 0xFF484448);
+            mainTabs[i].setTextColor(on ? C_MAIN_D : Theme.c(0xFF484448));
             mainTabs[i].setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
             tabsLine[i].setVisibility(on ? View.VISIBLE : View.INVISIBLE);
         }
@@ -1873,12 +1895,12 @@ public class MainActivity extends Activity {
     private void paintEntryLocks() {
         if (cfgEntryCard != null && cfgEntryCard.getChildCount() > 1) {
             boolean lock = editTasks;
-            ((TextView) cfgEntryCard.getChildAt(1)).setTextColor(lock ? 0xFFBCAEB4 : C_MAIN_D);
+            ((TextView) cfgEntryCard.getChildAt(1)).setTextColor(lock ? Theme.c(0xFFBCAEB4) : C_MAIN_D);
             cfgEntryCard.setAlpha(lock ? 0.5f : 1f);
         }
         if (taskEditCard != null && taskEditCard.getChildCount() > 1) {
             boolean lock = !editTasks && cfgMgrOpen;
-            ((TextView) taskEditCard.getChildAt(1)).setTextColor(lock ? 0xFFBCAEB4 : C_MAIN_D);
+            ((TextView) taskEditCard.getChildAt(1)).setTextColor(lock ? Theme.c(0xFFBCAEB4) : C_MAIN_D);
             taskEditCard.setAlpha(lock ? 0.5f : 1f);
         }
     }
@@ -1913,9 +1935,9 @@ public class MainActivity extends Activity {
         doneTop.setTextColor(C_MAIN_D);
         doneTop.setGravity(Gravity.CENTER);
         GradientDrawable dtg = new GradientDrawable();
-        dtg.setColor(0xFFFBEEF2);
+        dtg.setColor(Theme.c(0xFFFBEEF2));
         dtg.setCornerRadius(dp(12));
-        dtg.setStroke(dp(1), 0xFFF0DCE3);
+        dtg.setStroke(dp(1), Theme.c(0xFFF0DCE3));
         doneTop.setBackground(dtg);
         doneTop.setPadding(dp(14), 0, dp(14), 0);
         doneTop.setLayoutParams(new LinearLayout.LayoutParams(
@@ -1933,14 +1955,14 @@ public class MainActivity extends Activity {
         note.setText("左侧卡片只能拖动排序，不能删除；新增和删除都在这一栏里操作。"
                 + "改动只影响当前这份配置，别的配置不受影响。");
         note.setTextSize(12);
-        note.setTextColor(0xFF8A8189);
+        note.setTextColor(Theme.c(0xFF8A8189));
         note.setPadding(0, dp(6), 0, dp(10));
         p.addView(note);
 
         TextView h = new TextView(this);
         h.setText("当前分页（数字为顺序）");
         h.setTextSize(12);
-        h.setTextColor(0xFF8A8189);
+        h.setTextColor(Theme.c(0xFF8A8189));
         h.setPadding(0, 0, 0, dp(6));
         p.addView(h);
 
@@ -1963,9 +1985,9 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(10), dp(9), dp(6), dp(9));
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFFFFFFFF);
+            bg.setColor(Theme.c(0xFFFFFFFF));
             bg.setCornerRadius(dp(12));
-            bg.setStroke(dp(1), 0xFFEFE3E7);
+            bg.setStroke(dp(1), Theme.c(0xFFEFE3E7));
             row.setBackground(bg);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1976,10 +1998,10 @@ public class MainActivity extends Activity {
             TextView n = new TextView(this);
             n.setText((i + 1) + ".  " + PAGE_NAMES[idx]);
             n.setTextSize(13);
-            n.setTextColor(idx == curSub ? C_MAIN_D : 0xFF3A373B);
+            n.setTextColor(idx == curSub ? C_MAIN_D : Theme.c(0xFF3A373B));
             n.setLayoutParams(new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView del = cfgIcon("\u2715", 0xFFB0505C);
+            TextView del = cfgIcon("\u2715", Theme.c(0xFFB0505C));
             del.setOnClickListener(v -> deleteTaskPage(idx));
             row.addView(n);
             row.addView(del);
@@ -1992,7 +2014,7 @@ public class MainActivity extends Activity {
             TextView h = new TextView(this);
             h.setText("未加入的模块（点一下加回来）");
             h.setTextSize(12);
-            h.setTextColor(0xFF8A8189);
+            h.setTextColor(Theme.c(0xFF8A8189));
             h.setPadding(0, dp(10), 0, dp(6));
             editTaskList.addView(h);
             for (final int idx : rest) {
@@ -2002,9 +2024,9 @@ public class MainActivity extends Activity {
                 chip.setTextColor(C_MAIN_D);
                 chip.setGravity(Gravity.CENTER);
                 GradientDrawable cg = new GradientDrawable();
-                cg.setColor(0xFFFBEEF2);
+                cg.setColor(Theme.c(0xFFFBEEF2));
                 cg.setCornerRadius(dp(11));
-                cg.setStroke(dp(1), 0xFFF0DCE3);
+                cg.setStroke(dp(1), Theme.c(0xFFF0DCE3));
                 chip.setBackground(cg);
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, dp(40));
@@ -2130,7 +2152,7 @@ public class MainActivity extends Activity {
         if (editTasks) {
             GradientDrawable eg = new GradientDrawable();
             eg.setCornerRadius(dp(12));
-            eg.setColor(0xFFF7E3E9);
+            eg.setColor(Theme.c(0xFFF7E3E9));
             entry2.setBackground(eg);
         }
         left.addView(entry2);
@@ -2264,9 +2286,9 @@ public class MainActivity extends Activity {
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(10), 0, dp(10), 0);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFFBEEF2);
+        g.setColor(Theme.c(0xFFFBEEF2));
         g.setCornerRadius(dp(9));
-        g.setStroke(dp(1), 0xFFF0DCE3);
+        g.setStroke(dp(1), Theme.c(0xFFF0DCE3));
         b.setBackground(g);
         return b;
     }
@@ -2530,8 +2552,8 @@ public class MainActivity extends Activity {
             row.setPadding(dp(10), dp(10), dp(8), dp(10));
             GradientDrawable rg = new GradientDrawable();
             rg.setCornerRadius(dp(12));
-            rg.setColor(on ? 0xFFF4E1E8 : Color.WHITE);
-            rg.setStroke(dp(1), on ? C_MAIN : 0xFFE6DFE1);
+            rg.setColor(on ? Theme.c(0xFFF4E1E8) : C_CARD);
+            rg.setStroke(dp(1), on ? C_MAIN : Theme.c(0xFFE6DFE1));
             row.setBackground(rg);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -2541,7 +2563,7 @@ public class MainActivity extends Activity {
             TextView radio = new TextView(this);
             radio.setText(on ? "\u25C9" : "\u25CB");
             radio.setTextSize(15);
-            radio.setTextColor(on ? C_MAIN : 0xFF9C969A);
+            radio.setTextColor(on ? C_MAIN : Theme.c(0xFF9C969A));
             radio.setLayoutParams(new LinearLayout.LayoutParams(dp(24), dp(24)));
             radio.setGravity(Gravity.CENTER);
 
@@ -2556,7 +2578,7 @@ public class MainActivity extends Activity {
 
             TextView edit = cfgIcon("\u270E", C_TEXT);
             TextView copy = cfgIcon("\u29C9", C_TEXT);
-            TextView del = cfgIcon("\u2715", 0xFFB0505C);
+            TextView del = cfgIcon("\u2715", Theme.c(0xFFB0505C));
             edit.setOnClickListener(v -> renameCfg(idx));
             copy.setOnClickListener(v -> {
                 java.util.List<String> ns = cfgNames();
@@ -2706,7 +2728,7 @@ public class MainActivity extends Activity {
         if (cfgEntryCard != null) {
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(12));
-            g.setColor(0xFFF7E3E9);
+            g.setColor(Theme.c(0xFFF7E3E9));
             cfgEntryCard.setBackground(g);
         }
         for (int i = 0; i < 8; i++) paintSubItem(i);
@@ -2739,26 +2761,26 @@ public class MainActivity extends Activity {
             card.setColor(C_MAIN);
         } else {
             card.setColor(C_CARD);
-            card.setStroke(dp(1), 0xFFEFE3E7);
+            card.setStroke(dp(1), Theme.c(0xFFEFE3E7));
         }
         subCards[i].setBackground(card);
 
-        subItems[i].setTextColor(sel ? Color.WHITE : 0xFF3A373B);
+        subItems[i].setTextColor(sel ? Theme.onPrimary() : Theme.c(0xFF3A373B));
         subItems[i].setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
 
         GradientDrawable box = new GradientDrawable();
         box.setCornerRadius(dp(5));
         TextView b = subBoxes[i];
         if (sel) {
-            box.setColor(Color.WHITE);
+            box.setColor(Theme.onPrimary());
             b.setTextColor(C_MAIN);
         } else if (on) {
             box.setColor(C_MAIN);
-            b.setTextColor(Color.WHITE);
+            b.setTextColor(Theme.onPrimary());
         } else {
             box.setColor(0x00000000);
-            box.setStroke(dp(2), 0xFFD8C8CE);
-            b.setTextColor(Color.WHITE);
+            box.setStroke(dp(2), Theme.c(0xFFD8C8CE));
+            b.setTextColor(Theme.onPrimary());
         }
         b.setText(on ? "\u2713" : "");
         b.setBackground(box);
@@ -2799,10 +2821,10 @@ public class MainActivity extends Activity {
             wrap.addView(p, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
             TextView veil = new TextView(this);
-            veil.setBackgroundColor(0xCCF7F3F5);
+            veil.setBackgroundColor(Theme.dark ? 0xE6161314 : 0xCCF7F3F5);
             veil.setText("\uD83D\uDD12 任务运行中\n\n参数只在点「开始任务」时读一次\n跑起来再改不会生效\n\n要改参数：先点下方「停止任务」");
             veil.setTextSize(13);
-            veil.setTextColor(0xFF8A6E76);
+            veil.setTextColor(Theme.c(0xFF8A6E76));
             veil.setGravity(Gravity.CENTER);
             veil.setLineSpacing(dp(3), 1f);
             veil.setClickable(true);
@@ -2827,7 +2849,7 @@ public class MainActivity extends Activity {
         GradientDrawable g = new GradientDrawable();
         g.setColor(C_CARD);
         g.setCornerRadius(dp(14));
-        g.setStroke(dp(1), 0xFFEFE3E7);
+        g.setStroke(dp(1), Theme.c(0xFFEFE3E7));
         c.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -2842,7 +2864,7 @@ public class MainActivity extends Activity {
         t.setText(s);
         t.setTextSize(13);
         t.setTypeface(null, Typeface.BOLD);
-        t.setTextColor(0xFF27272A);
+        t.setTextColor(Theme.c(0xFF27272A));
         t.setGravity(Gravity.START);
         t.setPadding(0, 0, 0, dp(4));
         return t;
@@ -2904,7 +2926,7 @@ public class MainActivity extends Activity {
             /* 键身：选中就是实心玫粉，未选中是浅灰白 —— 一眼就能看出选的是哪个 */
             pt.setStyle(android.graphics.Paint.Style.FILL);
             pt.setShader(null);
-            pt.setColor(on ? C_MAIN : 0xFFF1ECEE);
+            pt.setColor(on ? C_MAIN : Theme.c(0xFFF1ECEE));
             c.drawCircle(cx, cy, base, pt);
 
             /* 左上角一小块高光，做出球面凸起的感觉（不改主色） */
@@ -2918,7 +2940,7 @@ public class MainActivity extends Activity {
             /* 外圈描边：选中用更深的玫粉，未选中浅灰 */
             pt.setStyle(android.graphics.Paint.Style.STROKE);
             pt.setStrokeWidth(r * 0.10f);
-            pt.setColor(on ? 0xFFB04A63 : 0xFFCFC4C8);
+            pt.setColor(on ? Theme.c(0xFFB04A63) : Theme.c(0xFFCFC4C8));
             c.drawCircle(cx, cy, base, pt);
         }
     }
@@ -2926,7 +2948,7 @@ public class MainActivity extends Activity {
     private void paintChoice(WakeDot dot, TextView name, int myMode, int curMode) {
         boolean on = myMode == curMode;
         dot.setOn(on);
-        name.setTextColor(on ? C_MAIN_D : 0xFF3A373B);
+        name.setTextColor(on ? C_MAIN_D : Theme.c(0xFF3A373B));
         name.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
     }
 
@@ -3044,9 +3066,9 @@ public class MainActivity extends Activity {
         safe.setOrientation(LinearLayout.VERTICAL);
         safe.setPadding(dp(11), dp(9), dp(11), dp(9));
         GradientDrawable sg = new GradientDrawable();
-        sg.setColor(0xFFFDF3F6);
+        sg.setColor(Theme.c(0xFFFDF3F6));
         sg.setCornerRadius(dp(10));
-        sg.setStroke(dp(1), 0xFFF0DCE3);
+        sg.setStroke(dp(1), Theme.c(0xFFF0DCE3));
         safe.setBackground(sg);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -3057,7 +3079,7 @@ public class MainActivity extends Activity {
         st.setText("为了保证使用者的账号安全：本软件不接触、不保存、不代填任何账号密码，也不提供账号登录功能。"
                 + "请先在本机把游戏账号自己登录好、进到游戏里，再回到这里开始任务。");
         st.setTextSize(11);
-        st.setTextColor(0xFF8A5566);
+        st.setTextColor(Theme.c(0xFF8A5566));
         st.setLineSpacing(dp(3), 1f);
         safe.addView(st);
         p.addView(safe);
@@ -3740,12 +3762,12 @@ public class MainActivity extends Activity {
         final TextView val = new TextView(this);
         val.setTextSize(14);
         val.setTypeface(null, Typeface.BOLD);
-        val.setTextColor(0xFF27272A);
+        val.setTextColor(Theme.c(0xFF27272A));
         val.setGravity(Gravity.CENTER);
         GradientDrawable vg = new GradientDrawable();
-        vg.setColor(0xFFF6F2F3);
+        vg.setColor(Theme.c(0xFFF6F2F3));
         vg.setCornerRadius(dp(7));
-        vg.setStroke(dp(1), 0xFFEDE3E6);
+        vg.setStroke(dp(1), Theme.c(0xFFEDE3E6));
         val.setBackground(vg);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(dp(54), dp(34));
         vlp.setMargins(dp(6), 0, dp(6), 0);
@@ -3793,10 +3815,10 @@ public class MainActivity extends Activity {
         b.setText(s);
         b.setTextSize(15);
         b.setTypeface(null, Typeface.BOLD);
-        b.setTextColor(0xFF4A4548);
+        b.setTextColor(Theme.c(0xFF4A4548));
         b.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFF1ECEE);
+        g.setColor(Theme.c(0xFFF1ECEE));
         g.setCornerRadius(dp(7));
         b.setBackground(g);
         b.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
@@ -3826,9 +3848,9 @@ public class MainActivity extends Activity {
         if (t == null) return;
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(9));
-        g.setColor(on ? C_MAIN : 0xFFF2EEEF);
+        g.setColor(on ? C_MAIN : Theme.c(0xFFF2EEEF));
         t.setBackground(g);
-        t.setTextColor(on ? Color.WHITE : 0xFF686266);
+        t.setTextColor(on ? Theme.onPrimary() : Theme.c(0xFF686266));
         t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
     }
 
@@ -3837,7 +3859,7 @@ public class MainActivity extends Activity {
         t.setText(s);
         t.setTextSize(16);
         t.setTypeface(null, Typeface.BOLD);
-        t.setTextColor(0xFF27272A);
+        t.setTextColor(Theme.c(0xFF27272A));
         t.setPadding(0, 0, 0, dp(4));
         return t;
     }
@@ -3922,9 +3944,9 @@ public class MainActivity extends Activity {
         btnLogLatest.setPadding(dp(12), dp(7), dp(12), dp(7));
         GradientDrawable jg = new GradientDrawable();
         jg.setCornerRadius(dp(14));
-        jg.setColor(0xFFF7D6DE);
+        jg.setColor(Theme.c(0xFFF7D6DE));
         btnLogLatest.setBackground(jg);
-        btnLogLatest.setTextColor(0xFFB24854);
+        btnLogLatest.setTextColor(Theme.c(0xFFB24854));
         btnLogLatest.setVisibility(View.GONE);
         btnLogLatest.setOnClickListener(v -> jumpLogLatest());
         FrameLayout.LayoutParams jlp = new FrameLayout.LayoutParams(
@@ -3942,8 +3964,8 @@ public class MainActivity extends Activity {
     /** 全 App 统一开关造型：跟「后台模式」那一颗同款系统 Switch，配色换成主题的灰粉 */
     private Switch themeSwitch() {
         Switch s = new Switch(this);
-        int thumbOn = C_MAIN, thumbOff = 0xFFF6F1F3;
-        int trackOn = 0xFFE7C3CC, trackOff = 0xFFE4DEE0;
+        int thumbOn = C_MAIN, thumbOff = Theme.c(0xFFF6F1F3);
+        int trackOn = Theme.c(0xFFE7C3CC), trackOff = Theme.c(0xFFE4DEE0);
         s.setThumbTintList(new ColorStateList(
                 new int[][]{ {android.R.attr.state_checked}, {} },
                 new int[]{ thumbOn, thumbOff }));
@@ -3961,9 +3983,9 @@ public class MainActivity extends Activity {
         t.setPadding(dp(10), dp(6), dp(10), dp(6));
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(9));
-        g.setColor(danger ? 0xFFFDF1F3 : 0xFFF4F0F2);
+        g.setColor(danger ? Theme.c(0xFFFDF1F3) : Theme.c(0xFFF4F0F2));
         t.setBackground(g);
-        t.setTextColor(danger ? 0xFFB24854 : 0xFF5C565A);
+        t.setTextColor(danger ? Theme.c(0xFFB24854) : Theme.c(0xFF5C565A));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(6), 0, 0, 0);
@@ -4246,7 +4268,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(tc.done ? 0xFFFBF7F8 : 0xFFFFFFFF);
+        g.setColor(tc.done ? Theme.c(0xFFFBF7F8) : Theme.c(0xFFFFFFFF));
         g.setCornerRadius(dp(10));
         g.setStroke(dp(1), tc.done ? C_LINE : C_MAIN);
         box.setBackground(g);
@@ -4367,7 +4389,7 @@ public class MainActivity extends Activity {
         dirCol.addView(rowTitle("缓存目录"));
         tvOutDir = new TextView(this);
         tvOutDir.setTextSize(11);
-        tvOutDir.setTextColor(0xFF787276);
+        tvOutDir.setTextColor(Theme.c(0xFF787276));
         tvOutDir.setText(VdCore.OUT_DIR);
         tvOutDir.setMaxLines(2);
         tvOutDir.setPadding(0, dp(4), dp(8), 0);
@@ -4518,7 +4540,104 @@ public class MainActivity extends Activity {
         kvRow(card2, "识图资源库", "19 个模板", true);
         c.addView(card2);
 
+        /* ===== 外观：主题模式（跟随系统 / 浅色 / 深色）=====
+           只换界面配色，跑图流程与取色判定一点都不碰 */
+        TextView g3 = new TextView(this);
+        g3.setText("外观");
+        g3.setTextSize(11);
+        g3.setTextColor(C_SUB);
+        g3.setPadding(dp(4), dp(16), 0, dp(6));
+        c.addView(g3);
+
+        LinearLayout card3 = card();
+        LinearLayout thRow = new LinearLayout(this);
+        thRow.setOrientation(LinearLayout.HORIZONTAL);
+        thRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView thT = rowTitle("主题模式");
+        thRow.addView(thT, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        tvThemeVal = new TextView(this);
+        tvThemeVal.setTextSize(11);
+        tvThemeVal.setTextColor(C_SUB);
+        thRow.addView(tvThemeVal);
+        card3.addView(thRow);
+        card3.addView(themeSeg());
+        c.addView(card3);
+
         return sv;
+    }
+
+    /** 一排三段：跟随系统 / 浅色 / 深色（选中那段是主色胶囊 + 反色字） */
+    private View themeSeg() {
+        final String[] TN = {"跟随系统", "浅色", "深色"};
+        final int cur = Theme.mode;
+
+        LinearLayout track = new LinearLayout(this);
+        track.setOrientation(LinearLayout.HORIZONTAL);
+        int pad = dp(3);
+        track.setPadding(pad, pad, pad, pad);
+        GradientDrawable tg = new GradientDrawable();
+        tg.setCornerRadius(dp(22));
+        tg.setColor(C_TRACK);
+        track.setBackground(tg);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.setMargins(0, dp(10), 0, 0);
+        track.setLayoutParams(tlp);
+
+        final TextView[] seg = new TextView[3];
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            TextView v = new TextView(this);
+            v.setText(TN[i]);
+            v.setTextSize(13);
+            v.setGravity(Gravity.CENTER);
+            v.setPadding(0, dp(9), 0, dp(9));
+            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) vlp.setMargins(pad, 0, 0, 0);
+            v.setLayoutParams(vlp);
+            v.setOnClickListener(x -> pickTheme(idx));
+            seg[i] = v;
+            track.addView(v);
+        }
+        paintThemeSeg(seg, cur);
+        if (tvThemeVal != null) tvThemeVal.setText(TN[cur]);
+        return track;
+    }
+
+    private void paintThemeSeg(TextView[] seg, int cur) {
+        if (seg == null) return;
+        for (int i = 0; i < seg.length; i++) {
+            boolean on = i == cur;
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(18));
+            g.setColor(on ? C_MAIN : 0x00000000);
+            seg[i].setBackground(g);
+            seg[i].setTextColor(on ? Theme.onPrimary() : C_TEXT);
+            seg[i].setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+        }
+    }
+
+    private void pickTheme(int mode) {
+        if (mode == Theme.mode) return;
+        getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                .putInt(Theme.KEY, mode).apply();
+        VdService.logS("外观：主题模式改成 " + new String[]{"跟随系统", "浅色", "深色"}[mode]
+                + "（只换界面配色，不影响任务）");
+        Theme.load(this);
+        recreate();   /* 重建界面，把新色板套上去 */
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration cfg) {
+        super.onConfigurationChanged(cfg);
+        /* 选了「跟随系统」时，系统深浅一变就立刻跟着换（不用重开 App） */
+        if (Theme.mode == Theme.FOLLOW) {
+            boolean was = Theme.dark;
+            Theme.load(this);
+            if (Theme.dark != was) recreate();
+        }
     }
 
     private void refreshSettings() {
@@ -4655,10 +4774,10 @@ public class MainActivity extends Activity {
         if (active) {
             btnStart.setText("停止任务");
             btnStart.setTextColor(C_BAD);
-            g.setColor(0xFFE7E1E3);
+            g.setColor(Theme.c(0xFFE7E1E3));
         } else {
             btnStart.setText("开始任务");
-            btnStart.setTextColor(Color.WHITE);
+            btnStart.setTextColor(Theme.onPrimary());
             g.setColor(C_MAIN);
         }
         btnStart.setBackground(g);
@@ -4798,7 +4917,7 @@ public class MainActivity extends Activity {
         TextView vl = new TextView(this);
         vl.setText(v);
         vl.setTextSize(big ? 11 : 12);
-        vl.setTextColor(big ? 0xFF787276 : C_SUB);
+        vl.setTextColor(big ? Theme.c(0xFF787276) : C_SUB);
         r.addView(vl);
         parent.addView(r);
         return vl;
