@@ -53,7 +53,9 @@ public class RemoteActivity extends Activity {
         ilp.leftMargin = dp(8);
         root.addView(tvInfo, ilp);
 
-        /* 右下角：相机 + 退出全屏 */
+        /* 左下角：相机 + 退出全屏。
+           原来放右下角，正好压住游戏右边的按钮（目録、出陣、右下的战斗/行军键），
+           点不到、也不好点，所以整排挪到左下角（用户 2026-12-26 要求）。 */
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         int sz = dp(52);
@@ -72,9 +74,9 @@ public class RemoteActivity extends Activity {
         LinearLayout.LayoutParams szLp2 = new LinearLayout.LayoutParams(sz, sz);
         szLp2.setMargins(dp(12), 0, 0, 0);
         bar.addView(exit, szLp2);
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
         blp.bottomMargin = dp(22);
-        blp.rightMargin = dp(22);
+        blp.leftMargin = dp(22);
         root.addView(bar, blp);
 
         setContentView(root);
