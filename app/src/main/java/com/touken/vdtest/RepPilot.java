@@ -234,19 +234,28 @@ public class RepPilot {
                     + "，跟参数一致 → 不动它");
             return;
         }
-        tapB(core, TICKET_X, TICKET_Y);
-        sleep(700);
-        dt("  ↳ 加速符「使う」原来" + (on ? "已勾上" : "没勾") + " → 按参数点一下 ("
-                + TICKET_X + "," + TICKET_Y + ")" + (want ? "，改成用加速" : "，改成不用加速"));
-        Bitmap g2 = core.snapshot();
-        if (g2 != null) {
+        dt("  ↳ 加速符「使う」原来" + (on ? "已勾上" : "没勾") + " → 按参数改成"
+                + (want ? "用加速" : "不用加速"));
+        /* 那一小格真机上点一次经常没吃住，换三个落点补点到效果出来为止（最多 3 次） */
+        int[][] tries = {{TICKET_X, TICKET_Y}, {TICKET_X + 6, TICKET_Y - 6}, {TICKET_X + 13, TICKET_Y + 2}};
+        boolean now = on;
+        for (int t = 0; t < tries.length; t++) {
+            tapB(core, tries[t][0], tries[t][1]);
+            sleep(800);
+            Bitmap g2 = core.snapshot();
+            if (g2 == null) { sleep(300); continue; }
             int c2 = px(g2, TICKET_X, TICKET_Y);
             g2.recycle();
-            int r2 = (c2 >> 16) & 0xff;
-            int g3 = (c2 >> 8) & 0xff, b2 = c2 & 0xff;
-            boolean now = r2 > 140 && g3 < 110 && b2 < 110;
-            dt("  ↳ 复测：「使う」现在" + (now ? "已勾上" : "没勾") + (now == want ? " ✔" : " ✘（没点成）"));
+            int r2 = (c2 >> 16) & 0xff, g3 = (c2 >> 8) & 0xff, b2 = c2 & 0xff;
+            now = r2 > 140 && g3 < 110 && b2 < 110;
+            dt(String.format(Locale.US,
+                    "  ↳ 加速符第 %d 次点 (%d,%d) → 复测像素 (%d,%d,%d)，现在%s%s",
+                    t + 1, tries[t][0], tries[t][1], r2, g3, b2,
+                    now ? "已勾上" : "没勾", now == want ? " ✔" : ""));
+            if (now == want) break;
         }
+        if (now != want) dt("  ↳ ⚠ 加速符没勾成（参数要求" + (want ? "用" : "不用")
+                + "加速）→ 这一把照不加速修，不中断手入");
     }
 
     /**
@@ -283,8 +292,7 @@ public class RepPilot {
                     + "）→ 这一把放弃，已存图");
             return 0;
         }
-        dt("  ↳ 已进「手入刀剣男士選択」，先按参数处理加速符");
-        setTicket(core, ticket);
+        dt("  ↳ 已进「手入刀剣男士選択」（加速符等选中这把刀之后再勾，未选中时那格点不动）");
 
         int ml = minLevel(mask);
         for (int round = 0; round <= MAX_SWIPE; round++) {
@@ -320,7 +328,9 @@ public class RepPilot {
                     dt("  ！两下都没选中（手入開始 还是灰的）→ 这一把放弃");
                     return 0;
                 }
-                dt("  ↳ 选中了：手入開始 已变蓝 (23,85,180) → 点它 (" + START_X + "," + START_Y + ")");
+                dt("  ↳ 选中了：手入開始 已变蓝 (23,85,180)");
+                setTicket(core, ticket);
+                dt("  ↳ 点「手入開始」(" + START_X + "," + START_Y + ")");
                 tapB(core, START_X, START_Y);
                 sleep(1600);
                 return 1;
