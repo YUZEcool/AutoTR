@@ -1070,10 +1070,22 @@ public class Pilot {
                         && SORTIE_CNT >= 1 && REP_DONE_ROUND != SORTIE_CNT) {
                     REP_DONE_ROUND = SORTIE_CNT;
                     dt(cb, "  ↳ 第 " + (SORTIE_CNT + 1) + " 次出陣前插手入（已出陣 " + SORTIE_CNT
-                            + " 次，停在「" + page + "」、还没选图）");
+                            + " 次，" + ("本丸".equals(page) ? "回到本丸这一刻、还没点目録" : "停在「" + page + "」")
+                            + "）→ 先修，修完再出陣");
                     VdService.cardLine("sortie", "第 " + (SORTIE_CNT + 1) + " 次出陣前手入");
-                    RepPilot.run(core, REP_COUNT, REP_STATES, REP_TICKET);
-                    dt(cb, "  ↳ 手入结束 → 归位（目録 → 出陣），接原来的选时代/选地图流程");
+                    boolean repOk = RepPilot.run(core, REP_COUNT, REP_STATES, REP_TICKET);
+                    if (!running) {
+                        dt(cb, "  ↳ 手入途中你点了停止 → 不再归位、不再出陣");
+                        break;
+                    }
+                    if (!repOk) {
+                        /* 手入没跑通（没进部屋、识别不到等，画面已存图）：按规则停手，绝不当作修完接着出陣 */
+                        dt(cb, "  ↳ 手入没跑通（已存图）→ 停在这里等你确认，不接着出陣");
+                        VdService.cardLine("sortie", "手入没跑通 → 停手");
+                        endReason = "手入没跑通（已存图），先停下";
+                        break;
+                    }
+                    dt(cb, "  ↳ 手入已完成 → 归位（目録 → 出陣），接原来的选时代/选地图流程");
                     homeToSortie(core, tpls, cb);
                     continue;
                 }
