@@ -323,6 +323,8 @@ public class Pilot {
         NODES_FULL = null;
         CALIB_TRIES = 0;
         NODES_LOOSE = false;
+        NEWMAP_DUMPED = false;
+        CALIB_FAIL_SHOT = 0;
         SORTIE_CNT = 0;
         REP_DONE_ROUND = -1;
         PTS_TOTAL = 0;
@@ -1472,6 +1474,32 @@ public class Pilot {
     static int CALIB_TRIES = 0;
     /** 这张图的节点表是不是靠「小图放宽」标出来的（小图旗子更小，旗子阈值要跟着降） */
     static boolean NODES_LOOSE = false;
+    /** 这张图是否已经存过「进图首帧原图」 */
+    static boolean NEWMAP_DUMPED = false;
+    /** 这张图标定失败已经存了几张原图（最多 2 张，避免刷屏） */
+    static int CALIB_FAIL_SHOT = 0;
+
+    private static String stampNow() {
+        return new java.text.SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US)
+                .format(new java.util.Date());
+    }
+
+    /** 把一帧原样存到 maps/（原生分辨率，只压 JPEG），返回路径；失败返回 null */
+    private static String dumpFrame(Bitmap f, String name) {
+        if (f == null) return null;
+        String dir = VdCore.OUT_DIR + "/maps";
+        String path = dir + "/" + name + ".jpg";
+        try {
+            new File(dir).mkdirs();
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(path);
+            f.compress(Bitmap.CompressFormat.JPEG, 95, fo);
+            fo.close();
+            pruneMapDumps(dir, null);
+            return path;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
     /** 本轮出陣的时刻，卡片上算「这一轮用了多久」 */
     static long roundT0 = 0;
     /** 出陣前读到的最低気力（读不出就是 -1），卡片上用「气力最低 X」显示 */
@@ -1653,9 +1681,21 @@ public class Pilot {
         double[][] nd = (double[][]) r[0];
         String desc = (String) r[1];
         NODES_LOOSE = desc != null && desc.startsWith("小图放宽标定");
+        if (MAP_DUMP && !NEWMAP_DUMPED) {
+            NEWMAP_DUMPED = true;
+            String p0 = dumpFrame(f, "map_" + stampNow());
+            if (p0 != null) dt(cb, "  ↳ 进图首帧已存：" + p0);
+        }
         dt(cb, "===== 地图标定（全屏地图，第 " + CALIB_TRIES + " 次尝试）：" + desc);
         if (nd == null || nd.length < 5) {
             dt(cb, "  ↳ 标定失败：这一帧没认出足够节点 → 本次不判点（重试上限 5 次）");
+            /* 标不出节点就把这一帧原样存下来（原生分辨率、只压 JPEG），
+               你把这批图发给我，我就按图给这张图写好节点预设，下次进图不用再猜。 */
+            if (MAP_DUMP && CALIB_FAIL_SHOT < 2) {
+                CALIB_FAIL_SHOT++;
+                String p = dumpFrame(f, "map_nofit_" + stampNow());
+                if (p != null) dt(cb, "  ↳ 这张图标不出来，已存原图：" + p + "（发给我就能给这张图做预设）");
+            }
             return false;
         }
         NODES_FULL = nd;
