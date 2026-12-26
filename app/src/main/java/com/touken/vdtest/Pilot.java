@@ -1671,25 +1671,43 @@ public class Pilot {
         return true;
     }
 
-    /** 每张图各自的一份预设：节点表 + 旗子→节点偏移。没量过的图（八幡寺、8-4 等）一律按原样走 */
+    /** 每张图各自的一份预设：节点表 + 旗子→节点偏移 */
     static class MapPreset {
-        final double[][] nodes;   /* 节点表：[x/W, y/H, 1紫 2红 3绿 4白]，只收紫/红这类战斗点 */
+        final double[][] nodes;   /* 节点表：[x/W, y/H, 1紫 2红 3绿 4白] */
         final double kx, ky;      /* 旗子→节点偏移（以旗子模板宽 60、高 92 为单位） */
         MapPreset(double[][] nodes, double kx, double ky) {
             this.nodes = nodes; this.kx = kx; this.ky = ky;
         }
     }
 
+    /**
+     * 预设按「来源｜区域｜编号」分开存，互不套用：
+     *   部队出阵：部隊｜過去｜1-1 ／ 部隊｜異去｜1-1（同名地图也不共用一份）
+     *   限时活动：活動｜陸地連隊戦｜超難｜4（活动图另有自己一套，现在按残敵数计，不走这张表）
+     */
+    static java.util.Map<String, MapPreset> PRESETS = new java.util.HashMap<>();
+
+    static {
+        /* 1-1 函館（過去）：两帧真帧量出来的 3 个战斗点（2 紫 + 1 红），旗子偏移 (0.53 宽, 0.86 高) */
+        PRESETS.put("部隊|過去|1-1", new MapPreset(new double[][]{
+                {1210.0 / 2772, 746.0 / 1280, 1},
+                {1625.0 / 2772, 936.0 / 1280, 1},
+                {1939.0 / 2772, 531.0 / 1280, 2},
+        }, 0.53, 0.86));
+    }
+
+    /** 部队出阵这张图的键：部隊｜過去/異去｜时代-地图 */
+    static String sortieKey() {
+        return "部隊|" + (MODE == 1 ? "異去" : "過去") + "|" + (ERA + 1) + "-" + (MAP + 1);
+    }
+
+    /** 活动图的键：活動｜活动名｜难度｜第几张（活动模块自己用，跟部队出阵的表分开） */
+    static String eventKey(String act, String diff, int stage) {
+        return "活動|" + act + "|" + diff + "|" + stage;
+    }
+
     static MapPreset preset() {
-        if (ERA == 0 && MAP == 0) {
-            /* 1-1 函館：真帧两帧量出来的 3 个战斗点（2 紫 + 1 红），偏移 (0.53 宽, 0.86 高) */
-            return new MapPreset(new double[][]{
-                    {1210.0 / 2772, 746.0 / 1280, 1},
-                    {1625.0 / 2772, 936.0 / 1280, 1},
-                    {1939.0 / 2772, 531.0 / 1280, 2},
-            }, 0.53, 0.86);
-        }
-        return null;
+        return PRESETS.get(sortieKey());
     }
 
     static double[] flagOffset() {
@@ -1716,7 +1734,7 @@ public class Pilot {
             NODES_LOOSE = true;
             int np = 0, nr = 0;
             for (double[] d : pre.nodes) { if (d[2] == 1) np++; else if (d[2] == 2) nr++; }
-            dt(cb, "===== 地图标定：这张图用预设（" + pre.nodes.length + " 个战斗点：紫 " + np + "、红 " + nr
+            dt(cb, "===== 地图标定：这张图用预设 " + sortieKey() + "（" + pre.nodes.length + " 个战斗点：紫 " + np + "、红 " + nr
                     + "；旗子偏移 " + String.format(Locale.US, "%.2f/%.2f", pre.kx, pre.ky) + "），不现场扫");
             if (MAP_DUMP && !NEWMAP_DUMPED) {
                 NEWMAP_DUMPED = true;
