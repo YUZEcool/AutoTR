@@ -322,6 +322,7 @@ public class Pilot {
            计点会偏；而且之前那 5 次重试次数不清零，失败过一次就再也不会标定。 */
         NODES_FULL = null;
         CALIB_TRIES = 0;
+        NODES_LOOSE = false;
         SORTIE_CNT = 0;
         REP_DONE_ROUND = -1;
         PTS_TOTAL = 0;
@@ -915,9 +916,18 @@ public class Pilot {
                 if ("戦闘結果".equals(page) && pageHits == 1 && !battlePageDone) {
                     battlePageDone = true;
                     battleSeen++;
-                    PT_DONE++;
-                    ptNodes.append(ptNodes.length() == 0 ? "" : ",").append("K" + PT_DONE);
-                    dt(cb, "  ↳ 战斗点判定（按结算页计）：本轮第 " + PT_DONE + " 个战斗点（上限 " + PT_GOAL + "）");
+                    /* 战斗点的主判据仍然是「旗子停到节点上」（每进一张新图自己标定节点）。
+                       只有这张图标定失败（节点表没建出来）时，才退一步用结算页计点，
+                       保证换到任何图都不至于一个点都不计。 */
+                    if (NODES_FULL == null || NODES_FULL.length < 5) {
+                        PT_DONE++;
+                        ptNodes.append(ptNodes.length() == 0 ? "" : ",").append("R" + PT_DONE);
+                        dt(cb, "  ↳ 战斗点判定（这张图没标出节点 → 按结算页兜底计）：本轮第 " + PT_DONE
+                                + " 个战斗点（上限 " + PT_GOAL + "）");
+                    } else {
+                        dt(cb, "  ↳ 结算页核对：看到第 " + battleSeen + " 次「戦闘結果」，"
+                                + "战斗点仍按旗子落点计（当前已计 " + PT_DONE + " 个）");
+                    }
                 }
 
                 /* 游戏机制：队长在战斗中被判重傷，会直接强制撤退回本丸，不经过帰城结算页。
@@ -1460,6 +1470,8 @@ public class Pilot {
     /** 全屏地图的节点表（85x44 横放圆角菱形）与小地图的节点表（28x30 圆形）；null = 还没标定 */
     static double[][] NODES_FULL = null;
     static int CALIB_TRIES = 0;
+    /** 这张图的节点表是不是靠「小图放宽」标出来的（小图旗子更小，旗子阈值要跟着降） */
+    static boolean NODES_LOOSE = false;
     /** 本轮出陣的时刻，卡片上算「这一轮用了多久」 */
     static long roundT0 = 0;
     /** 出陣前读到的最低気力（读不出就是 -1），卡片上用「气力最低 X」显示 */
@@ -1559,13 +1571,15 @@ public class Pilot {
         if (f == null) return false;
         Matcher.Hit h = bestHit(Matcher.allIn(f, FLAG_FULL, S, 0, 0, 1, 1));
         double score = h == null ? -1 : h.score;
-        if (h == null || score < 0.75) {
+        /* 小图（节点是放宽尺寸标出来的）旗子画得更小、匹配分天然偏低，阈值跟着放到 0.60 */
+        double th = NODES_LOOSE ? 0.60 : 0.75;
+        if (h == null || score < th) {
             long nowF = System.currentTimeMillis();
             if (score >= 0.55 && nowF - flagLogAt > 2000) {
                 flagLogAt = nowF;
                 dt(cb, String.format(Locale.US,
-                        "  ↳ 地图：看到疑似旗子 %.3f（未达 0.75，先不判战斗点）@(%d,%d)",
-                        score, h == null ? -1 : h.cx(), h == null ? -1 : h.cy()));
+                        "  ↳ 地图：看到疑似旗子 %.3f（未达 %.2f，先不判战斗点）@(%d,%d)",
+                        score, th, h == null ? -1 : h.cx(), h == null ? -1 : h.cy()));
             }
             return false;
         }
@@ -1638,6 +1652,7 @@ public class Pilot {
         Object[] r = detectNodes(f);
         double[][] nd = (double[][]) r[0];
         String desc = (String) r[1];
+        NODES_LOOSE = desc != null && desc.startsWith("小图放宽标定");
         dt(cb, "===== 地图标定（全屏地图，第 " + CALIB_TRIES + " 次尝试）：" + desc);
         if (nd == null || nd.length < 5) {
             dt(cb, "  ↳ 标定失败：这一帧没认出足够节点 → 本次不判点（重试上限 5 次）");
@@ -1835,28 +1850,38 @@ public class Pilot {
      * 小地图（行軍页右上那块）只在战斗结束后才出现、位置又滞后，不参与任何判定，这里不做。
      * 返回 {double[][]{x,y,色}, 说明}；依次按尺寸、长宽比、填充率过滤，避免把按钮/文字/徽标当节点。
      */
+    /* 每进一张新图都自己标一次：先按「大图」那套尺寸找节点；找不到（小图节点小、间距宽）
+       就自动放宽尺寸和聚簇半径再标一次，标出来的节点表只用内存里这份，不写死任何一张图。 */
     private static Object[] detectNodes(Bitmap f) {
+        Object[] strict = detectNodesTuned(f, 0.0180, 0.0450, 0.0090, 0.0260, 1.20, 2.80, 0.45, 0.12, 5);
+        if (strict[0] != null) return strict;
+        Object[] loose = detectNodesTuned(f, 0.0090, 0.0500, 0.0045, 0.0300, 1.00, 3.40, 0.32, 0.30, 4);
+        if (loose[0] != null) return new Object[]{loose[0], "小图放宽标定：" + loose[1]};
+        return new Object[]{null, "大小两套尺寸都没标出节点（" + strict[1] + " ／ " + loose[1] + "）"};
+    }
+
+    private static Object[] detectNodesTuned(Bitmap f, double szLo, double szHi, double thLo, double thHi,
+                                            double arLo, double arHi, double fill, double link, int minCnt) {
         int W = f.getWidth(), H = f.getHeight(), total = W * H;
         int[] px = new int[total];
         f.getPixels(px, 0, W, 0, 0, W, H);
         byte[] cls = new byte[total];
         for (int i = 0; i < total; i++) cls[i] = clsOf(px[i]);
-        int loW = (int) Math.round(0.0180 * W), hiW = (int) Math.round(0.0450 * W);
-        int loH = (int) Math.round(0.0090 * W), hiH = (int) Math.round(0.0260 * W);
-        double arMin = 1.20, arMax = 2.80, fillMin = 0.45;
+        int loW = (int) Math.round(szLo * W), hiW = (int) Math.round(szHi * W);
+        int loH = (int) Math.round(thLo * W), hiH = (int) Math.round(thHi * W);
+        double arMin = arLo, arMax = arHi, fillMin = fill;
         int rx0 = 0, ry0 = 0, rx1 = W, ry1 = H;
         int[] stack = new int[1 << 20];
         List<double[]> cand = new ArrayList<>();
         scanBlobs(cls, W, H, loW, hiW, loH, hiH, arMin, arMax, fillMin, stack, cand, true, rx0, ry0, rx1, ry1);
         List<double[]> keep = cand;
-        if (keep.size() < 5) {
+        if (keep.size() < minCnt) {
             return new Object[]{null, "彩色节点太少（" + keep.size() + " 个），不像一张完整地图"};
         }
         /* 全屏地图：单链聚合，取最密的一簇（排掉界面上的彩色按钮/文字） */
         int n = keep.size();
         int[] grp = new int[n];
         for (int i = 0; i < n; i++) grp[i] = i;
-        double link = 0.12;
         for (int i = 0; i < n; i++) {
             for (int j = i + 1; j < n; j++) {
                 if (Math.hypot(keep.get(i)[0] - keep.get(j)[0], keep.get(i)[1] - keep.get(j)[1]) < link) {
@@ -1875,7 +1900,7 @@ public class Pilot {
         }
         List<double[]> best = null;
         for (List<double[]> g : gs.values()) if (best == null || g.size() > best.size()) best = g;
-        if (best == null || best.size() < 5) {
+        if (best == null || best.size() < minCnt) {
             return new Object[]{null, "节点没聚成一片（最大一簇 " + (best == null ? 0 : best.size()) + " 个）"};
         }
         double x0 = 1, y0 = 1, x1 = 0, y1 = 0;
