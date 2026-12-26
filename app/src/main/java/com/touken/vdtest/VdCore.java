@@ -479,14 +479,24 @@ public class VdCore {
         }
     }
 
-    /** 设置页显示用：整个输出目录下有几个文件、几张贴图、共多大（递归统计，跳过节流的 .nomedia） */
+    /**
+     * 设置页显示用：缓存里（log/、shot/、maps/ 和目录根下散着的文件）有几个文件、几张贴图、共多大。
+     * 模板/、模板底图/ 是资源不算缓存，流程.txt 是配置，都不计入 —— 否则清完缓存还显示一堆文件和 png，
+     * 看着像没清干净。跳过节流的 .nomedia。
+     */
     public String cacheStat() {
         if (!shizukuReady()) return "Shizuku 未连接";
         try {
+            /* 只数「缓存」：log/、shot/、maps/ 里的文件，加上目录根下散着的文件（流程.txt 是配置，不算）。
+               模板/、模板底图/ 是资源，压根不进这几个目录，所以自然不会被算进来。 */
             String cmd = "D='" + OUT_DIR + "'; "
-                    + "n=$(find \"$D\" -type f ! -name '.nomedia' 2>/dev/null | wc -l); "
-                    + "m=$(find \"$D\" -type f -name '*.png' ! -name '.nomedia' 2>/dev/null | wc -l); "
-                    + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
+                    + "n=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" -type f 2>/dev/null; "
+                    + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' 2>/dev/null; } | wc -l); "
+                    + "m=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" -type f -name '*.png' 2>/dev/null; "
+                    + "find \"$D\" -maxdepth 1 -type f -name '*.png' 2>/dev/null; } | wc -l); "
+                    + "sz=$({ du -sk \"$D/log\" \"$D/shot\" \"$D/maps\" 2>/dev/null; "
+                    + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' -exec du -sk {} + 2>/dev/null; } "
+                    + "| awk '{a+=$1} END{print a+0}'); "
                     + "echo \"STAT:$n:$m:$sz\"";
             String r = sh(cmd);
             if (r == null) return "读取失败";
