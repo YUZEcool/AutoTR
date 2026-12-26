@@ -154,6 +154,9 @@ public class MainActivity extends Activity {
     /* 当前所在的主页签（0首页/1任务/2设置）与任务页内分页，重建界面时接着停在同一屏 */
     private static int lastNav = 0;
     private static int lastMainTab = 0;
+    /* 重建界面前先把三页的滚动位置记下来，重建完原地滚回去（-1 = 不用恢复） */
+    private static final int[] PEND_SCROLL = {-1, -1, -1};
+    private ScrollView svHome, svSettings;
 
     private LinearLayout cfgEntryCard;
     private TextView cfgEntryText;
@@ -756,6 +759,16 @@ public class MainActivity extends Activity {
         });
         switchNav(wantNav >= 0 && wantNav < navPages.size() ? wantNav : 0);
         if (wantNav == 1 && wantMain >= 0 && wantMain < 4) switchMain(wantMain);
+
+        /* 换主题重建界面时，把原来那一页的滚动位置照着滚回去，别跳回顶端 */
+        final int yHome = PEND_SCROLL[0], yLog = PEND_SCROLL[1], ySet = PEND_SCROLL[2];
+        PEND_SCROLL[0] = PEND_SCROLL[1] = PEND_SCROLL[2] = -1;
+        final ScrollView sH = svHome, sS = svSettings, sL = logScroll;
+        root.post(() -> {
+            if (yHome >= 0 && sH != null) sH.scrollTo(0, yHome);
+            if (yLog >= 0 && sL != null) sL.scrollTo(0, yLog);
+            if (ySet >= 0 && sS != null) sS.scrollTo(0, ySet);
+        });
         return root;
     }
 
@@ -815,6 +828,7 @@ public class MainActivity extends Activity {
 
     private View pageHome() {
         ScrollView sv = new ScrollView(this);
+        svHome = sv;
         sv.setBackgroundColor(C_BG);
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
@@ -4367,6 +4381,7 @@ public class MainActivity extends Activity {
 
     private View pageSettings() {
         ScrollView sv = new ScrollView(this);
+        svSettings = sv;
         sv.setBackgroundColor(C_BG);
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
@@ -4624,6 +4639,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 重建界面之前先把当前位置（页签 + 滚动）全部记下来 */
+    private void rememberScroll() {
+        PEND_SCROLL[0] = svHome == null ? -1 : svHome.getScrollY();
+        PEND_SCROLL[1] = logScroll == null ? -1 : logScroll.getScrollY();
+        PEND_SCROLL[2] = svSettings == null ? -1 : svSettings.getScrollY();
+    }
+
     private void pickTheme(int mode) {
         if (mode == Theme.mode) return;
         getSharedPreferences(PREF, MODE_PRIVATE).edit()
@@ -4631,7 +4653,8 @@ public class MainActivity extends Activity {
         VdService.logS("外观：主题模式改成 " + new String[]{"跟随系统", "浅色", "深色"}[mode]
                 + "（只换界面配色，不影响任务）");
         Theme.load(this);
-        recreate();   /* 重建界面，把新色板套上去 */
+        rememberScroll();
+        recreate();   /* 重建界面，把新色板套上去（页签和滚动位置都接回去） */
     }
 
     @Override
@@ -4641,7 +4664,10 @@ public class MainActivity extends Activity {
         if (Theme.mode == Theme.FOLLOW) {
             boolean was = Theme.dark;
             Theme.load(this);
-            if (Theme.dark != was) recreate();
+            if (Theme.dark != was) {
+                rememberScroll();
+                recreate();
+            }
         }
     }
 
