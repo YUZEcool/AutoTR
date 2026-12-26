@@ -31,6 +31,8 @@ public class RepPilot {
     /* 手入部屋四个位 */
     private static final int SLOT_X = 1020;
     private static final int[] SLOT_Y = {370, 610, 850, 1090};
+    /** 补点空位时换三个落点（真机上有过一下没反应的情况） */
+    private static final int[] ATTEMPT_X = {1060, 985};
     private static final int SLOT_BLOCK_X0 = 785, SLOT_BLOCK_X1 = 1255, SLOT_HALF = 86;
     private static final int TIME_X0 = 1315, TIME_X1 = 1448, TIME_HALF = 40;
     private static final double EMPTY_RATIO = 0.50;
@@ -82,6 +84,28 @@ public class RepPilot {
         return tot == 0 ? 0 : (double) cnt / tot;
     }
 
+    /** 选刀页头顶那条「手入刀剣男士選択」黑条：真帧量下来黑占比 0.82，部屋同位置是 0.00 */
+    private static double dark60Ratio(Bitmap f, int x0, int x1, int y0, int y1) {
+        int w = f.getWidth(), h = f.getHeight();
+        int cnt = 0, tot = 0;
+        for (int y = y0; y < y1; y += 2) {
+            int py = (int) ((long) y * h / BASE_H);
+            for (int x = x0; x < x1; x += 2) {
+                int c = f.getPixel((int) ((long) x * w / BASE_W), py);
+                int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+                tot++;
+                if (r < 60 && g < 60 && b < 60) cnt++;
+            }
+        }
+        return tot == 0 ? 0 : (double) cnt / tot;
+    }
+
+    /** 是不是「手入刀剣男士選択」这一页：头顶黑条为主判据，行按钮条作并集 */
+    private static boolean isSelPage(Bitmap f) {
+        return dark60Ratio(f, TITLE_BAR_X0, TITLE_BAR_X1, TITLE_BAR_Y0, TITLE_BAR_Y1) >= 0.45
+                || findRows(f).length >= 2;
+    }
+
     private static boolean isRoom(Bitmap f) {
         for (int yc : SLOT_Y) {
             if (darkRatio(f, TIME_X0, TIME_X1, yc - TIME_HALF, yc + TIME_HALF) < ROOM_RATIO) return false;
@@ -104,6 +128,9 @@ public class RepPilot {
         }
         return false;
     }
+
+    private static final int TITLE_BAR_X0 = 516, TITLE_BAR_X1 = 988;
+    private static final int TITLE_BAR_Y0 = 216, TITLE_BAR_Y1 = 272;
 
     private static int[] findRows(Bitmap f) {
         int n = 0;
@@ -226,20 +253,34 @@ public class RepPilot {
      * 选刀页里挑一条并点开修。
      * @return 1=已开修（手入開始 点过） 2=这份名单里没有匹配（或已滑过目标伤情） 0=操作失败
      */
-    private static int pickOne(VdCore core, int mask, boolean ticket) {
-        /* 等选刀页：x=2100 这一列能扫出 ≥2 条按钮 */
+    private static int pickOne(VdCore core, int mask, boolean ticket, int slotY) {
+        /* 等选刀页：头顶黑条（主）＋行按钮条（辅）。没开就补点空位，最多点 3 次。
+           真机上出现过「点了一下空位画面没反应」的情况，所以这里不再一点就放弃。 */
         boolean opened = false;
-        for (int i = 0; i < 12; i++) {
-            Bitmap f = core.snapshot();
-            if (f != null) {
-                int[] rows = findRows(f);
-                f.recycle();
-                if (rows.length >= 2) { opened = true; break; }
+        double lastRatio = -1;
+        for (int attempt = 1; attempt <= 3 && !opened; attempt++) {
+            if (!Pilot.running) return 0;
+            if (attempt > 1) {
+                int tx = ATTEMPT_X[attempt - 2];
+                dt("  ↳ 第 " + attempt + " 次点空位 (" + tx + "," + slotY + ") 进选刀页");
+                tapB(core, tx, slotY);
             }
-            sleep(400);
+            long end = System.currentTimeMillis() + 4000;
+            while (System.currentTimeMillis() < end) {
+                if (!Pilot.running) return 0;
+                Bitmap f = core.snapshot();
+                if (f != null) {
+                    boolean ok = isSelPage(f);
+                    lastRatio = Math.round(dark60Ratio(f, TITLE_BAR_X0, TITLE_BAR_X1, TITLE_BAR_Y0, TITLE_BAR_Y1) * 100) / 100.0;
+                    f.recycle();
+                    if (ok) { opened = true; break; }
+                }
+                sleep(350);
+            }
         }
         if (!opened) {
-            dt("  ！点开空位后没等到选刀页（x=2100 扫不到按钮条）→ 这一把放弃");
+            dt("  ！连着 3 次点空位都没进「手入刀剣男士選択」（头顶黑条只到 " + lastRatio
+                    + "）→ 这一把放弃，已存图");
             return 0;
         }
         dt("  ↳ 已进「手入刀剣男士選択」，先按参数处理加速符");
@@ -354,7 +395,7 @@ public class RepPilot {
             dt("  ↳ 点第 " + (firstEmpty + 1) + " 位的空位 (" + SLOT_X + "," + SLOT_Y[firstEmpty] + ") 进选刀页");
             tapB(core, SLOT_X, SLOT_Y[firstEmpty]);
             sleep(1300);
-            int r = pickOne(core, mask, ticket);
+            int r = pickOne(core, mask, ticket, SLOT_Y[firstEmpty]);
             if (r == 1) {
                 done++;
                 dt("  ↳ 第 " + done + "/" + need + " 把已开修");

@@ -1296,6 +1296,7 @@ public class Pilot {
                     else if (endReason != null) head = "已停止：" + endReason;
                     else if (running) head = "已停止：跑到时间上限";
                     else head = "你点了停止";
+                    if ("sortie".equals(cc.key)) VdService.cardTitle(cc.key, sortieTitleFinal());
                     VdService.cardDone(cc.key, head + tail);
                 }
             } catch (Throwable ignored) {}
@@ -1572,6 +1573,13 @@ public class Pilot {
     }
 
     /** 出陣卡第一行：任务名 + 图号（過去/異去）+ 第几/共几轮（随轮数实时更新） */
+    /** 收卡片时用的标题：轮数和「完成 N 轮」用同一个计数器，避免上面写 1/2、下面写完成 2 轮 */
+    static String sortieTitleFinal() {
+        String t = "部队出阵 · " + (ERA + 1) + "-" + (MAP + 1) + (MODE == 1 ? "（異去）" : "（過去）");
+        if (LOOP_TIMES <= 0) return t + " · 已刷 " + ROUND_DONE + " 轮";
+        return t + " · 第 " + Math.min(ROUND_DONE, LOOP_TIMES) + "/" + LOOP_TIMES + " 轮";
+    }
+
     static String sortieTitle() {
         String t = "部队出阵 · " + (ERA + 1) + "-" + (MAP + 1) + (MODE == 1 ? "（異去）" : "（過去）");
         if (LOOP_TIMES <= 0) return t + " · 一直刷";
