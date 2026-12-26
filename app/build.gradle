@@ -8,8 +8,8 @@ android {
         applicationId "com.touken.vdtest"
         minSdk 30
         targetSdk 33
-        versionCode 361
-        versionName "0.346"
+        versionCode 362
+        versionName "0.347"
     }
 
     /* 固定签名：不用系统自动生成的 debug key，避免环境重装后签名悄悄变掉 */

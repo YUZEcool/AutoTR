@@ -4526,6 +4526,26 @@ public class MainActivity extends Activity {
         card1.addView(mapRow);
         c.addView(card1);
 
+        /* ===== 外观：主题模式（跟随系统 / 浅色 / 深色）=====
+           只换界面配色，跑图流程与取色判定一点都不碰 */
+        TextView g3 = new TextView(this);
+        g3.setText("外观");
+        g3.setTextSize(11);
+        g3.setTextColor(C_SUB);
+        g3.setPadding(dp(4), dp(16), 0, dp(6));
+        c.addView(g3);
+
+        LinearLayout card3 = card();
+        LinearLayout thRow = new LinearLayout(this);
+        thRow.setOrientation(LinearLayout.HORIZONTAL);
+        thRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView thT = rowTitle("主题模式");
+        thRow.addView(thT, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        card3.addView(thRow);
+        card3.addView(themeSeg());
+        c.addView(card3);
+
         TextView g2 = new TextView(this);
         g2.setText("关于");
         g2.setTextSize(11);
@@ -4564,26 +4584,6 @@ public class MainActivity extends Activity {
         card2.addView(divider());
         kvRow(card2, "识图资源库", "19 个模板", true);
         c.addView(card2);
-
-        /* ===== 外观：主题模式（跟随系统 / 浅色 / 深色）=====
-           只换界面配色，跑图流程与取色判定一点都不碰 */
-        TextView g3 = new TextView(this);
-        g3.setText("外观");
-        g3.setTextSize(11);
-        g3.setTextColor(C_SUB);
-        g3.setPadding(dp(4), dp(16), 0, dp(6));
-        c.addView(g3);
-
-        LinearLayout card3 = card();
-        LinearLayout thRow = new LinearLayout(this);
-        thRow.setOrientation(LinearLayout.HORIZONTAL);
-        thRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView thT = rowTitle("主题模式");
-        thRow.addView(thT, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        card3.addView(thRow);
-        card3.addView(themeSeg());
-        c.addView(card3);
 
         return sv;
     }
