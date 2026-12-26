@@ -273,7 +273,9 @@ public class EventPilot {
         int[] a = Fatigue.read(b, d, Fatigue.MODE_MAIN);
         int un = 0;
         for (int x : a) if (x < 0) un++;
-        if (un < 3) {
+        /* 队伍不满六把时，空位那几行本来就没有気力字，读成 -1 是正常的。
+           只要真正在场的刀里读出 ≥2 行，就算这份気力可用。 */
+        if (un <= 4) {
             v = a;
             VdService.detail("  ↳ 六行気力：" + Fatigue.show(a));
         } else {
@@ -281,7 +283,7 @@ public class EventPilot {
             int[] c = Fatigue.read(b, d2, Fatigue.MODE_RADAR);
             int un2 = 0;
             for (int x : c) if (x < 0) un2++;
-            if (un2 < 3) {
+            if (un2 <= 4) {
                 v = c;
                 VdService.detail("  ↳ 六行気力（雷达页几何）：" + Fatigue.show(c));
             } else {
