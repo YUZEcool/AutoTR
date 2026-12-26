@@ -172,6 +172,9 @@ public class MainActivity extends Activity {
 
     /* 设置页 */
     private TextView tvOutDir, tvCache;
+    /** 上一次算出来的「日志与截图」大小；换主题重搭界面时直接用它，避免占位字→真实值跳一下 */
+    private static String cacheStatCache = "日志与截图";
+    private boolean cacheStatBusy = false;
     private Switch swAutoClean;
     private TextView tvAutoCleanSub;
 
@@ -764,11 +767,20 @@ public class MainActivity extends Activity {
         final int yHome = PEND_SCROLL[0], yLog = PEND_SCROLL[1], ySet = PEND_SCROLL[2];
         PEND_SCROLL[0] = PEND_SCROLL[1] = PEND_SCROLL[2] = -1;
         final ScrollView sH = svHome, sS = svSettings, sL = logScroll;
-        root.post(() -> {
-            if (yHome >= 0 && sH != null) sH.scrollTo(0, yHome);
-            if (yLog >= 0 && sL != null) sL.scrollTo(0, yLog);
-            if (ySet >= 0 && sS != null) sS.scrollTo(0, ySet);
-        });
+        if (yHome >= 0 || yLog >= 0 || ySet >= 0) {
+            /* 在第一次绘制之前就滚好，不然会先画一帧顶部内容再跳过去（看着就是闪一下） */
+            root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    if (root.getViewTreeObserver().isAlive()) {
+                        root.getViewTreeObserver().removeOnPreDrawListener(this);
+                    }
+                    if (yHome >= 0 && sH != null) sH.scrollTo(0, yHome);
+                    if (yLog >= 0 && sL != null) sL.scrollTo(0, yLog);
+                    if (ySet >= 0 && sS != null) sS.scrollTo(0, ySet);
+                    return true;
+                }
+            });
+        }
         return root;
     }
 
@@ -4457,7 +4469,7 @@ public class MainActivity extends Activity {
         tvCache = new TextView(this);
         tvCache.setTextSize(11);
         tvCache.setTextColor(C_SUB);
-        tvCache.setText("日志与截图");
+        tvCache.setText(cacheStatCache);
         tvCache.setPadding(0, dp(3), 0, 0);
         cl.addView(ct);
         cl.addView(tvCache);
@@ -4692,13 +4704,21 @@ public class MainActivity extends Activity {
         if (tvOutDir != null) tvOutDir.setText(VdCore.OUT_DIR);
         refreshAutoCleanSub();
         if (tvCache == null) return;
-        tvCache.setText("日志与截图");
-        if (core == null) return;
+        /* 文字用缓存值直接顶上，等新结果回来只有在真的变了才改（不然换主题时会闪一下） */
+        tvCache.setText(cacheStatCache);
+        if (core == null || cacheStatBusy) return;
+        cacheStatBusy = true;
         new Thread(() -> {
-            String s;
-            try { s = core.cacheStat(); } catch (Throwable t) { s = ""; }
-            final String fs = s;
-            ui.post(() -> { if (tvCache != null && fs != null && !fs.isEmpty()) tvCache.setText(fs); });
+            String st;
+            try { st = core.cacheStat(); } catch (Throwable t) { st = ""; }
+            final String fs = st;
+            ui.post(() -> {
+                cacheStatBusy = false;
+                if (!fs.isEmpty() && !fs.equals(cacheStatCache)) {
+                    cacheStatCache = fs;
+                    if (tvCache != null) tvCache.setText(fs);
+                }
+            });
         }, "cache-stat").start();
     }
 
