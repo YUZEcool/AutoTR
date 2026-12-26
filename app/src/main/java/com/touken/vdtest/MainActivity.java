@@ -4646,15 +4646,35 @@ public class MainActivity extends Activity {
         PEND_SCROLL[2] = svSettings == null ? -1 : svSettings.getScrollY();
     }
 
+    /**
+     * 就地换色：不重建 Activity（recreate 会出来两个窗口叠一下、闪）。
+     * 只在同一个窗口里按新色板重搭一遍界面，重建前记下页签与滚动位置。
+     */
+    private void applyThemeInPlace() {
+        rememberScroll();
+        Theme.load(this);
+        usePalette();
+        paintSystemBars();
+
+        navPages.clear();
+        navIcons.clear();
+        navLabels.clear();
+        View newRoot = buildUi();
+        setContentView(newRoot);       /* 同一个窗口换内容，不会叠出两个设置页 */
+        try { attachPreview(); } catch (Throwable ignored) {}
+        if (ivPreview != null) ivPreview.post(this::attachPreview);
+        try { refreshRuntime(); } catch (Throwable ignored) {}
+        try { refreshSettings(); } catch (Throwable ignored) {}
+        try { refreshLogText(); } catch (Throwable ignored) {}
+    }
+
     private void pickTheme(int mode) {
         if (mode == Theme.mode) return;
         getSharedPreferences(PREF, MODE_PRIVATE).edit()
                 .putInt(Theme.KEY, mode).apply();
         VdService.logS("外观：主题模式改成 " + new String[]{"跟随系统", "浅色", "深色"}[mode]
                 + "（只换界面配色，不影响任务）");
-        Theme.load(this);
-        rememberScroll();
-        recreate();   /* 重建界面，把新色板套上去（页签和滚动位置都接回去） */
+        applyThemeInPlace();
     }
 
     @Override
@@ -4664,10 +4684,7 @@ public class MainActivity extends Activity {
         if (Theme.mode == Theme.FOLLOW) {
             boolean was = Theme.dark;
             Theme.load(this);
-            if (Theme.dark != was) {
-                rememberScroll();
-                recreate();
-            }
+            if (Theme.dark != was) applyThemeInPlace();
         }
     }
 
