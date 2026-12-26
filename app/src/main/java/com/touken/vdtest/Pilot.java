@@ -322,6 +322,7 @@ public class Pilot {
         NODES_FULL = null;
         CALIB_TRIES = 0;
         SORTIE_CNT = 0;
+        REP_DONE_ROUND = -1;
         PTS_TOTAL = 0;
         PT_DONE = 0;
         battleSeen = 0;
@@ -590,6 +591,11 @@ public class Pilot {
         if (CHK[1] && !booting) openSortieCard();
         try {
             while (running && System.currentTimeMillis() - t0 < RUN_LIMIT_MS) {
+                /* 停手闸门：这一轮开始前先看一眼，停止后绝不再开新一轮去点页签/卡片 */
+                if (!running) {
+                    dt(cb, "  ↳ 你点了停止 → 这一轮不再有任何点击");
+                    break;
+                }
                 /* 勾选闸门：没勾「部队出阵」就只做唤醒，唤醒完成立刻停下 */
                 if (!CHK[1] && !booting) {
                     dt(cb, "勾选里没有「部队出阵」→ 唤醒已完成，停在这里（不点目録、不刷图）");
@@ -1051,15 +1057,17 @@ public class Pilot {
                 /* 手入（用户口径）：第 1 轮不修；从第 2 轮起，回到本丸后、选地图之前插进来。
                    手入自己会走到「目録 → 手入 → 部屋 → 选刀 → 手入開始」再退回部屋，
                    这里接手后直接归位出陣，不再走本丸原来的「点目録」那一下。 */
-                /* 这一屏回到本丸时，本轮的计数还没加上（ROUND_DONE 在下面才 ++），
-                   所以这里按「已经跑完的轮数」算：armRound 说明是出去过又回来的，
-                   有效轮数 = ROUND_DONE + 1。 */
-                int repRound = ROUND_DONE + (armRound ? 1 : 0);
-                if ("本丸".equals(page) && !lastRoundHere && REP_ON
-                        && repRound >= 1 && REP_DONE_ROUND != repRound) {
-                    REP_DONE_ROUND = repRound;
-                    dt(cb, "  ↳ 第 " + (repRound + 1) + " 轮出陣前插手入（回到本丸后、选地图前）");
-                    VdService.cardLine("sortie", "第 " + (repRound + 1) + " 轮出陣前手入");
+                /* 手入（用户口径）：第 1 轮不修，从第 2 轮起「每次出陣前」修一次。
+                   计次不靠轮数：轮数按「回到本丸」算，而本丸/出陣都靠模板认，
+                   归位直接进了出陣页却没再认出来时这一轮就不计数，手入也就永远不触发。
+                   所以直接用「已经出陣过几次」（編成页点いざ出陣那一下 +1）：
+                   SORTIE_CNT >= 1 说明至少出陣过一次，下一次出陣前（本丸或出陣页、还没选图）就修。 */
+                if (("本丸".equals(page) || "出陣".equals(page)) && !lastRoundHere && REP_ON
+                        && SORTIE_CNT >= 1 && REP_DONE_ROUND != SORTIE_CNT) {
+                    REP_DONE_ROUND = SORTIE_CNT;
+                    dt(cb, "  ↳ 第 " + (SORTIE_CNT + 1) + " 次出陣前插手入（已出陣 " + SORTIE_CNT
+                            + " 次，停在「" + page + "」、还没选图）");
+                    VdService.cardLine("sortie", "第 " + (SORTIE_CNT + 1) + " 次出陣前手入");
                     RepPilot.run(core, REP_COUNT, REP_STATES, REP_TICKET);
                     dt(cb, "  ↳ 手入结束 → 归位（目録 → 出陣），接原来的选时代/选地图流程");
                     homeToSortie(core, tpls, cb);
@@ -1360,6 +1368,7 @@ public class Pilot {
         } else {
             dt(cb, "  ↳ 页签①：抓帧失败 → 直接点「合戦場」(" + State.P_CAT_BATTLE[0] + "," + State.P_CAT_BATTLE[1] + ")");
         }
+        if (!running) { dt(cb, "  ↳ 你点了停止 → 页签①不点了"); return; }
         tapB(core, State.P_CAT_BATTLE[0], State.P_CAT_BATTLE[1]);
         sleep(1500);
 
@@ -1370,6 +1379,7 @@ public class Pilot {
             g.recycle();
             if (c2 != State.CAT_BATTLE) {
                 dt(cb, "  ↳ 页签①复测：" + State.catText(c2) + " → 再点一次「合戦場」");
+                if (!running) { dt(cb, "  ↳ 你点了停止 → 复测这一下不点了"); return; }
                 tapB(core, State.P_CAT_BATTLE[0], State.P_CAT_BATTLE[1]);
                 sleep(1500);
             } else {
@@ -1380,6 +1390,7 @@ public class Pilot {
         boolean iko = MODE == 1;
         int[] p = iko ? State.P_IKO : State.P_PAST;
         dt(cb, "  ↳ 页签②：出阵区域=" + (iko ? "異去" : "過去") + " → 点对应按钮 (" + p[0] + "," + p[1] + ")");
+        if (!running) { dt(cb, "  ↳ 你点了停止 → 页签②不点了"); return; }
         tapB(core, p[0], p[1]);
         sleep(1500);
     }
