@@ -92,6 +92,10 @@ public class FormSel {
         }
         VdService.cardLine("sortie", "陣形選択 → 点「" + NAMES[f6] + "」");
         for (int i = 0; i < 5; i++) {
+            if (!Pilot.running) {
+                VdService.detail("  ↳ 你点了停止 → 「陣形選択」这页不再接着点");
+                return true;
+            }
             tapCard(core, f6);
             sleep(600);
             if (!isPageNow(core)) {

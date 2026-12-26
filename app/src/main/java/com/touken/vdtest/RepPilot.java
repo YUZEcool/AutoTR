@@ -56,6 +56,8 @@ public class RepPilot {
     private static void dt(String s) { VdService.detail(s); }
 
     private static void tapB(VdCore core, int bx, int by) {
+        /* 停手之后一下都不许再点：所有点击都走这里，统一闸门 */
+        if (!Pilot.running) return;
         core.tapAt((int) Math.round(bx * core.curWidth() / (double) BASE_W),
                 (int) Math.round(by * core.curHeight() / (double) BASE_H));
     }
@@ -290,6 +292,7 @@ public class RepPilot {
             int y1 = (int) Math.round(lastY * core.curHeight() / (double) BASE_H);
             int y2 = (int) Math.round(firstY * core.curHeight() / (double) BASE_H);
             int x = (int) Math.round(ROW_TAP_X * core.curWidth() / (double) BASE_W);
+            if (!Pilot.running) return 2;
             dt("  ↳ 这一屏没有能修的 → 固定手势滑动：(" + x + "," + y1 + ") → (" + x + "," + y2 + ")，按住慢拖");
             core.dragAt(x, y1, x, y2, 700, 12, 45);
             sleep(900);
