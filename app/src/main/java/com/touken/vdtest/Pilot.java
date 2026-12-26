@@ -921,15 +921,14 @@ public class Pilot {
                     /* 战斗点的主判据仍然是「旗子停到节点上」（每进一张新图自己标定节点）。
                        只有这张图标定失败（节点表没建出来）时，才退一步用结算页计点，
                        保证换到任何图都不至于一个点都不计。 */
-                    if (NODES_FULL == null || NODES_FULL.length < 5) {
-                        PT_DONE++;
-                        ptNodes.append(ptNodes.length() == 0 ? "" : ",").append("R" + PT_DONE);
-                        dt(cb, "  ↳ 战斗点判定（这张图没标出节点 → 按结算页兜底计）：本轮第 " + PT_DONE
-                                + " 个战斗点（上限 " + PT_GOAL + "）");
-                    } else {
-                        dt(cb, "  ↳ 结算页核对：看到第 " + battleSeen + " 次「戦闘結果」，"
-                                + "战斗点仍按旗子落点计（当前已计 " + PT_DONE + " 个）");
-                    }
+                    /* 战斗点按「实际进过几场战斗」计：每出现一次「戦闘結果」就 +1，
+                       同一节点被沟率带回再打一次也照样 +1（8-4 那种图就是这个口径）。
+                       旗子停在哪号节点只写进日志用来核对走位，不再拿节点去重压计数。 */
+                    PT_DONE++;
+                    ptNodes.append(ptNodes.length() == 0 ? "" : ",").append("K" + PT_DONE);
+                    dt(cb, "  ↳ 战斗点判定（按实际战斗计）：本轮第 " + PT_DONE + " 个战斗点（上限 "
+                            + PT_GOAL + "）；这一次是第 " + battleSeen + " 次「戦闘結果」"
+                            + (lastFlagNode >= 0 ? "，旗子在第 " + lastFlagNode + " 号节点" : ""));
                 }
 
                 /* 游戏机制：队长在战斗中被判重傷，会直接强制撤退回本丸，不经过帰城结算页。
@@ -1627,7 +1626,9 @@ public class Pilot {
         }
         /* 旗面画在节点左上方：实测偏移（以旗子模板宽 60、高 92 为单位）
            起点帧 48px/72px、紫点帧 46px/73px → 0.79 宽 / 0.79 高 */
-        double kx = 0.79, ky = 0.79;
+        /* 真帧量下来两图的旗子→节点偏移并不一样：8-4 是 (0.80 宽,0.79 高)，1-1 是 (0.53 宽,0.86 高)。
+           取一组两图都吃得下的值 (0.55 宽,0.85 高)，容差放宽到 0.022（约 61px），节点间距 0.05W 以上都不会串。 */
+        double kx = 0.55, ky = 0.85;
         double nx = (h.cx() + kx * h.tw) / (double) f.getWidth();
         double ny = (h.cy() + ky * h.th) / (double) f.getHeight();
         int best = -1;
@@ -1640,7 +1641,7 @@ public class Pilot {
         long now = System.currentTimeMillis();
         boolean nodeChanged = best != lastFlagNode;
         boolean mayLog = nodeChanged || now - flagLogAt > 1500;
-        if (best < 0 || bd > 0.0120) {
+        if (best < 0 || bd > 0.0220) {
             if (mayLog) {
                 flagLogAt = now;
                 dt(cb, String.format(Locale.US,
@@ -1653,14 +1654,13 @@ public class Pilot {
         String cn = colorName(col);
         if ((col == 1 || col == 2) && best != countedNode) {
             countedNode = best;
-            PT_DONE++;
-            ptNodes.append(ptNodes.length() == 0 ? "" : ",").append(best + 1);
+            /* 计数口径已改成「按实际战斗次数」（结算页每出现一次 +1），这里只记走位，不再 +1 */
             dt(cb, String.format(Locale.US,
-                    "  ↳ 战斗点判定（%s）：旗子停在第 %d 号节点 (%.3f,%.3f)，%s（距 %.3f）→ 计 1 个战斗点（本轮第 %d 个）",
+                    "  ↳ 走位核对（%s）：旗子停在第 %d 号节点 (%.3f,%.3f)，%s（距 %.3f）；战斗点仍按实际战斗次数计（当前 %d 个）",
                     where, best + 1, tab[best][0], tab[best][1], cn, bd, PT_DONE));
         } else if (col == 1 || col == 2) {
             if (mayLog) { flagLogAt = now;
-                dt(cb, "  ↳ 战斗点判定（" + where + "）：旗子仍停在第 " + (best + 1) + " 号节点（" + cn + "），已计过，不重复"); }
+                dt(cb, "  ↳ 走位核对（" + where + "）：旗子仍停在第 " + (best + 1) + " 号节点（" + cn + "），位置没变"); }
         } else if (col == 4) {
             if (mayLog) { flagLogAt = now;
                 dt(cb, "  ↳ 战斗点判定（" + where + "）：旗子在第 " + (best + 1) + " 号节点，还是白点（没经过）→ 等下一帧看它变什么色，本帧不计"); }
@@ -1688,7 +1688,7 @@ public class Pilot {
         Object[] r = detectNodes(f);
         double[][] nd = (double[][]) r[0];
         String desc = (String) r[1];
-        NODES_LOOSE = desc != null && desc.startsWith("小图放宽标定");
+        NODES_LOOSE = desc != null && desc.contains("小图自适应标定");
         if (MAP_DUMP && !NEWMAP_DUMPED) {
             NEWMAP_DUMPED = true;
             String p0 = dumpFrame(f, "map_" + stampNow());
@@ -1901,15 +1901,22 @@ public class Pilot {
     /* 每进一张新图都自己标一次：先按「大图」那套尺寸找节点；找不到（小图节点小、间距宽）
        就自动放宽尺寸和聚簇半径再标一次，标出来的节点表只用内存里这份，不写死任何一张图。 */
     private static Object[] detectNodes(Bitmap f) {
-        Object[] strict = detectNodesTuned(f, 0.0180, 0.0450, 0.0090, 0.0260, 1.20, 2.80, 0.45, 0.12, 5);
+        /* 8-4 那种大地图：节点大、铺满整屏，用原来那套尺寸 */
+        Object[] strict = detectNodesTuned(f, 0.0180, 0.0450, 0.0090, 0.0260, 1.20, 2.80, 0.45, 0.12, 5, 0.22, 0.15);
         if (strict[0] != null) return strict;
-        Object[] loose = detectNodesTuned(f, 0.0090, 0.0500, 0.0045, 0.0300, 1.00, 3.40, 0.32, 0.30, 4);
-        if (loose[0] != null) return new Object[]{loose[0], "小图放宽标定：" + loose[1]};
-        return new Object[]{null, "大小两套尺寸都没标出节点（" + strict[1] + " ／ " + loose[1] + "）"};
+        /* 1-1 这种小图：节点少（四五个）、间距宽，尺寸放到 0.006~0.070W，聚簇半径放到 0.45，
+           数量门槛降到 3、覆盖范围门槛降到 0.12×0.10 —— 否则整张图永远「聚不成一片」 */
+        /* 真帧对比过：1-1 和 8-4 的节点都是 85×44 px，尺寸窗口不用改；差的是「间距」（8-4 相邻
+           0.05~0.09W，1-1 相邻约 0.15W）和「数量」（8-4 二十多个，1-1 只有四个）。
+           所以这一档只把聚簇半径 0.12 → 0.45、数量门槛 5 → 3、覆盖范围 0.22×0.15 → 0.12×0.10。 */
+        Object[] auto = detectNodesTuned(f, 0.0170, 0.0460, 0.0085, 0.0270, 1.10, 3.00, 0.40, 0.45, 3, 0.12, 0.10);
+        if (auto[0] != null) return new Object[]{auto[0], "小图自适应标定：" + auto[1]};
+        return new Object[]{null, "两套尺寸都没标出节点（" + strict[1] + " ／ " + auto[1] + "）"};
     }
 
     private static Object[] detectNodesTuned(Bitmap f, double szLo, double szHi, double thLo, double thHi,
-                                            double arLo, double arHi, double fill, double link, int minCnt) {
+                                            double arLo, double arHi, double fill, double link, int minCnt,
+                                            double spanX, double spanY) {
         int W = f.getWidth(), H = f.getHeight(), total = W * H;
         int[] px = new int[total];
         f.getPixels(px, 0, W, 0, 0, W, H);
@@ -1956,7 +1963,7 @@ public class Pilot {
             x0 = Math.min(x0, d[0]); x1 = Math.max(x1, d[0]);
             y0 = Math.min(y0, d[1]); y1 = Math.max(y1, d[1]);
         }
-        if ((x1 - x0) < 0.22 || (y1 - y0) < 0.15) {
+        if ((x1 - x0) < spanX || (y1 - y0) < spanY) {
             return new Object[]{null, String.format(Locale.US,
                     "最大一簇只有 %d 个点、范围 %.2f×%.2f，不像整张地图", best.size(), x1 - x0, y1 - y0)};
         }
