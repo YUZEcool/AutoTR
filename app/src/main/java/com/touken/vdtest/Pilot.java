@@ -1046,12 +1046,16 @@ public class Pilot {
                     break;
                 }
 
-                /* 最后一轮刚好回到本丸：这一轮已经跑完，别再点目録把目录面板打开，
-                   否则就会停成「回到本丸 → 又开了目録才停止」。这里直接在本丸这屏停住。 */
-                boolean lastRoundHere = "本丸".equals(page) && armRound
-                        && LOOP_TIMES > 0 && ROUND_DONE + 1 >= LOOP_TIMES;
+                /* 轮数口径（用户定）：不看战斗点，出陣过、回到本丸就算一轮。
+                   但「出陣过」不能只靠认到「出陣」页：归位经常直接落到出陣/合戦場，
+                   主循环那一屏认不出出陣，armRound 就不会置位，整轮丢计数（手入、
+                   卡片上的第几轮、「跑满 N 轮就停」全跟着偏）。
+                   所以按「已出陣次数」兜底：roundNow = max(计过的 + 这次回城算的, 实际出陣次数)。 */
+                int roundNow = Math.max(ROUND_DONE + (armRound ? 1 : 0), SORTIE_CNT);
+                boolean lastRoundHere = "本丸".equals(page) && LOOP_TIMES > 0
+                        && roundNow >= LOOP_TIMES;
                 if (lastRoundHere) {
-                    dt(cb, "  ↳ 这是最后一轮（第 " + (ROUND_DONE + 1) + "/" + LOOP_TIMES
+                    dt(cb, "  ↳ 这是最后一轮（第 " + roundNow + "/" + LOOP_TIMES
                             + " 轮）回到本丸 → 不点目録，直接停在这一屏");
                 }
                 /* 手入（用户口径）：第 1 轮不修；从第 2 轮起，回到本丸后、选地图之前插进来。
@@ -1158,9 +1162,9 @@ public class Pilot {
                 /* 轮数口径（用户定）：不看战斗点，只要回到本丸就算一轮。
                    开跑时本来就在本丸，那次不算；离开本丸之后再回来才 +1。 */
                 if ("本丸".equals(page)) {
-                    if (armRound) {
+                    if (roundNow > ROUND_DONE) {
                         armRound = false;   /* 计完立刻解除：停在本丸再被认到也不会重复 +1 */
-                        ROUND_DONE++;
+                        ROUND_DONE = roundNow;
                         int ptsThisRound = PT_DONE;
                         int battlesThisRound = battleSeen;
                         String nodesThisRound = ptNodes.toString();
@@ -1217,6 +1221,7 @@ public class Pilot {
                             + (FAT_ROW == null ? "没读出来" : Fatigue.show(FAT_ROW)) + "）");
                 }
                 if ("編成".equals(page)) {
+                    armRound = true;    /* 真点了いざ出陣：回本丸时一定算一轮 */
                     SORTIE_CNT++;
                     dt(cb, "  ↳ 已出阵第 " + SORTIE_CNT + " 次"
                             + (CHG_ON ? "，下次出阵" + ((SORTIE_CNT % CHG_EVERY == 0) ? "要" : "不要")
