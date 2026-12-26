@@ -1077,6 +1077,56 @@ public class Pilot {
                     dt(cb, "  ↳ 这是最后一轮（第 " + roundNow + "/" + LOOP_TIMES
                             + " 轮）回到本丸 → 不点目録，直接停在这一屏");
                 }
+                if ("本丸".equals(page)) {
+                    if (roundNow > ROUND_DONE) {
+                        armRound = false;   /* 计完立刻解除：停在本丸再被认到也不会重复 +1 */
+                        ROUND_DONE = roundNow;
+                        int ptsThisRound = PT_DONE;
+                        int battlesThisRound = battleSeen;
+                        String nodesThisRound = ptNodes.toString();
+                        PTS_TOTAL += ptsThisRound;
+                        PT_DONE = 0;
+                        battleSeen = 0;
+                        ptNodes.setLength(0);
+                        marchTaps = 0;
+                        noPointWarned = false;
+                        lastFlagNode = -1;
+                        countedNode = -1;
+                        dt(cb, "===== 第 " + ROUND_DONE + " 轮完成（回到本丸，本轮共走过 "
+                                + ptsThisRound + " 个战斗点，上限 " + PT_GOAL + "）====="
+                                + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
+
+                        ky("第 " + ROUND_DONE + " 轮完成 → 回到本丸");
+                        VdService.cardLine("sortie", "第 " + ROUND_DONE + " 轮完成：走过 "
+                                + ptsThisRound + " 个战斗点 · 用时 "
+                                + ((System.currentTimeMillis() - roundT0) / 1000) + " 秒");
+                        dt(cb, "  ↳ 本轮核对：看到「戦闘結果」" + battlesThisRound + " 次，计了 "
+                                + ptsThisRound + " 个战斗点（节点 " + (nodesThisRound.isEmpty() ? "无" : nodesThisRound) + "）");
+                        if (battlesThisRound > ptsThisRound) {
+                            dt(cb, "  ↳ ⚠ 有 " + (battlesThisRound - ptsThisRound) + " 次战斗没计到点：旗子停在那几帧没盯住"
+                                    + "（战斗点会偏低，把这段日志发我，我按帧补）");
+                        }
+                        if (ptsThisRound < PT_GOAL) {
+                            dt(cb, "  ↳ 没打满是正常的：这张图有沟率，可能走岔到别的分支、也可能没走到 boss 就走到底，"
+                                    + "游戏都会自动回本丸；轮数只按「回到本丸」算，不看战斗点数");
+                        }
+                        /* 检查点 3：每轮轻量核对一次，只在非官方包里多打一行，官方包不占日志 */
+                        try {
+                            if (!Official.round(ctx)) dt(cb, Official.warning());
+                        } catch (Throwable ignored) {}
+                        if (LOOP_TIMES > 0 && ROUND_DONE >= LOOP_TIMES) {
+                            dt(cb, "已跑满 " + LOOP_TIMES + " 轮 → 自动驾驶结束");
+                            endReason = "已跑满 " + LOOP_TIMES + " 轮";
+                            break;
+                        }
+                        if (ROUND_REST > 0) {
+                            dt(cb, "  ↳ 轮间休息 " + ROUND_REST + " 秒");
+                            sleep(ROUND_REST * 1000L);
+                        }
+                    } else {
+                        dt(cb, "  ↳ 本丸（还没出陣过或本轮已计过）→ 不加轮数，等下一次出陣后再算");
+                    }
+                }
                 /* 手入（用户口径）：第 1 轮不修；从第 2 轮起，回到本丸后、选地图之前插进来。
                    手入自己会走到「目録 → 手入 → 部屋 → 选刀 → 手入開始」再退回部屋，
                    这里接手后直接归位出陣，不再走本丸原来的「点目録」那一下。 */
@@ -1205,56 +1255,6 @@ public class Pilot {
                 /* 编成页的动作跑完就是点了「いざ出陣」，出阵计数 +1（决定下一轮要不要换队长） */
                 /* 轮数口径（用户定）：不看战斗点，只要回到本丸就算一轮。
                    开跑时本来就在本丸，那次不算；离开本丸之后再回来才 +1。 */
-                if ("本丸".equals(page)) {
-                    if (roundNow > ROUND_DONE) {
-                        armRound = false;   /* 计完立刻解除：停在本丸再被认到也不会重复 +1 */
-                        ROUND_DONE = roundNow;
-                        int ptsThisRound = PT_DONE;
-                        int battlesThisRound = battleSeen;
-                        String nodesThisRound = ptNodes.toString();
-                        PTS_TOTAL += ptsThisRound;
-                        PT_DONE = 0;
-                        battleSeen = 0;
-                        ptNodes.setLength(0);
-                        marchTaps = 0;
-                        noPointWarned = false;
-                        lastFlagNode = -1;
-                        countedNode = -1;
-                        dt(cb, "===== 第 " + ROUND_DONE + " 轮完成（回到本丸，本轮共走过 "
-                                + ptsThisRound + " 个战斗点，上限 " + PT_GOAL + "）====="
-                                + (LOOP_TIMES == 0 ? "（一直刷）" : "（计划 " + LOOP_TIMES + " 轮）"));
-
-                        ky("第 " + ROUND_DONE + " 轮完成 → 回到本丸");
-                        VdService.cardLine("sortie", "第 " + ROUND_DONE + " 轮完成：走过 "
-                                + ptsThisRound + " 个战斗点 · 用时 "
-                                + ((System.currentTimeMillis() - roundT0) / 1000) + " 秒");
-                        dt(cb, "  ↳ 本轮核对：看到「戦闘結果」" + battlesThisRound + " 次，计了 "
-                                + ptsThisRound + " 个战斗点（节点 " + (nodesThisRound.isEmpty() ? "无" : nodesThisRound) + "）");
-                        if (battlesThisRound > ptsThisRound) {
-                            dt(cb, "  ↳ ⚠ 有 " + (battlesThisRound - ptsThisRound) + " 次战斗没计到点：旗子停在那几帧没盯住"
-                                    + "（战斗点会偏低，把这段日志发我，我按帧补）");
-                        }
-                        if (ptsThisRound < PT_GOAL) {
-                            dt(cb, "  ↳ 没打满是正常的：这张图有沟率，可能走岔到别的分支、也可能没走到 boss 就走到底，"
-                                    + "游戏都会自动回本丸；轮数只按「回到本丸」算，不看战斗点数");
-                        }
-                        /* 检查点 3：每轮轻量核对一次，只在非官方包里多打一行，官方包不占日志 */
-                        try {
-                            if (!Official.round(ctx)) dt(cb, Official.warning());
-                        } catch (Throwable ignored) {}
-                        if (LOOP_TIMES > 0 && ROUND_DONE >= LOOP_TIMES) {
-                            dt(cb, "已跑满 " + LOOP_TIMES + " 轮 → 自动驾驶结束");
-                            endReason = "已跑满 " + LOOP_TIMES + " 轮";
-                            break;
-                        }
-                        if (ROUND_REST > 0) {
-                            dt(cb, "  ↳ 轮间休息 " + ROUND_REST + " 秒");
-                            sleep(ROUND_REST * 1000L);
-                        }
-                    } else {
-                        dt(cb, "  ↳ 本丸（还没出陣过或本轮已计过）→ 不加轮数，等下一次出陣后再算");
-                    }
-                }
                 /* 只有真的出陣了，才允许下一次回到本丸时 +1 */
                 if ("出陣".equals(page)) {
                     armRound = true;
