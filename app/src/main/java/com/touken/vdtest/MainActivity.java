@@ -5427,10 +5427,8 @@ public class MainActivity extends Activity {
             if (has) cached++;
             cs.append("<div class='card' data-no='").append(String.format("%03d", no))
                     .append("' data-nm='").append(esc(e[1]).toLowerCase())
-                    .append("' data-k='").append(esc(e[2]))
-                    .append("' onclick=\"go(this,").append(no).append(")\">");
+                    .append("' data-k='").append(esc(e[2])).append("'>");
             cs.append("<i class='dot'").append(has ? "" : " style='display:none'").append("></i>");
-            if (isNew(e)) cs.append("<b class='new'>NEW</b>");
             cs.append("<div class='no'>").append(String.format("%03d", no))
                     .append(e.length > 5 && "1".equals(e[5]) ? " <b class='kiwa'>极</b>" : "")
                     .append("</div>");
@@ -5472,8 +5470,7 @@ public class MainActivity extends Activity {
                 + ";border-radius:12px;padding:5px 5px 8px;position:relative}"
                 + ".no{color:" + sub + ";font-size:10px;text-align:center;letter-spacing:.5px;margin:1px 0 4px}"
                 + ".kiwa{color:" + prim + ";font-weight:normal;font-size:9px}"
-                + ".new{position:absolute;top:4px;left:4px;background:" + prim + ";color:" + onp
-                + ";font-size:8px;font-weight:normal;border-radius:4px;padding:1px 3px;letter-spacing:.5px}"
+
                 + ".thumb{width:100%;height:96px;border-radius:8px;overflow:hidden;position:relative;"
                 + "background:linear-gradient(160deg," + soft2 + "," + soft + ");display:flex;align-items:center;justify-content:center}"
                 + ".thumb.empty{border:1px dashed " + line + ";background:transparent}"
@@ -5498,8 +5495,6 @@ public class MainActivity extends Activity {
                 + "function swRefresh(){var a=document.querySelectorAll('img[data-src]');"
                 + "for(var k=0;k<a.length;k++){var i=a[k];if(!i.naturalWidth){"
                 + "i.src=i.getAttribute('data-src')+'?t='+Date.now();}}}"
-                + "function go(el,n){var b=el.querySelector('.new');if(b)b.remove();"
-                + "location.href='tr://sword/'+n;}"
                 + "var K='';"
                 + "function filt(){var q=document.getElementById('q').value.trim().toLowerCase();"
                 + "var cs=document.querySelectorAll('.card');for(var k=0;k<cs.length;k++){var c=cs[k];"
@@ -5514,43 +5509,10 @@ public class MainActivity extends Activity {
                 + "</script></body></html>";
     }
 
-    /** 30 天内属于「新」，看一次详情就提前消掉 */
-    private boolean isNew(String[] e) {
-        if (e.length < 7 || "0".equals(e[6])) return false;
-        try {
-            long t = Long.parseLong(e[6]);
-            return System.currentTimeMillis() - t < 30L * 24 * 3600 * 1000;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
     private String esc(String s) {
         if (s == null) return "";
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                 .replace("'", "&#39;").replace("\"", "&quot;");
-    }
-
-    /** 点某一振：暂时打开萌娘百科那一页（详情页模板下一版再做） */
-    private void openSwordDetail(int no) {
-        String name = null;
-        for (String[] e : swordEntries) {
-            if (String.valueOf(no).equals(e[0])) { name = e[1]; break; }
-        }
-        if (name == null) return;
-        for (String[] e : swordEntries) {
-            if (String.valueOf(no).equals(e[0]) && e.length > 6 && !"0".equals(e[6])) {
-                e[6] = "0";                              /* 看过就消掉 NEW */
-                saveSwordCache();
-                break;
-            }
-        }
-        String url = GUIDE_VIEW + Uri.encode("刀剑乱舞:" + name);
-        guideCurUrl = url;
-        guideCurTitle = name;
-        if (guideTitleTv != null) guideTitleTv.setText(name);
-        guideForceDark(Theme.dark ? WebSettings.FORCE_DARK_ON : WebSettings.FORCE_DARK_OFF);
-        guideWeb.loadUrl(url);
     }
 
     /* ---------------- 名单：读缓存 / 抓取 / 解析 ---------------- */
@@ -5567,8 +5529,7 @@ public class MainActivity extends Activity {
                 if (line.trim().isEmpty()) continue;
                 String[] p = line.split("\t", -1);
                 if (p.length < 5) continue;
-                swordEntries.add(new String[]{p[0], p[1], p[2], p[3], p[4],
-                        p.length > 5 ? p[5] : "0", p.length > 6 ? p[6] : "0"});
+                swordEntries.add(new String[]{p[0], p[1], p[2], p[3], p[4], p.length > 5 ? p[5] : "0"});
             }
             r.close();
             java.util.Collections.sort(swordEntries, (a, b) -> {
@@ -5590,8 +5551,7 @@ public class MainActivity extends Activity {
             for (String[] e : swordEntries) {
                 sb.append(e[0]).append('\t').append(e[1]).append('\t').append(e[2])
                         .append('\t').append(e[3]).append('\t').append(e[4])
-                        .append('\t').append(e.length > 5 ? e[5] : "0")
-                        .append('\t').append(e.length > 6 ? e[6] : "0").append('\n');
+                        .append('\t').append(e.length > 5 ? e[5] : "0").append('\n');
             }
             File tmp = new File(d, "list.tmp");
             java.io.FileOutputStream w = new java.io.FileOutputStream(tmp);
@@ -5631,7 +5591,8 @@ public class MainActivity extends Activity {
                     e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
                     e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
                 }
-                applySwordList(list);
+                swordEntries.clear();
+                swordEntries.addAll(list);
                 saveSwordCache();
                 VdService.logS("刀帐：名单已更新，共 " + list.size() + " 振");
                 ui.post(() -> {
@@ -5644,24 +5605,6 @@ public class MainActivity extends Activity {
                 swordBusy = false;
             }
         }).start();
-    }
-
-    /** 用新名单替换旧名单：老番号沿用原来的「新」时间，真正新增的番号打上当前时间 */
-    private void applySwordList(java.util.List<String[]> list) {
-        java.util.Map<String, String> keep = new java.util.HashMap<>();
-        for (String[] e : swordEntries) {
-            if (e.length > 6 && !"0".equals(e[6])) keep.put(e[0], e[6]);
-        }
-        long now = System.currentTimeMillis();
-        boolean first = swordEntries.isEmpty();
-        for (String[] e : list) {
-            String prev = keep.get(e[0]);
-            if (prev != null) e[6] = prev;
-            else if (first) e[6] = "0";                 /* 第一次装名单：全部不算新 */
-            else e[6] = String.valueOf(now);
-        }
-        swordEntries.clear();
-        swordEntries.addAll(list);
     }
 
     /** 静默比对：打开刀帐页时先问服务器「有没有变」，没变就什么都不做 */
@@ -5705,7 +5648,8 @@ public class MainActivity extends Activity {
                     e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
                     e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
                 }
-                applySwordList(list);
+                swordEntries.clear();
+                swordEntries.addAll(list);
                 saveSwordCache();
                 saveSigEtc(sig, et);
                 getSharedPreferences(PREF, MODE_PRIVATE).edit()
@@ -5900,7 +5844,7 @@ public class MainActivity extends Activity {
                 if (st.length() > 0) st.append('|');
                 st.append(cells.get(k));
             }
-            out.add(new String[]{no, nm, "其他", "", st.toString(), kiwa ? "1" : "0", "0"});
+            out.add(new String[]{no, nm, "其他", "", st.toString(), kiwa ? "1" : "0"});
         }
         return out;
     }
@@ -5995,17 +5939,24 @@ public class MainActivity extends Activity {
     private void startThumbFetch() {
         if (swordEntries.isEmpty()) return;
         new Thread(() -> {
-            int done = 0, fail = 0;
+            int done = 0, fail = 0, miss = 0, wait = 0;
             for (String[] e : new java.util.ArrayList<>(swordEntries)) {
                 int no;
                 try { no = Integer.parseInt(e[0]); } catch (Throwable t) { continue; }
                 if (swordThumb(no).exists()) continue;
                 if (e.length < 4 || e[3] == null || e[3].isEmpty()) continue;
+                miss++;
+                File bad = new File(swordDir(), "img/.fail" + no);      /* 失败标记，6 小时内不重试 */
+                if (bad.exists() && System.currentTimeMillis() - bad.lastModified() < 6L * 3600 * 1000) {
+                    wait++;
+                    continue;
+                }
                 String url = e[3].replace("!/fw/150", "!/fw/300");
                 File dst = swordThumb(no);
                 if (!dst.getParentFile().exists()) dst.getParentFile().mkdirs();
                 if (httpImg(url, dst)) {
                     done++;
+                    bad.delete();
                     if (done % 8 == 0) ui.post(() -> {
                         try { if (guideWeb != null) guideWeb.evaluateJavascript("swRefresh()", null); }
                         catch (Throwable ignored) {}
@@ -6013,10 +5964,18 @@ public class MainActivity extends Activity {
                 } else {
                     fail++;
                     if (dst.exists()) dst.delete();
+                    try {
+                        File badDir = new File(swordDir(), "img");
+                        if (!badDir.exists()) badDir.mkdirs();
+                        bad.createNewFile();
+                        bad.setLastModified(System.currentTimeMillis());
+                    } catch (Throwable ignored) {}
                 }
             }
             trimSwordCache();
-            VdService.logS("刀帐：缩略图补齐 " + done + " 张" + (fail > 0 ? "，失败 " + fail + " 张" : ""));
+            if (done == 0 && miss == 0) { VdService.logS("刀帐：缩略图已齐全，无需下载"); return; }
+            VdService.logS("刀帐：缩略图补齐 " + done + " 张" + (fail > 0 ? "，失败 " + fail + " 张" : "")
+                    + (wait > 0 ? "，退避跳过 " + wait + " 张" : ""));
             ui.post(() -> {
                 try { if (guideWeb != null) guideWeb.evaluateJavascript("swRefresh()", null); }
                 catch (Throwable ignored) {}
@@ -6328,12 +6287,11 @@ public class MainActivity extends Activity {
         guideWeb.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url != null && url.startsWith("tr://sword/")) {
-                    try {
-                        openSwordDetail(Integer.parseInt(url.substring("tr://sword/".length())));
-                    } catch (Throwable ignored) {}
+                if (url != null && url.startsWith("tr://tip/")) {
+                    toast("详情页还没做，这一版先看列表");
                     return true;
                 }
+                if (url != null && url.startsWith("tr://sword/")) return true;   /* 旧写法兜底，不跳网页 */
                 return false;
             }
 
