@@ -5477,10 +5477,7 @@ public class MainActivity extends Activity {
             + ".ch{height:26px;line-height:26px;padding:0 10px;border-radius:13px;background:" + soft
             + ";color:" + sub + ";font-size:12px}"
             + ".ch.on{background:" + prim + ";color:" + onp + "}"
-            + ".seg{display:flex;gap:7px;margin-top:9px}"
-            + ".sg{flex:1;height:28px;line-height:28px;text-align:center;border-radius:14px;background:" + soft
-            + ";color:" + sub + ";font-size:12px}"
-            + ".sg.on{background:" + prim + ";color:" + onp + "}"
+            + ".chs2{margin-top:7px}"
             + ".g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:0 12px;margin-top:13px}"
             + ".cd{min-width:0}"
             + ".no{color:" + sub + ";font-size:9px;letter-spacing:.4px;text-align:center;margin-bottom:3px;height:11px}"
@@ -5500,10 +5497,10 @@ public class MainActivity extends Activity {
             + "<div class='hd'>"
             + "<input id='q' placeholder='搜索刀名或番号' autocomplete='off'>"
             + "<div class='chs' id='chs'>" + chips + "</div>"
-            + "<div class='seg' id='seg'>"
-            + "<div class='sg on' data-w=''>全部</div>"
-            + "<div class='sg' data-w='0'>未极化</div>"
-            + "<div class='sg' data-w='1'>极化</div>"
+            + "<div class='chs chs2' id='chs2'>"
+            + "<div class='ch on' data-w=''>全部</div>"
+            + "<div class='ch' data-w='0'>未极化</div>"
+            + "<div class='ch' data-w='1'>极化</div>"
             + "</div></div>"
             + "<div class='g' id='g'>" + cs + "</div>"
             + (swordEntries.isEmpty() ? "<div class='tip'>刀帐名单为空</div>" : "")
@@ -5520,7 +5517,7 @@ public class MainActivity extends Activity {
             + "var chs=document.querySelectorAll('#chs .ch');"
             + "for(var k=0;k<chs.length;k++){(function(el){el.onclick=function(){"
             + "for(var j=0;j<chs.length;j++)chs[j].classList.remove('on');el.classList.add('on');K=el.getAttribute('data-k');f();};})(chs[k]);}"
-            + "var sgs=document.querySelectorAll('#seg .sg');"
+            + "var sgs=document.querySelectorAll('#chs2 .ch');"
             + "for(var k=0;k<sgs.length;k++){(function(el){el.onclick=function(){"
             + "for(var j=0;j<sgs.length;j++)sgs[j].classList.remove('on');el.classList.add('on');W=el.getAttribute('data-w');f();};})(sgs[k]);}"
             + "</script></body></html>";
