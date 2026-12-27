@@ -5162,15 +5162,15 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 入口左侧标题：固定「本期课表」，不跟月份变 */
+    /** 入口左侧标题：固定「最新课表」，不跟月份变 */
     private String keihyoTitle() {
-        return "本期课表";
+        return "最新课表";
     }
 
     /** 入口右侧说明：年月 +（自动更新） */
     private String keihyoLabel() {
         String m = keihyoMonth();
-        return (m.isEmpty() ? "本期课表" : m) + "（自动更新）";
+        return (m.isEmpty() ? "最新课表" : m) + "（自动更新）";
     }
 
     /** 抓到新月份后，把入口那一行的文字同步换掉 */
@@ -5194,7 +5194,7 @@ public class MainActivity extends Activity {
             return;
         }
         keihyoBusy = true;
-        if (openAfter) toast("正在更新本期课表…");
+        if (openAfter) toast("正在更新最新课表…");
         new Thread(() -> {
             boolean ok = false;
             String ym = "";
@@ -5238,7 +5238,7 @@ public class MainActivity extends Activity {
                         toast("课表没抓到，检查一下网络再点刷新");
                     }
                 } else if (okf) {
-                    VdService.logS("本期课表已更新：" + ymf);
+                    VdService.logS("最新课表已更新：" + ymf);
                     refreshKeihyoRow();
                 }
             });
@@ -5342,7 +5342,7 @@ public class MainActivity extends Activity {
         guideIsSchedule = true;
         guideCurUrl = "";
         String m = keihyoMonth();
-        guideCurTitle = m.isEmpty() ? "本期课表" : m;   /* 看图页标题只要年月，不带「自动更新」 */
+        guideCurTitle = m.isEmpty() ? "最新课表" : m;   /* 看图页标题只要年月，不带「自动更新」 */
         guideTitleTv.setText(guideCurTitle);
         refreshKeihyoRow();
         guideOverlay.setVisibility(View.VISIBLE);
