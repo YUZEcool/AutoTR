@@ -5387,7 +5387,17 @@ public class MainActivity extends Activity {
 
         /* 搜索 */
         LinearLayout c1 = card();
-        c1.addView(subTitle("搜索资料"));
+        LinearLayout srcHead = new LinearLayout(this);
+        srcHead.setOrientation(LinearLayout.HORIZONTAL);
+        srcHead.setGravity(Gravity.CENTER_VERTICAL);
+        srcHead.addView(subTitle("搜索资料"), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView srcNote = new TextView(this);
+        srcNote.setText("（资源来源于萌娘百科）");
+        srcNote.setTextSize(11);
+        srcNote.setTextColor(C_SUB);
+        srcHead.addView(srcNote);
+        c1.addView(srcHead);
         LinearLayout srow = new LinearLayout(this);
         srow.setOrientation(LinearLayout.HORIZONTAL);
         srow.setGravity(Gravity.CENTER_VERTICAL);
@@ -5489,7 +5499,6 @@ public class MainActivity extends Activity {
             }
             c2.addView(row);
         }
-        c.addView(c2);
 
         /* 常用直达 */
         LinearLayout c3 = card();
@@ -5539,6 +5548,7 @@ public class MainActivity extends Activity {
             }
         }
         c.addView(c3);
+        c.addView(c2);          /* 常用直达排在「搜索资料」下面，资料分类往后放 */
 
         /* 最近打开 */
         LinearLayout c4 = card();
@@ -5557,13 +5567,6 @@ public class MainActivity extends Activity {
             c4.setOnClickListener(v -> openGuide(lastU, lastT));
         }
         c.addView(c4);
-
-        TextView note = new TextView(this);
-        note.setText("内容实时加载自萌娘百科，搜索只在本作资料内，安装包不含数据");
-        note.setTextSize(11);
-        note.setTextColor(C_SUB);
-        note.setPadding(dp(4), dp(2), 0, 0);
-        c.addView(note);
 
         return sv;
     }
