@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
     private FrameLayout guideOverlay;
     private WebView guideWeb;
     private TextView guideTitleTv;
+    private TextView guideMoreTv;
     private ScrollView guideScrollHost;
     private TextView lastGuideTv;
     private String guideCurUrl = "", guideCurTitle = "";
@@ -5309,13 +5310,24 @@ public class MainActivity extends Activity {
         guideOverlay.setVisibility(View.VISIBLE);
         if (navBarView != null) navBarView.setVisibility(View.GONE);
         String dir = f.getParentFile() == null ? VdCore.OUT_DIR : f.getParentFile().getAbsolutePath();
+        /* 纯看图：整页只有这一张图，左右贴边、上下自由滑动、可双指放大；底色跟着主题 */
+        int viewerBg = Theme.dark ? 0xFF0B0A0B : 0xFFE9E6E7;
+        String bgHex = String.format("#%06X", 0xFFFFFF & viewerBg);
         String html = "<html><head><meta name='viewport' content='width=device-width, "
                 + "initial-scale=1, maximum-scale=6, user-scalable=yes'>"
-                + "<style>html,body{margin:0;padding:0;background:transparent}"
-                + "img{display:block;width:100%;height:auto}</style></head>"
-                + "<body><img src='keihyo.jpg'></body></html>";
+                + "<style>html,body{margin:0;padding:0;background:" + bgHex + ";overflow-x:hidden}"
+                + "img{display:block;width:100%;height:auto}"
+                + ".tip{color:" + (Theme.dark ? "#A2969B" : "#8A8386")
+                + ";font:14px/1.6 sans-serif;padding:24px 16px}</style></head>"
+                + "<body><img src='keihyo.jpg' onerror=\"this.style.display='none';"
+                + "document.getElementById('t').style.display='block';\">"
+                + "<div id='t' class='tip' style='display:none'>课表图没读出来，点右上「刷新」重新下载</div>"
+                + "</body></html>";
+        if (guideMoreTv != null) guideMoreTv.setVisibility(View.GONE);   /* 看图页不需要「⋯」 */
+        guideForceDark(WebSettings.FORCE_DARK_OFF);   /* 看图页绝不让算法改色，图片保持原色 */
         try {
             guideWeb.getSettings().setAllowFileAccess(true);
+            guideWeb.setBackgroundColor(viewerBg);
         } catch (Throwable ignored) {}
         guideWeb.loadDataWithBaseURL("file://" + dir + "/", html, "text/html", "UTF-8", null);
     }
@@ -5589,6 +5601,7 @@ public class MainActivity extends Activity {
         more.setTextColor(C_SUB);
         more.setPadding(dp(10), dp(6), dp(10), dp(6));
         more.setOnClickListener(this::guideMenu);
+        guideMoreTv = more;
         bar.addView(more);
 
         col.addView(bar);
@@ -5633,7 +5646,7 @@ public class MainActivity extends Activity {
         guideWeb.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (Theme.dark) {
+                if (Theme.dark && !guideIsSchedule) {
                     /* 先让站点自己的深色皮肤生效；生效了就把 WebView 的算法夜间化关掉，
                        只让网站自己压背景和文字，图片保持原色，不被算法改色 */
                     view.evaluateJavascript(
@@ -5674,11 +5687,14 @@ public class MainActivity extends Activity {
             return;
         }
         guideIsSchedule = false;
+        if (guideMoreTv != null) guideMoreTv.setVisibility(View.VISIBLE);
         guideCurUrl = url;
         guideCurTitle = title == null ? "" : title;
         if (guideTitleTv != null) guideTitleTv.setText(guideCurTitle);
         guideOverlay.setVisibility(View.VISIBLE);
         if (navBarView != null) navBarView.setVisibility(View.GONE);
+        try { guideWeb.setBackgroundColor(C_BG); } catch (Throwable ignored) {}
+        if (Theme.dark) guideForceDark(WebSettings.FORCE_DARK_ON);
         guideWeb.loadUrl(url);
         try {
             getSharedPreferences(PREF, MODE_PRIVATE).edit()
