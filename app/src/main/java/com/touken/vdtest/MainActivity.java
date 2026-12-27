@@ -5786,7 +5786,7 @@ public class MainActivity extends Activity {
         java.util.Map<String, String> out = new java.util.HashMap<>();
         java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
         for (String[] e : list) if (e.length > 5 && "1".equals(e[5])) names.add(e[1]);
-        int card = 0, art = 0;
+        int card = 0;
         for (String n : names) {
             try {
                 String json = httpText(GUIDE_BASE + "api.php?action=query&format=json&prop=images&imlimit=500"
@@ -5801,20 +5801,11 @@ public class MainActivity extends Activity {
                     if (!jiFile(f) || f.toLowerCase().endsWith(".mp3")) continue;
                     if (f.contains("图鉴") || f.contains("刀帐")) { pick = f; card++; break; }
                 }
-                if (pick == null) {
-                    for (String f : files) {
-                        if (!jiFile(f) || f.toLowerCase().endsWith(".mp3")) continue;
-                        String base = f.replaceAll("\\.[A-Za-z]+$", "");
-                        if (f.contains("通常") || f.contains("立绘") || f.contains("极化")
-                                || base.equals(n + "极") || base.equals(n + "極") || base.equals(n)) {
-                            pick = f; art++; break;
-                        }
-                    }
-                }
+                /* 一览页只收刀帐卡（图鉴/刀帐），立绘一律不收，缺就留空 */
                 if (pick != null) out.put(swordKey(n), fileUrl(pick));
             } catch (Throwable ignored) {}
         }
-        VdService.logS("刀帐：极刀图 —— 极卡 " + card + " 振，极立绘 " + art + " 振，缺图 " + (names.size() - out.size()) + " 振（不拿特卡顶）");
+        VdService.logS("刀帐：极刀卡 —— 有 " + card + " 振，缺 " + (names.size() - out.size()) + " 振（只收刀帐卡，立绘不顶，特卡不顶）");
         return out;
     }
 
