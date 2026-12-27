@@ -5393,7 +5393,7 @@ public class MainActivity extends Activity {
     private File swordListFile() { return new File(swordDir(), "list.txt"); }
     private File swordThumb(int no) { return swordThumb(no, false); }
     private File swordThumb(int no, boolean kiwa) {
-        return new File(swordImgDir(), no + (kiwa ? "_k" : "") + ".jpg");
+        return new File(swordImgDir(), String.format("%03d", no % 10000) + (kiwa ? "_k" : "") + ".jpg");
     }
 
     /** App 里所有的图（内置卡图、缓存图、截图、地图预设）都不该出现在相册 */
@@ -5562,9 +5562,10 @@ public class MainActivity extends Activity {
             + "function bad(i){var p=i.parentNode;i.style.display='none';p.classList.add('miss');}"
             + "var K='',W='';"
             + "function f(){var q=document.getElementById('q').value.trim().toLowerCase();"
+            + "var qd=q.replace(/[#＃第]/g,'');var qn=/^[0-9]+$/.test(qd)?String(parseInt(qd,10)):'';"
             + "var a=document.querySelectorAll('.cd');for(var k=0;k<a.length;k++){var c=a[k];"
             + "var n=c.getAttribute('data-nm'),no=c.getAttribute('data-no'),kd=c.getAttribute('data-k'),kw=c.getAttribute('data-kw');"
-            + "var hit=(q===''||n.indexOf(q)>=0||no.indexOf(q)>=0)&&(K===''||kd===K)&&(W===''||kw===W);"
+            + "var hit=(q===''||n.indexOf(q)>=0||(qn?String(parseInt(no,10)||0)===qn:no.indexOf(q)>=0))&&(K===''||kd===K)&&(W===''||kw===W);"
             + "c.classList.toggle('off',!hit);}}"
             + "document.getElementById('q').oninput=f;"
             + "var chs=document.querySelectorAll('#chs .ch');"
@@ -5659,12 +5660,14 @@ public class MainActivity extends Activity {
     /** 缩略图下载：只要不是错误页就行，体积阈值放宽到 4KB */
     /* ---------------- 卡图：全部来自内置 assets，不联网 ---------------- */
 
-    /** 卡图文件名：默认「图鉴编号.jpg」；重号或特殊条目用 list 第 4 栏 @key 指定 */
+    /** 卡图文件名：默认按游戏内刀帳番号三位补零命名「264.jpg」；
+     *  重号或特殊条目用 list 第 4 栏 @key 指定 */
     private static String imgFileName(String[] e) {
         String k = e.length > 3 ? e[3] : "";
         if (k != null && k.startsWith("@")) return k.substring(1) + ".jpg";
         int n = swordNoVal(e[0]);
-        String base = n >= 9999 ? "x" + Integer.toHexString(swordKey(e[1]).hashCode()) : String.valueOf(n);
+        String base = n >= 9999 ? "x" + Integer.toHexString(swordKey(e[1]).hashCode())
+                                 : String.format("%03d", n);
         return base + ".jpg";
     }
 
@@ -5675,7 +5678,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.390";
+    private static final String SEED_VER = "v0.391";
 
     private void readAssetList() {
         try {
