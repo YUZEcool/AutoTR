@@ -5585,6 +5585,7 @@ public class MainActivity extends Activity {
                 String num = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐/数值"));
                 String kinds = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐/刀种"));
                 String wall = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐"));
+                String kiwaPage = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞/极化"));
                 if (num == null) {
                     VdService.logS("刀帐：名单抓取失败（数值表没拿到，网络或页面结构变了）");
                     ui.post(() -> toast("刀帐名单没抓到，点右上「刷新」重试"));
@@ -5604,6 +5605,8 @@ public class MainActivity extends Activity {
                     e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
                     e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
                 }
+                list = mergeKiwa(list, parseSwordKiwa(kiwaPage));    /* 数值表没写极行的，按极化总表补 */
+                fixSwordKinds(list);                                 /* 刀种页不可靠的，按各刀页面纠 */
                 swordEntries.clear();
                 swordEntries.addAll(list);
                 saveSwordCache();                                     /* 名单先落地、先出页面 */
@@ -5659,6 +5662,8 @@ public class MainActivity extends Activity {
                 String wall = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐"));
                 if (kinds == null) kinds = "";
                 if (wall == null) wall = "";
+                String kiwaPage = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞/极化"));
+                if (kiwaPage == null) kiwaPage = "";
                 java.util.Map<String, String> kindMap = parseSwordKinds(kinds);
                 java.util.Map<String, String> thumbMap = parseSwordThumbs(wall);
                 for (String[] e : list) {
@@ -5666,6 +5671,8 @@ public class MainActivity extends Activity {
                     e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
                     e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
                 }
+                list = mergeKiwa(list, parseSwordKiwa(kiwaPage));    /* 数值表没写极行的，按极化总表补 */
+                fixSwordKinds(list);                                 /* 刀种页不可靠的，按各刀页面纠 */
                 swordEntries.clear();
                 swordEntries.addAll(list);
                 saveSwordCache();                                     /* 名单先落地、先出页面 */
@@ -5863,6 +5870,35 @@ public class MainActivity extends Activity {
         return n == null ? "" : n.replace(" ", "").replace("\u00b7", "").replace("・", "").trim();
     }
 
+    /** 边下边找：读到 needle 或到 maxBytes 就停，省流量 */
+    private String httpTextUntil(String url, String needle, int maxBytes) {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(30000);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
+                    + "Chrome/120 Mobile Safari/537.36");
+            c.setRequestProperty("Referer", GUIDE_BASE);
+            if (c.getResponseCode() != 200) return null;
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bo.write(buf, 0, n);
+                if (bo.size() >= maxBytes) break;
+                if (new String(bo.toByteArray(), "UTF-8").contains(needle)) break;
+            }
+            in.close();
+            return bo.toString("UTF-8");
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     private String httpText(String url) {
         java.net.HttpURLConnection c = null;
         try {
@@ -5987,6 +6023,99 @@ public class MainActivity extends Activity {
     }
 
     /** 刀帐页的图墙：title + img src，取第一张当缩略图 */
+    /** 刀种兜底：刀种页把新刀归错（比如火车切被列进「剑」）时，去它自己页面读「种类」 */
+    private void fixSwordKinds(java.util.List<String[]> list) {
+        java.util.LinkedHashSet<String> todo = new java.util.LinkedHashSet<>();
+        for (String[] e : list) {
+            if (e.length < 3 || !"1".equals(e.length > 5 ? e[5] : "0") && false) continue;
+        }
+        for (String[] e : list) {
+            String kd = e[2];
+            if (kd == null || kd.isEmpty() || "其他".equals(kd) || "剑".equals(kd)) {
+                todo.add(e[1]);
+            }
+        }
+        if (todo.isEmpty()) return;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
+        java.util.Map<String, String> got = new java.util.concurrent.ConcurrentHashMap<>();
+        for (String n : todo) {
+            fs.add(pool.submit(() -> {
+                try {
+                    String h = httpTextUntil(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:" + n),
+                            "种类", 260 * 1024);
+                    if (h == null) return;
+                    int i = h.indexOf("种类");
+                    if (i < 0) i = h.indexOf("種類");
+                    if (i < 0) return;
+                    String seg = h.substring(i, Math.min(h.length(), i + 500));
+                    String best = null;                       /* 取最长匹配，避免「太刀」抢「大太刀」 */
+                    for (String k : SW_KINDS.split(",")) {
+                        if (seg.contains(k) && (best == null || k.length() > best.length())) best = k;
+                    }
+                    if (best != null) got.put(swordKey(n), best);
+                } catch (Throwable ignored) {}
+            }));
+        }
+        for (java.util.concurrent.Future<?> f : fs) { try { f.get(); } catch (Throwable ignored) {} }
+        pool.shutdown();
+        int fixed = 0;
+        for (String[] e : list) {
+            String v = got.get(swordKey(e[1]));
+            if (v != null && !v.equals(e[2])) { e[2] = v; fixed++; }
+        }
+        if (fixed > 0) VdService.logS("刀帐：按各刀自己页面纠正刀种 " + fixed + " 条");
+    }
+
+    /** 极化总表：带日期那一行里的链接就是已实装极化的刀 */
+    private java.util.Set<String> parseSwordKiwa(String html) {
+        java.util.Set<String> set = new java.util.HashSet<>();
+        if (html == null || html.isEmpty()) return set;
+        java.util.regex.Matcher rowM = java.util.regex.Pattern
+                .compile("<tr[^>]*>(.*?)</tr>", java.util.regex.Pattern.DOTALL).matcher(html);
+        while (rowM.find()) {
+            String row = rowM.group(1);
+            if (!java.util.regex.Pattern.compile("\\d{4}/\\d{2}/\\d{2}").matcher(
+                    java.util.regex.Pattern.compile("<\\s*(?:td|t[dh])[^>]*>", java.util.regex.Pattern.CASE_INSENSITIVE)
+                            .matcher(row).replaceAll("|")).find()) continue;
+            java.util.regex.Matcher nM = java.util.regex.Pattern
+                    .compile("title=\"刀剑乱舞:([^\"]+)\"").matcher(row);
+            while (nM.find()) {
+                String n = nM.group(1);
+                if (n.contains("/")) continue;                 /* 子页面、导航条跳过 */
+                set.add(swordKey(n));
+            }
+        }
+        return set;
+    }
+
+    /** 数值表里没给极行的刀，按极化总表补一条极条目（数值留空） */
+    private java.util.List<String[]> mergeKiwa(java.util.List<String[]> list, java.util.Set<String> kiwaSet) {
+        if (kiwaSet == null || kiwaSet.isEmpty()) return list;
+        java.util.Set<String> have = new java.util.HashSet<>();
+        java.util.Map<String, String> baseNo = new java.util.HashMap<>();
+        java.util.Map<String, String> baseKind = new java.util.HashMap<>();
+        for (String[] e : list) {
+            if (e.length > 5 && "1".equals(e[5])) have.add(swordKey(e[1]));
+            else if (!baseNo.containsKey(swordKey(e[1]))) {
+                baseNo.put(swordKey(e[1]), e[0]);
+                baseKind.put(swordKey(e[1]), e[2]);
+            }
+        }
+        int add = 0;
+        for (String k : kiwaSet) {
+            if (have.contains(k)) continue;
+            String no = baseNo.get(k);
+            if (no == null) continue;                             /* 名单里没这振特刀，跳过 */
+            String kd = baseKind.containsKey(k) ? baseKind.get(k) : "其他";
+            list.add(new String[]{no, k, kd, "", "", "1", ""});   /* 刀种跟特条一致，数值留空 */
+            have.add(k);
+            add++;
+        }
+        if (add > 0) VdService.logS("刀帐：按极化总表补了 " + add + " 条极条目（数值留空）");
+        return list;
+    }
+
     private java.util.Map<String, String> parseSwordThumbs(String html) {
         java.util.Map<String, String> map = new java.util.LinkedHashMap<>();
         java.util.regex.Matcher m = java.util.regex.Pattern.compile(
