@@ -5533,8 +5533,8 @@ public class MainActivity extends Activity {
             + ".chs2{margin-top:7px}"
             + ".g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:0 12px;margin-top:13px}"
             + ".cd{min-width:0}"
-            + ".no{color:" + sub + ";font-size:8px;letter-spacing:0;text-align:center;margin-bottom:3px;height:11px;"
-            + "white-space:nowrap;overflow:hidden}"
+            + ".no{color:" + sub + ";font-size:7.5px;letter-spacing:-.2px;line-height:11px;text-align:center;"
+            + "margin-bottom:3px;height:11px;white-space:nowrap;overflow:visible}"
             + ".pic{position:relative;width:100%;padding-top:133%;border-radius:9px;overflow:hidden;background:" + soft2
             + ";border:1px solid " + line + "}"
             + ".pic img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:block}"
@@ -5543,8 +5543,8 @@ public class MainActivity extends Activity {
             + "text-align:center;color:" + sub + ";font-size:10px}"
             + ".kw{position:absolute;right:3px;bottom:3px;background:" + prim + ";color:" + onp
             + ";font-size:8px;line-height:13px;height:13px;padding:0 4px;border-radius:7px;font-weight:normal;opacity:.95}"
-            + ".nm{color:" + title + ";font-size:10.5px;line-height:14px;text-align:center;margin-top:5px;height:14px;"
-            + "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+            + ".nm{color:" + title + ";font-size:9.5px;line-height:13px;text-align:center;margin-top:5px;height:26px;"
+            + "white-space:normal;word-break:break-all;overflow:visible}"
             + ".cd.off{display:none}"
             + ".tip{color:" + sub + ";font-size:12px;padding:26px 14px;text-align:center}"
             + "</style></head><body>"
@@ -5708,7 +5708,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.392";
+    private static final String SEED_VER = "v0.393";
 
     private void readAssetList() {
         try {
