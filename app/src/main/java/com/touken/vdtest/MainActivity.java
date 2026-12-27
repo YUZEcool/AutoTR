@@ -5385,61 +5385,6 @@ public class MainActivity extends Activity {
         c.setPadding(dp(14), dp(12), dp(14), dp(16));
         sv.addView(c);
 
-        /* 搜索 */
-        LinearLayout c1 = card();
-        LinearLayout srcHead = new LinearLayout(this);
-        srcHead.setOrientation(LinearLayout.HORIZONTAL);
-        srcHead.setGravity(Gravity.CENTER_VERTICAL);
-        srcHead.addView(subTitle("搜索资料"), new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView srcNote = new TextView(this);
-        srcNote.setText("（资源来源于萌娘百科）");
-        srcNote.setTextSize(11);
-        srcNote.setTextColor(C_SUB);
-        srcHead.addView(srcNote);
-        c1.addView(srcHead);
-        LinearLayout srow = new LinearLayout(this);
-        srow.setOrientation(LinearLayout.HORIZONTAL);
-        srow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
-        rlp.setMargins(0, dp(8), 0, 0);
-        srow.setLayoutParams(rlp);
-
-        final EditText et = new EditText(this);
-        et.setHint("刀名或活动，只在本系列资料里搜");
-        et.setHintTextColor(Theme.sub);
-        et.setTextColor(Theme.text);
-        et.setTextSize(13);
-        et.setSingleLine(true);
-        et.setPadding(dp(12), 0, dp(12), 0);
-        et.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        GradientDrawable gEt = new GradientDrawable();
-        gEt.setColor(Theme.soft);
-        gEt.setCornerRadius(dp(22));
-        et.setBackground(gEt);
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        elp.setMargins(0, 0, dp(8), 0);
-        srow.addView(et, elp);
-
-        TextView go = new TextView(this);
-        go.setText("搜索");
-        go.setTextSize(13);
-        go.setTypeface(null, Typeface.BOLD);
-        go.setTextColor(Theme.onPrimary());
-        go.setGravity(Gravity.CENTER);
-        GradientDrawable gGo = new GradientDrawable();
-        gGo.setColor(C_MAIN);
-        gGo.setCornerRadius(dp(22));
-        go.setBackground(gGo);
-        go.setPadding(dp(16), 0, dp(16), 0);
-        go.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(46)));
-        go.setOnClickListener(v -> searchGuide(et.getText().toString()));
-        srow.addView(go);
-        c1.addView(srow);
-        c.addView(c1);
-
         /* 分类 */
         LinearLayout c2 = card();
         c2.addView(subTitle("资料分类"));
