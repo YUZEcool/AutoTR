@@ -5427,8 +5427,7 @@ public class MainActivity extends Activity {
             int no = 0;
             try { no = Integer.parseInt(e[0]); } catch (Throwable ignored) {}
             boolean kiwa = e.length > 5 && "1".equals(e[5]);
-            String url = kiwa ? (e.length > 6 && !e[6].isEmpty() ? e[6] : (e.length > 3 ? e[3] : ""))
-                    : (e.length > 3 ? e[3] : "");
+            String url = kiwa ? (e.length > 6 ? e[6] : "") : (e.length > 3 ? e[3] : "");   /* 极刀绝不拿特卡顶 */
             String imgName = "img/" + no + (kiwa ? "_k" : "") + ".jpg";
             boolean has = swordThumb(no, kiwa).exists();
             if (has) cached++;
@@ -5815,7 +5814,7 @@ public class MainActivity extends Activity {
                 if (pick != null) out.put(swordKey(n), fileUrl(pick));
             } catch (Throwable ignored) {}
         }
-        VdService.logS("刀帐：极刀图 —— 极卡 " + card + " 振，极立绘 " + art + " 振，其余用特卡兜底");
+        VdService.logS("刀帐：极刀图 —— 极卡 " + card + " 振，极立绘 " + art + " 振，缺图 " + (names.size() - out.size()) + " 振（不拿特卡顶）");
         return out;
     }
 
@@ -6009,7 +6008,6 @@ public class MainActivity extends Activity {
                 try { no = Integer.parseInt(e[0]); } catch (Throwable t) { continue; }
                 boolean kiwa = e.length > 5 && "1".equals(e[5]);
                 String src = kiwa ? (e.length > 6 ? e[6] : "") : (e.length > 3 ? e[3] : "");
-                if (kiwa && src != null && !src.isEmpty() && !e[3].isEmpty() && src.equals(e[3])) src = e[3];
                 if (swordThumb(no, kiwa).exists()) continue;
                 if (src == null || src.isEmpty()) continue;
                 miss++;
