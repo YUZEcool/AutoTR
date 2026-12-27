@@ -5431,97 +5431,99 @@ public class MainActivity extends Activity {
 
     private String swordHtml() {
         StringBuilder cs = new StringBuilder();
-        int cached = 0;
         for (String[] e : swordEntries) {
             boolean kiwa = e.length > 5 && "1".equals(e[5]);
             String noTxt = swordNoText(e[0]);
             String fname = imgFileName(e);
-            String url = kiwa ? (e.length > 6 ? e[6] : "") : (e.length > 3 ? e[3] : "");   /* 极刀绝不拿特卡顶 */
             String imgName = "img/" + fname;
             boolean has = new File(swordImgDir(), fname).exists();
-            if (has) cached++;
-            cs.append("<div class='card' data-no='").append(noTxt)
-                    .append("' data-nm='").append(esc(e[1]).toLowerCase())
-                    .append("' data-k='").append(esc(e[2])).append("'>");
-            cs.append("<i class='dot'").append(has ? "" : " style='display:none'").append("></i>");
-            cs.append("<div class='no'>").append(noTxt)
-                    .append(e.length > 5 && "1".equals(e[5]) ? " <b class='kiwa'>极</b>" : "")
-                    .append("</div>");
-            cs.append("<div class='thumb").append(has ? "" : " empty").append("'>");
-            cs.append("<img data-src='").append(imgName).append("' ")
-                    .append(has ? "src='" + imgName + "'" : "")
-                    .append(" onload='ok(this)' onerror='bad(this)'><span>未缓存</span></div>");
+            cs.append("<div class='cd' data-no='").append(noTxt)
+              .append("' data-nm='").append(esc(e[1]).toLowerCase())
+              .append("' data-k='").append(esc(e[2]))
+              .append("' data-kw='").append(kiwa ? "1" : "0").append("'>");
+            cs.append("<div class='no'>").append(noTxt).append("</div>");
+            cs.append("<div class='pic");
+            if (!has) cs.append(" miss");
+            cs.append("'>");
+            if (has) {
+                cs.append("<img src='").append(imgName).append("' onload='ok(this)' onerror='bad(this)'>");
+            }
+            if (kiwa) cs.append("<b class='kw'>極</b>");
+            cs.append("</div>");
             cs.append("<div class='nm'>").append(esc(e[1])).append("</div></div>");
         }
+
         StringBuilder chips = new StringBuilder();
-        chips.append("<div class='chip on' data-k=''>全部</div>");
+        chips.append("<div class='ch on' data-k=''>全部</div>");
         for (String k : SW_KINDS.split(",")) {
             boolean any = false;
             for (String[] e : swordEntries) if (k.equals(e[2])) { any = true; break; }
-            if (any) chips.append("<div class='chip' data-k='").append(k).append("'>").append(k).append("</div>");
+            if (any) chips.append("<div class='ch' data-k='").append(k).append("'>").append(k).append("</div>");
         }
-        boolean other = false;
-        for (String[] e : swordEntries) if (!SW_KINDS.contains(e[2])) { other = true; break; }
-        if (other) chips.append("<div class='chip' data-k='其他'>其他</div>");
 
         String bg = hex(C_BG), cardC = hex(C_CARD), soft = hex(Theme.soft), soft2 = hex(Theme.soft2),
                 line = hex(Theme.line), title = hex(Theme.title), text = hex(Theme.text),
                 sub = hex(Theme.sub), prim = hex(Theme.primary), onp = hex(Theme.onPrimary);
 
         return "<html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
-                + "<style>"
-                + "*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}"
-                + "body{background:" + bg + ";font-family:sans-serif;padding:0 0 18px}"
-                + ".pad{padding:0 14px}"
-                + "input{width:100%;height:46px;border:0;border-radius:23px;background:" + soft + ";color:" + text
-                + ";font-size:13px;padding:0 16px;margin:12px 0 0;outline:none}"
-                + "input::placeholder{color:" + sub + "}"
-                + ".chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}"
-                + ".chip{height:26px;line-height:26px;padding:0 11px;border-radius:13px;background:" + soft
-                + ";color:" + sub + ";font-size:12px}"
-                + ".chip.on{background:" + prim + ";color:" + onp + ";font-weight:bold}"
-                + ".grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}"
-                + ".card{width:calc((100% - 24px)/4);background:" + cardC + ";border:1px solid " + line
-                + ";border-radius:12px;padding:5px 5px 8px;position:relative}"
-                + ".no{color:" + sub + ";font-size:10px;text-align:center;letter-spacing:.5px;margin:1px 0 4px}"
-                + ".kiwa{color:" + prim + ";font-weight:normal;font-size:9px}"
-
-                + ".thumb{width:100%;height:96px;border-radius:8px;overflow:hidden;position:relative;"
-                + "background:linear-gradient(160deg," + soft2 + "," + soft + ");display:flex;align-items:center;justify-content:center}"
-                + ".thumb.empty{border:1px dashed " + line + ";background:transparent}"
-                + ".thumb img{width:100%;height:100%;object-fit:cover;display:none}"
-                + ".thumb span{color:" + sub + ";font-size:10px;letter-spacing:1px;position:absolute}"
-                + ".thumb:not(.empty) span{display:none}"
-                + ".nm{color:" + title + ";font-size:11px;text-align:center;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-                + ".card.off{display:none}"
-                + ".dot{position:absolute;top:6px;right:6px;width:6px;height:6px;border-radius:50%;background:#3E9B5F;z-index:9}"
-                + ".tip{color:" + sub + ";font-size:12px;padding:16px 14px;text-align:center}"
-                + "</style></head><body>"
-                + "<div class='pad'><input id='q' placeholder='搜索刀名或番号' autocomplete='off'>"
-                + "<div class='chips' id='chips'>" + chips + "</div>"
-                + "<div class='grid' id='g'>" + (cs.length() == 0 ? "" : cs.toString()) + "</div>"
-                + (swordEntries.isEmpty()
-                    ? "<div class='tip'>刀帐名单还没下到，点右上「刷新」重新抓</div>" : "")
-                + "</div>"
-                + "<script>"
-                + "function ok(i){var t=i.parentNode;i.style.display='block';t.classList.remove('empty');"
-                + "var d=t.parentNode.querySelector('.dot');if(d)d.style.display='block';}"
-                + "function bad(i){i.style.display='none';i.parentNode.classList.add('empty');}"
-                + "function swRefresh(){var a=document.querySelectorAll('img[data-src]');"
-                + "for(var k=0;k<a.length;k++){var i=a[k];if(!i.naturalWidth){"
-                + "i.src=i.getAttribute('data-src')+'?t='+Date.now();}}}"
-                + "var K='';"
-                + "function filt(){var q=document.getElementById('q').value.trim().toLowerCase();"
-                + "var cs=document.querySelectorAll('.card');for(var k=0;k<cs.length;k++){var c=cs[k];"
-                + "var n=c.getAttribute('data-nm'),no=c.getAttribute('data-no'),kd=c.getAttribute('data-k');"
-                + "var hit=(q===''||n.indexOf(q)>=0||no.indexOf(q)>=0)&&(K===''||kd===K);"
-                + "c.classList.toggle('off',!hit);}}"
-                + "document.getElementById('q').oninput=filt;"
-                + "var ch=document.querySelectorAll('.chip');"
-                + "for(var k=0;k<ch.length;k++){(function(el){el.onclick=function(){"
-                + "for(var j=0;j<ch.length;j++)ch[j].classList.remove('on');"
-                + "el.classList.add('on');K=el.getAttribute('data-k');filt();};})(ch[k]);}"
-                + "</script></body></html>";
+            + "<style>"
+            + "*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}"
+            + "body{background:" + bg + ";font-family:sans-serif;padding:0 0 20px}"
+            + ".hd{padding:12px 12px 0}"
+            + "#q{width:100%;height:44px;border:0;border-radius:22px;background:" + soft
+            + ";color:" + text + ";font-size:13px;padding:0 16px;outline:none}"
+            + "#q::placeholder{color:" + sub + "}"
+            + ".chs{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px}"
+            + ".ch{height:26px;line-height:26px;padding:0 10px;border-radius:13px;background:" + soft
+            + ";color:" + sub + ";font-size:12px}"
+            + ".ch.on{background:" + prim + ";color:" + onp + "}"
+            + ".seg{display:flex;gap:7px;margin-top:9px}"
+            + ".sg{flex:1;height:28px;line-height:28px;text-align:center;border-radius:14px;background:" + soft
+            + ";color:" + sub + ";font-size:12px}"
+            + ".sg.on{background:" + prim + ";color:" + onp + "}"
+            + ".g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:0 12px;margin-top:13px}"
+            + ".cd{min-width:0}"
+            + ".no{color:" + sub + ";font-size:9px;letter-spacing:.4px;text-align:center;margin-bottom:3px;height:11px}"
+            + ".pic{position:relative;width:100%;padding-top:133%;border-radius:9px;overflow:hidden;background:" + soft2
+            + ";border:1px solid " + line + "}"
+            + ".pic img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:block}"
+            + ".pic.miss{background:repeating-linear-gradient(45deg," + soft + " 0 6px," + soft2 + " 6px 12px);border-style:dashed}"
+            + ".pic.miss:after{content:'未收录';position:absolute;left:0;right:0;top:50%;margin-top:-7px;"
+            + "text-align:center;color:" + sub + ";font-size:10px}"
+            + ".kw{position:absolute;right:3px;bottom:3px;background:" + prim + ";color:" + onp
+            + ";font-size:8px;line-height:13px;height:13px;padding:0 4px;border-radius:7px;font-weight:normal;opacity:.95}"
+            + ".nm{color:" + title + ";font-size:10.5px;line-height:14px;text-align:center;margin-top:5px;height:14px;"
+            + "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+            + ".cd.off{display:none}"
+            + ".tip{color:" + sub + ";font-size:12px;padding:26px 14px;text-align:center}"
+            + "</style></head><body>"
+            + "<div class='hd'>"
+            + "<input id='q' placeholder='搜索刀名或番号' autocomplete='off'>"
+            + "<div class='chs' id='chs'>" + chips + "</div>"
+            + "<div class='seg' id='seg'>"
+            + "<div class='sg on' data-w=''>全部</div>"
+            + "<div class='sg' data-w='0'>未极化</div>"
+            + "<div class='sg' data-w='1'>极化</div>"
+            + "</div></div>"
+            + "<div class='g' id='g'>" + cs + "</div>"
+            + (swordEntries.isEmpty() ? "<div class='tip'>刀帐名单为空</div>" : "")
+            + "<script>"
+            + "function ok(i){i.parentNode.classList.remove('miss');}"
+            + "function bad(i){var p=i.parentNode;i.style.display='none';p.classList.add('miss');}"
+            + "var K='',W='';"
+            + "function f(){var q=document.getElementById('q').value.trim().toLowerCase();"
+            + "var a=document.querySelectorAll('.cd');for(var k=0;k<a.length;k++){var c=a[k];"
+            + "var n=c.getAttribute('data-nm'),no=c.getAttribute('data-no'),kd=c.getAttribute('data-k'),kw=c.getAttribute('data-kw');"
+            + "var hit=(q===''||n.indexOf(q)>=0||no.indexOf(q)>=0)&&(K===''||kd===K)&&(W===''||kw===W);"
+            + "c.classList.toggle('off',!hit);}}"
+            + "document.getElementById('q').oninput=f;"
+            + "var chs=document.querySelectorAll('#chs .ch');"
+            + "for(var k=0;k<chs.length;k++){(function(el){el.onclick=function(){"
+            + "for(var j=0;j<chs.length;j++)chs[j].classList.remove('on');el.classList.add('on');K=el.getAttribute('data-k');f();};})(chs[k]);}"
+            + "var sgs=document.querySelectorAll('#seg .sg');"
+            + "for(var k=0;k<sgs.length;k++){(function(el){el.onclick=function(){"
+            + "for(var j=0;j<sgs.length;j++)sgs[j].classList.remove('on');el.classList.add('on');W=el.getAttribute('data-w');f();};})(sgs[k]);}"
+            + "</script></body></html>";
     }
 
     private String esc(String s) {
