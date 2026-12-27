@@ -39,6 +39,7 @@ import android.os.PowerManager;
 import java.util.Locale;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -1588,8 +1589,8 @@ public class MainActivity extends Activity {
         }
         c.addView(tabRow);
 
-        /* 内容区 */
-        FrameLayout body = new FrameLayout(this);
+        /* 内容区：整块接管左右滑动，滑动即切换上方四个类别 */
+        SwipeBody body = new SwipeBody(this);
         body.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 资源查询 / 2 资料查询 / 3 日志 */
@@ -1669,12 +1670,63 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    /**
+     * 内容区手势容器：四个类别之间左右滑动切换。
+     * 只有明确横向滑动（左右位移远大于上下）时才抢手势，纵向滚动、卡片拖动排序都不受影响。
+     */
+    private class SwipeBody extends FrameLayout {
+        private float x0, y0;
+        private boolean horiz;
+        SwipeBody(Context c) { super(c); }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    x0 = e.getX(); y0 = e.getY(); horiz = false;
+                    break;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getX() - x0, dy = e.getY() - y0;
+                    if (!horiz && Math.abs(dx) > dp(30) && Math.abs(dx) > Math.abs(dy) * 1.8f) {
+                        horiz = true;          /* 认下这一指横向滑动，后续事件交给下面 onTouchEvent */
+                        return true;
+                    }
+                    break;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_UP: {
+                    float dx = e.getX() - x0;
+                    boolean want = horiz && Math.abs(dx) > dp(56);
+                    horiz = false;
+                    if (want && !blockWhenEditing()) {
+                        int idx = curMain + (dx < 0 ? 1 : -1);
+                        if (idx >= 0 && idx < 4) switchMain(idx, dx < 0 ? 1 : -1);
+                    }
+                    break;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    horiz = false;
+                    break;
+            }
+            return true;
+        }
+    }
+
     private final View[] tabsLine = new View[4];
     private final LinearLayout[] subCards = new LinearLayout[8];
     private final TextView[] subBoxes = new TextView[8];
     private final List<View> bodyViews = new ArrayList<>();
 
-    private void switchMain(int idx) {
+    private void switchMain(int idx) { switchMain(idx, 0); }
+
+    /** slide：1=手指向左滑（切到右邻类别），-1=向右滑，0=点标题栏切换（不做位移） */
+    private void switchMain(int idx, int slide) {
         curMain = idx;
         lastMainTab = idx;
         String[] mt = {"一键挂机", "资源查询", "资料查询", "运行日志"};
@@ -1690,8 +1742,9 @@ public class MainActivity extends Activity {
             boolean on = i == idx;
             bv.setVisibility(on ? View.VISIBLE : View.GONE);
             if (on) {
+                bv.setTranslationX(slide == 0 ? 0 : slide * dp(30));
                 bv.setAlpha(0f);
-                bv.animate().alpha(1f).setDuration(170).start();
+                bv.animate().alpha(1f).translationX(0f).setDuration(190).start();
             }
         }
         if (idx == 3) refreshLogText();
@@ -5739,7 +5792,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.407";
+    private static final String SEED_VER = "v0.408";
 
     private void readAssetList() {
         try {
