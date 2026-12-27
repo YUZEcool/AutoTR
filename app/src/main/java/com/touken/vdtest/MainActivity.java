@@ -5408,9 +5408,10 @@ public class MainActivity extends Activity {
         guideOverlay.setVisibility(View.VISIBLE);
         if (navBarView != null) navBarView.setVisibility(View.GONE);
         guideForceDark(WebSettings.FORCE_DARK_OFF);     /* 自己的页面不吃网页夜间化 */
-        if (swordEntries.isEmpty()) loadSwordCache();
+        seedAssetListOnce();          /* 本版内置名单优先，装新版自动换成本版这份 */
+        swordEntries.clear();
+        loadSwordCache();
         showSwordHtml();
-        checkSwordUpdate();
         startThumbFetch();
     }
 
@@ -5434,7 +5435,7 @@ public class MainActivity extends Activity {
         for (String[] e : swordEntries) {
             boolean kiwa = e.length > 5 && "1".equals(e[5]);
             String noTxt = swordNoText(e[0]);
-            String fname = swordFileName(e[0], kiwa, e[1]);
+            String fname = imgFileName(e);
             String url = kiwa ? (e.length > 6 ? e[6] : "") : (e.length > 3 ? e[3] : "");   /* 极刀绝不拿特卡顶 */
             String imgName = "img/" + fname;
             boolean has = new File(swordImgDir(), fname).exists();
@@ -5534,7 +5535,10 @@ public class MainActivity extends Activity {
     private void loadSwordCache() {
         swordEntries.clear();
         File f = swordListFile();
-        if (!f.exists()) return;
+        if (!f.exists()) {
+            readAssetList();      /* 内置名单兜底：第一次进就按这份显示 */
+            return;
+        }
         try {
             java.io.BufferedReader r = new java.io.BufferedReader(
                     new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
@@ -6163,60 +6167,88 @@ public class MainActivity extends Activity {
         }
     }
 
-    /* ---------------- 缩略图：批量下载 + 1GB 上限 ---------------- */
+    /* ---------------- 卡图：全部来自内置 assets，不联网 ---------------- */
+
+    /** 卡图文件名：默认「图鉴编号.jpg」；重号或特殊条目用 list 第 4 栏 @key 指定 */
+    private static String imgFileName(String[] e) {
+        String k = e.length > 3 ? e[3] : "";
+        if (k != null && k.startsWith("@")) return k.substring(1) + ".jpg";
+        int n = swordNoVal(e[0]);
+        String base = n >= 9999 ? "x" + Integer.toHexString(swordKey(e[1]).hashCode()) : String.valueOf(n);
+        return base + ".jpg";
+    }
+
+    private void seedAssetListOnce() {
+        android.content.SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        if (SEED_VER.equals(sp.getString("sword_list_seed", ""))) return;
+        readAssetList();
+        sp.edit().putString("sword_list_seed", SEED_VER).apply();
+    }
+
+    private static final String SEED_VER = "v0.380";
+
+    private void readAssetList() {
+        try {
+            java.io.InputStream in = getAssets().open("swordbook/list.txt");
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, "UTF-8"));
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                String[] p = line.split("\t", -1);
+                if (p.length < 5) continue;
+                swordEntries.add(new String[]{p[0], p[1], p[2], p[3], p[4],
+                        p.length > 5 ? p[5] : "0", p.length > 6 ? p[6] : ""});
+            }
+            r.close();
+            java.util.Collections.sort(swordEntries, (a, b) -> swordNoVal(a[0]) - swordNoVal(b[0]));
+            saveSwordCache();
+            VdService.logS("刀帐：内置名单已载入 " + swordEntries.size() + " 条");
+        } catch (Throwable t) {
+            VdService.logS("刀帐：内置名单读失败 " + t);
+        }
+    }
 
     private void startThumbFetch() {
         if (swordEntries.isEmpty()) return;
         new Thread(() -> {
-            java.util.List<String[]> todo = new java.util.ArrayList<>();
-            int miss = 0, wait = 0;
-            for (String[] e : new java.util.ArrayList<>(swordEntries)) {
-                boolean kiwa = e.length > 5 && "1".equals(e[5]);
-                String fname = swordFileName(e[0], kiwa, e[1]);
-                String src = kiwa ? (e.length > 6 ? e[6] : "") : (e.length > 3 ? e[3] : "");
-                if (new File(swordImgDir(), fname).exists()) continue;
-                if (src == null || src.isEmpty()) continue;
-                miss++;
-                File bad = new File(swordDir(), "img/.fail_" + fname);   /* 失败标记，6 小时内不重试 */
-                if (bad.exists() && System.currentTimeMillis() - bad.lastModified() < 6L * 3600 * 1000) {
-                    wait++;
-                    continue;
-                }
-                todo.add(new String[]{fname, kiwa ? "1" : "0", src});
-            }
-            if (todo.isEmpty()) {
-                if (miss == 0) VdService.logS("刀帐：卡图已齐全，无需下载");
-                else VdService.logS("刀帐：卡图失败退避中 " + wait + " 振，本轮不下");
-                return;
-            }
-            java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
-            java.util.concurrent.atomic.AtomicInteger fail = new java.util.concurrent.atomic.AtomicInteger();
-            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(6);
+            java.util.List<String[]> snap = new java.util.ArrayList<>(swordEntries);
+            java.util.concurrent.atomic.AtomicInteger ok = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicInteger miss = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
             java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
-            java.util.List<String[]> first = todo.size() > 16 ? new java.util.ArrayList<>(todo.subList(0, 16)) : todo;
-            java.util.List<String[]> rest = todo.size() > 16
-                    ? new java.util.ArrayList<>(todo.subList(16, todo.size())) : new java.util.ArrayList<>();
-            /* 先把首屏 16 张推下去，让进页面就有图 */
-            for (java.util.concurrent.Future<?> f : downloadBatch(pool, first, done, fail)) {
-                try { f.get(); } catch (Throwable ignored) {}
-            }
-            ui.post(() -> {
-                try { if (guideWeb != null) guideWeb.evaluateJavascript("swRefresh()", null); }
-                catch (Throwable ignored) {}
-            });
-            for (String[] t : rest) {
-                int no = Integer.parseInt(t[0]);
-                boolean kiwa = "1".equals(t[1]);
-                String url = t[2].replace("!/fw/300", "!/fw/150");
-                File dst = swordThumb(no, kiwa);
-                File bad = new File(swordDir(), "img/.fail" + no + (kiwa ? "_k" : ""));
-                fs.addAll(downloadBatch(pool, java.util.Collections.singletonList(new String[]{t[0], t[1], url}), done, fail));
+            for (String[] e : snap) {
+                final String fname = imgFileName(e);
+                final boolean kiwa = e.length > 5 && "1".equals(e[5]);
+                fs.add(pool.submit(() -> {
+                    File dst = new File(swordImgDir(), fname);
+                    /* 旧的 {编号}_k.jpg 极图，迁成 {编号}.jpg（极刀现在用自己的图鉴编号） */
+                    File oldK = new File(swordImgDir(), swordNoVal(e[0]) + "_k.jpg");
+                    if (!dst.exists() && oldK.exists()) {
+                        if (oldK.renameTo(dst)) ok.incrementAndGet();
+                        return;
+                    }
+                    if (dst.exists() && dst.length() > 0) return;
+                    java.io.InputStream in = null;
+                    try {
+                        in = getAssets().open("swordbook/img/" + fname);
+                        File tmp = new File(swordImgDir(), fname + ".tmp");
+                        java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        out.close();
+                        if (dst.exists()) dst.delete();
+                        if (tmp.renameTo(dst)) ok.incrementAndGet();
+                    } catch (Throwable t) {
+                        miss.incrementAndGet();          /* 内置没有：留空占位，不联网 */
+                    } finally {
+                        try { if (in != null) in.close(); } catch (Throwable ignored) {}
+                    }
+                }));
             }
             for (java.util.concurrent.Future<?> f : fs) { try { f.get(); } catch (Throwable ignored) {} }
             pool.shutdown();
-            trimSwordCache();
-            VdService.logS("刀帐：卡图补齐 " + done.get() + " 张" + (fail.get() > 0 ? "，失败 " + fail.get() + " 张" : "")
-                    + (wait > 0 ? "，退避跳过 " + wait + " 张" : ""));
+            VdService.logS("刀帐：内置卡图落地 " + ok.get() + " 张，暂无图 " + miss.get() + " 张");
             ui.post(() -> {
                 try { if (guideWeb != null) guideWeb.evaluateJavascript("swRefresh()", null); }
                 catch (Throwable ignored) {}
