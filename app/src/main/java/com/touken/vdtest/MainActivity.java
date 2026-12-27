@@ -5543,7 +5543,7 @@ public class MainActivity extends Activity {
             + ".cd{min-width:0}"
             + ".no{color:" + sub + ";font-size:7.5px;letter-spacing:-.2px;line-height:11px;text-align:center;"
             + "margin-bottom:3px;height:11px;white-space:nowrap;overflow:visible}"
-            + ".pic{position:relative;width:100%;padding-top:133%;border-radius:9px;overflow:hidden;background:" + soft2
+            + ".pic{position:relative;width:100%;padding-top:142.6%;border-radius:9px;overflow:hidden;background:" + soft2
             + ";border:1px solid " + line + "}"
             + ".pic img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:block}"
             + ".pic.miss{background:repeating-linear-gradient(45deg," + soft + " 0 6px," + soft2 + " 6px 12px);border-style:dashed}"
@@ -5739,7 +5739,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.401";
+    private static final String SEED_VER = "v0.402";
 
     private void readAssetList() {
         try {
