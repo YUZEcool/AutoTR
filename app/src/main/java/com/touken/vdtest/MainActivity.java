@@ -14,6 +14,17 @@ import android.widget.PopupMenu;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
@@ -77,6 +88,11 @@ public class MainActivity extends Activity {
     private ScrollView guideScrollHost;
     private TextView lastGuideTv;
     private String guideCurUrl = "", guideCurTitle = "";
+    private boolean guideIsSchedule = false;      /* 当前显示的是课表图，不是网页 */
+    private volatile boolean keihyoBusy = false;  /* 正在抓课表，防重复 */
+    private static final String GUIDE_SCHEDULE_PAGE = GUIDE_VIEW + Uri.encode("刀剑乱舞/活动");
+    private static final Pattern P_IMG_SRC = Pattern.compile("<img[^>]+src=\"([^\"]+)\"");
+    private static final Pattern P_SCHED_NAME = Pattern.compile("刀剑乱舞(\\d{4})年(\\d{1,2})月课表");
     private static int C_OK, C_BAD, C_WARN, C_IDLE, C_SOFT, C_TRACK;
 
     /** 状态栏 / 导航栏跟着主题走，深色下图标转白 */
@@ -271,6 +287,7 @@ public class MainActivity extends Activity {
         ivPreview.post(this::attachPreview);
 
         VdService.logS("界面已连接常驻服务");
+        try { ensureKeihyoDaily(); } catch (Throwable ignored) {}
         VdService.logS("机型 " + Build.MANUFACTURER + " " + Build.MODEL + " ｜ Android " + Build.VERSION.RELEASE);
         VdService.logS("缓存目录 " + VdCore.OUT_DIR);
 
@@ -5076,6 +5093,233 @@ public class MainActivity extends Activity {
 
     /* ======================= 攻略查询：App 内嵌资料页 ======================= */
 
+
+    /* ======================= 本期课表（官方月表图） ======================= */
+
+    /*
+     * 做法：每天去萌百「刀剑乱舞/活动」页里把「日服时间表」那张官方月表图取下来，存成本地一张图；
+     * 有新的月份就替换掉旧的，永远只留一张（AutoTR/guide/keihyo.jpg）。
+     * 只读页面里公开的图片地址，不碰跑图流程、不改任何跑图参数。
+     */
+
+    private File keihyoDir() {
+        File d = new File(VdCore.OUT_DIR, "guide");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    private File keihyoFile() { return new File(keihyoDir(), "keihyo.jpg"); }
+
+    private File keihyoMeta() { return new File(keihyoDir(), "keihyo.txt"); }
+
+    /** meta 第一行是「年-月」，第二行是抓取日期 yyyyMMdd */
+    private String[] readKeihyoMeta() {
+        try {
+            if (!keihyoMeta().exists()) return new String[]{"", ""};
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(new java.io.FileInputStream(keihyoMeta())));
+            String a = r.readLine(), b = r.readLine();
+            r.close();
+            return new String[]{a == null ? "" : a.trim(), b == null ? "" : b.trim()};
+        } catch (Throwable ignored) {
+            return new String[]{"", ""};
+        }
+    }
+
+    private String todayKey() {
+        return new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+    }
+
+    /** 今天有没有抓过：没抓过就静默更新一次，App 一打开就自动做 */
+    private void ensureKeihyoDaily() {
+        String[] meta = readKeihyoMeta();
+        if (meta[1].equals(todayKey()) && keihyoFile().exists()) return;
+        fetchKeihyo(false);
+    }
+
+    private void openSchedule() {
+        if (keihyoFile().exists() && readKeihyoMeta()[1].equals(todayKey())) {
+            showScheduleImage();
+        } else {
+            fetchKeihyo(true);
+        }
+    }
+
+    /** 抓一次：解析页面里最新月份的日服月表，下载原图并替换旧文件 */
+    private void fetchKeihyo(final boolean openAfter) {
+        if (keihyoBusy) {
+            if (openAfter) showScheduleImage();
+            return;
+        }
+        keihyoBusy = true;
+        if (openAfter) toast("正在更新本期课表…");
+        new Thread(() -> {
+            boolean ok = false;
+            String ym = "";
+            try {
+                String html = httpGetText(GUIDE_SCHEDULE_PAGE);
+                String[] hit = parseLatestSchedule(html);
+                if (hit != null) {
+                    ym = hit[0];
+                    File f = keihyoFile();
+                    String cur = readKeihyoMeta()[0];
+                    if (cur.equals(ym) && f.exists()) {
+                        ok = true;                       /* 已经是最新那张，不用重下 */
+                    } else {
+                        File tmp = new File(keihyoDir(), "keihyo.tmp");
+                        if (httpDownload(hit[1], tmp)) {
+                            if (f.exists()) f.delete();  /* 旧图先删，再换新的：始终只留一张 */
+                            ok = tmp.renameTo(f);
+                        }
+                    }
+                    if (ok) {
+                        try {
+                            java.io.FileOutputStream w = new java.io.FileOutputStream(keihyoMeta());
+                            w.write((ym + "\n" + todayKey() + "\n").getBytes("UTF-8"));
+                            w.close();
+                        } catch (Throwable ignored) {}
+                    }
+                }
+            } catch (Throwable e) {
+                VdService.logS("课表抓取失败：" + e);
+            }
+            keihyoBusy = false;
+            final boolean okf = ok;
+            final String ymf = ym;
+            runOnUiThread(() -> {
+                if (openAfter) {
+                    if (okf) showScheduleImage();
+                    else if (keihyoFile().exists()) {
+                        toast("这次没更新成功，先看上次那张");
+                        showScheduleImage();
+                    } else {
+                        toast("课表没抓到，检查一下网络再点刷新");
+                    }
+                } else if (okf) {
+                    VdService.logS("本期课表已更新：" + ymf);
+                }
+            });
+        }).start();
+    }
+
+    /** 从页面 HTML 里挑出「日服」最新一个月那张课的图片地址 */
+    private String[] parseLatestSchedule(String html) {
+        String bestYm = null, bestUrl = null;
+        int best = -1;
+        java.util.regex.Matcher m = P_IMG_SRC.matcher(html);
+        while (m.find()) {
+            String src = m.group(1);
+            if (src.startsWith("//")) src = "https:" + src;
+            else if (src.startsWith("/")) src = "https://mzh.moegirl.org.cn" + src;
+            String dec = src;
+            try { dec = Uri.decode(src); } catch (Throwable ignored) {}
+            java.util.regex.Matcher nm = P_SCHED_NAME.matcher(dec);
+            if (!nm.find()) continue;
+            if (dec.contains("简中服")) continue;          /* 只看日服 */
+            int y, mo;
+            try {
+                y = Integer.parseInt(nm.group(1));
+                mo = Integer.parseInt(nm.group(2));
+            } catch (Throwable ignored) {
+                continue;
+            }
+            int key = y * 100 + mo;
+            String orig = src;
+            int bang = orig.indexOf("!/");
+            if (bang > 0) orig = orig.substring(0, bang);  /* 去掉缩略/水印参数，取原图 */
+            if (key > best) {
+                best = key;
+                bestYm = String.format(Locale.US, "%d-%02d", y, mo);
+                bestUrl = orig;
+            }
+        }
+        return bestUrl == null ? null : new String[]{bestYm, bestUrl};
+    }
+
+    private String httpGetText(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(25000);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
+                    + "Chrome/120 Mobile Safari/537.36");
+            c.setRequestProperty("Referer", "https://mzh.moegirl.org.cn/");
+            InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            return bo.toString("UTF-8");
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private boolean httpDownload(String url, File dst) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(40000);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
+                    + "Chrome/120 Mobile Safari/537.36");
+            c.setRequestProperty("Referer", "https://mzh.moegirl.org.cn/");
+            int code = c.getResponseCode();
+            if (code != 200) return false;
+            InputStream in = c.getInputStream();
+            FileOutputStream out = new FileOutputStream(dst);
+            byte[] buf = new byte[8192];
+            int n;
+            long total = 0;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                total += n;
+                if (total > 64L * 1024 * 1024) break;      /* 保险：超过 64MB 认为不是图 */
+            }
+            out.close();
+            in.close();
+            return total > 20 * 1024;                      /* 太小的多半是错误页 */
+        } catch (Throwable e) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /** 显示本地那张课表图：整屏、宽度铺满、可双指放大 */
+    private void showScheduleImage() {
+        File f = keihyoFile();
+        if (!f.exists()) {
+            toast("还没下到课表图");
+            return;
+        }
+        if (guideOverlay == null) buildGuideOverlay();
+        if (guideOverlay == null) return;
+        guideIsSchedule = true;
+        guideCurUrl = "";
+        String ym = readKeihyoMeta()[0];
+        String shown = "";
+        if (ym.contains("-")) {
+            String[] p = ym.split("-");
+            shown = " · " + p[0] + " 年 " + Integer.parseInt(p[1]) + " 月";
+        }
+        guideCurTitle = "本期课表" + shown;
+        guideTitleTv.setText(guideCurTitle);
+        guideOverlay.setVisibility(View.VISIBLE);
+        if (navBarView != null) navBarView.setVisibility(View.GONE);
+        String dir = f.getParentFile() == null ? VdCore.OUT_DIR : f.getParentFile().getAbsolutePath();
+        String html = "<html><head><meta name='viewport' content='width=device-width, "
+                + "initial-scale=1, maximum-scale=6, user-scalable=yes'>"
+                + "<style>html,body{margin:0;padding:0;background:transparent}"
+                + "img{display:block;width:100%;height:auto}</style></head>"
+                + "<body><img src='keihyo.jpg'></body></html>";
+        try {
+            guideWeb.getSettings().setAllowFileAccess(true);
+        } catch (Throwable ignored) {}
+        guideWeb.loadDataWithBaseURL("file://" + dir + "/", html, "text/html", "UTF-8", null);
+    }
+
     /**
      * 资料页入口，放在任务页「攻略查询」这一屏。
      * 只放一个搜索框、四个分类入口、几条常用直达和「最近打开」；点任何一项都在 App 内部的网页容器里
@@ -5200,8 +5444,8 @@ public class MainActivity extends Activity {
         LinearLayout c3 = card();
         c3.addView(subTitle("常用直达"));
         String[][] hot = {
+                {"本期课表", "日服最新月表 · 每天自动更新", ""},
                 {"活动一览", "本期与历次活动", "刀剑乱舞/活动"},
-                {"刀帐速查", "按刀名查属性与掉落", "刀剑乱舞:刀帐"},
                 {"专题首页", "萌娘百科 · 刀剑乱舞", "刀剑乱舞"}
         };
         for (int i = 0; i < hot.length; i++) {
@@ -5230,7 +5474,8 @@ public class MainActivity extends Activity {
             row.addView(ar);
             final int idx = i;
             row.setOnClickListener(v -> {
-                if (idx == 2) openGuide(GUIDE_TOPIC, "刀剑乱舞 · 专题首页");
+                if (hot[idx][2].isEmpty()) openSchedule();
+                else if (hot[idx][2].equals("刀剑乱舞")) openGuide(GUIDE_TOPIC, "刀剑乱舞 · 专题首页");
                 else openGuide(GUIDE_VIEW + Uri.encode(hot[idx][2]), hot[idx][0]);
             });
             c3.addView(row);
@@ -5330,6 +5575,10 @@ public class MainActivity extends Activity {
         refresh.setTextColor(C_SUB);
         refresh.setPadding(dp(8), dp(10), dp(8), dp(10));
         refresh.setOnClickListener(v -> {
+            if (guideIsSchedule) {
+                fetchKeihyo(true);          /* 课表页的刷新 = 重新抓一次官方月表 */
+                return;
+            }
             if (guideWeb != null) guideWeb.reload();
         });
         bar.addView(refresh);
@@ -5424,6 +5673,7 @@ public class MainActivity extends Activity {
             toast("资料页没建起来");
             return;
         }
+        guideIsSchedule = false;
         guideCurUrl = url;
         guideCurTitle = title == null ? "" : title;
         if (guideTitleTv != null) guideTitleTv.setText(guideCurTitle);
@@ -5551,6 +5801,7 @@ public class MainActivity extends Activity {
         attachPreview();
         refreshHome();
         refreshSettings();
+        try { ensureKeihyoDaily(); } catch (Throwable ignored) {}
     }
 
     @Override
