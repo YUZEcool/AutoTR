@@ -5382,7 +5382,10 @@ public class MainActivity extends Activity {
     private File swordDir() { return new File(VdCore.OUT_DIR, "swordbook"); }
     private File swordImgDir() { return new File(swordDir(), "img"); }
     private File swordListFile() { return new File(swordDir(), "list.txt"); }
-    private File swordThumb(int no) { return new File(swordImgDir(), no + ".jpg"); }
+    private File swordThumb(int no) { return swordThumb(no, false); }
+    private File swordThumb(int no, boolean kiwa) {
+        return new File(swordImgDir(), no + (kiwa ? "_k" : "") + ".jpg");
+    }
 
     /** 打开刀帐一览（自有页面，不用网页外壳） */
     private void openSwordList() {
@@ -5423,7 +5426,11 @@ public class MainActivity extends Activity {
         for (String[] e : swordEntries) {
             int no = 0;
             try { no = Integer.parseInt(e[0]); } catch (Throwable ignored) {}
-            boolean has = swordThumb(no).exists();
+            boolean kiwa = e.length > 5 && "1".equals(e[5]);
+            String url = kiwa ? (e.length > 6 && !e[6].isEmpty() ? e[6] : (e.length > 3 ? e[3] : ""))
+                    : (e.length > 3 ? e[3] : "");
+            String imgName = "img/" + no + (kiwa ? "_k" : "") + ".jpg";
+            boolean has = swordThumb(no, kiwa).exists();
             if (has) cached++;
             cs.append("<div class='card' data-no='").append(String.format("%03d", no))
                     .append("' data-nm='").append(esc(e[1]).toLowerCase())
@@ -5433,8 +5440,8 @@ public class MainActivity extends Activity {
                     .append(e.length > 5 && "1".equals(e[5]) ? " <b class='kiwa'>极</b>" : "")
                     .append("</div>");
             cs.append("<div class='thumb").append(has ? "" : " empty").append("'>");
-            cs.append("<img data-src='img/").append(no).append(".jpg' ")
-                    .append(has ? "src='img/" + no + ".jpg'" : "")
+            cs.append("<img data-src='").append(imgName).append("' ")
+                    .append(has ? "src='" + imgName + "'" : "")
                     .append(" onload='ok(this)' onerror='bad(this)'><span>未缓存</span></div>");
             cs.append("<div class='nm'>").append(esc(e[1])).append("</div></div>");
         }
@@ -5529,7 +5536,8 @@ public class MainActivity extends Activity {
                 if (line.trim().isEmpty()) continue;
                 String[] p = line.split("\t", -1);
                 if (p.length < 5) continue;
-                swordEntries.add(new String[]{p[0], p[1], p[2], p[3], p[4], p.length > 5 ? p[5] : "0"});
+                swordEntries.add(new String[]{p[0], p[1], p[2], p[3], p[4],
+                        p.length > 5 ? p[5] : "0", p.length > 6 ? p[6] : ""});
             }
             r.close();
             java.util.Collections.sort(swordEntries, (a, b) -> {
@@ -5551,7 +5559,8 @@ public class MainActivity extends Activity {
             for (String[] e : swordEntries) {
                 sb.append(e[0]).append('\t').append(e[1]).append('\t').append(e[2])
                         .append('\t').append(e[3]).append('\t').append(e[4])
-                        .append('\t').append(e.length > 5 ? e[5] : "0").append('\n');
+                        .append('\t').append(e.length > 5 ? e[5] : "0")
+                        .append('\t').append(e.length > 6 ? e[6] : "").append('\n');
             }
             File tmp = new File(d, "list.tmp");
             java.io.FileOutputStream w = new java.io.FileOutputStream(tmp);
@@ -5590,6 +5599,11 @@ public class MainActivity extends Activity {
                     String key = swordKey(e[1]);
                     e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
                     e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
+                }
+                java.util.Map<String, String> ji = jiMap(list);      /* 极刀图：极卡优先 */
+                for (String[] e : list) {
+                    boolean k = e.length > 5 && "1".equals(e[5]);
+                    e[6] = k ? (ji.containsKey(swordKey(e[1])) ? ji.get(swordKey(e[1])) : "") : "";
                 }
                 swordEntries.clear();
                 swordEntries.addAll(list);
@@ -5647,6 +5661,11 @@ public class MainActivity extends Activity {
                     String key = swordKey(e[1]);
                     e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
                     e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
+                }
+                java.util.Map<String, String> ji = jiMap(list);      /* 极刀图：极卡优先 */
+                for (String[] e : list) {
+                    boolean k = e.length > 5 && "1".equals(e[5]);
+                    e[6] = k ? (ji.containsKey(swordKey(e[1])) ? ji.get(swordKey(e[1])) : "") : "";
                 }
                 swordEntries.clear();
                 swordEntries.addAll(list);
@@ -5763,6 +5782,51 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 极刀图：先找萌百单振页里的「极 图鉴 / 极 刀帐」卡，没有就退到「极 立绘」，都没有留空 */
+    private java.util.Map<String, String> jiMap(java.util.List<String[]> list) {
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+        for (String[] e : list) if (e.length > 5 && "1".equals(e[5])) names.add(e[1]);
+        int card = 0, art = 0;
+        for (String n : names) {
+            try {
+                String json = httpText(GUIDE_BASE + "api.php?action=query&format=json&prop=images&imlimit=500"
+                        + "&titles=" + Uri.encode("刀剑乱舞:" + n));
+                if (json == null) continue;
+                java.util.List<String> files = new java.util.ArrayList<>();
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("\"title\":\"File:([^\"]+)\"").matcher(json);
+                while (m.find()) files.add(m.group(1));
+                String pick = null;
+                for (String f : files) {
+                    if (!jiFile(f) || f.toLowerCase().endsWith(".mp3")) continue;
+                    if (f.contains("图鉴") || f.contains("刀帐")) { pick = f; card++; break; }
+                }
+                if (pick == null) {
+                    for (String f : files) {
+                        if (!jiFile(f) || f.toLowerCase().endsWith(".mp3")) continue;
+                        String base = f.replaceAll("\\.[A-Za-z]+$", "");
+                        if (f.contains("通常") || f.contains("立绘") || f.contains("极化")
+                                || base.equals(n + "极") || base.equals(n + "極") || base.equals(n)) {
+                            pick = f; art++; break;
+                        }
+                    }
+                }
+                if (pick != null) out.put(swordKey(n), fileUrl(pick));
+            } catch (Throwable ignored) {}
+        }
+        VdService.logS("刀帐：极刀图 —— 极卡 " + card + " 振，极立绘 " + art + " 振，其余用特卡兜底");
+        return out;
+    }
+
+    private static boolean jiFile(String f) {
+        return f.contains("极") || f.contains("極") || f.contains("极化");
+    }
+
+    private static String fileUrl(String f) {
+        return GUIDE_BASE + "Special:FilePath/" + Uri.encode(f) + "?width=300";
+    }
+
     private static String swordKey(String n) {
         return n == null ? "" : n.replace(" ", "").replace("\u00b7", "").replace("・", "").trim();
     }
@@ -5844,7 +5908,7 @@ public class MainActivity extends Activity {
                 if (st.length() > 0) st.append('|');
                 st.append(cells.get(k));
             }
-            out.add(new String[]{no, nm, "其他", "", st.toString(), kiwa ? "1" : "0"});
+            out.add(new String[]{no, nm, "其他", "", st.toString(), kiwa ? "1" : "0", ""});
         }
         return out;
     }
@@ -5943,16 +6007,19 @@ public class MainActivity extends Activity {
             for (String[] e : new java.util.ArrayList<>(swordEntries)) {
                 int no;
                 try { no = Integer.parseInt(e[0]); } catch (Throwable t) { continue; }
-                if (swordThumb(no).exists()) continue;
-                if (e.length < 4 || e[3] == null || e[3].isEmpty()) continue;
+                boolean kiwa = e.length > 5 && "1".equals(e[5]);
+                String src = kiwa ? (e.length > 6 ? e[6] : "") : (e.length > 3 ? e[3] : "");
+                if (kiwa && src != null && !src.isEmpty() && !e[3].isEmpty() && src.equals(e[3])) src = e[3];
+                if (swordThumb(no, kiwa).exists()) continue;
+                if (src == null || src.isEmpty()) continue;
                 miss++;
-                File bad = new File(swordDir(), "img/.fail" + no);      /* 失败标记，6 小时内不重试 */
+                File bad = new File(swordDir(), "img/.fail" + no + (kiwa ? "_k" : ""));   /* 失败标记，6 小时内不重试 */
                 if (bad.exists() && System.currentTimeMillis() - bad.lastModified() < 6L * 3600 * 1000) {
                     wait++;
                     continue;
                 }
-                String url = e[3].replace("!/fw/150", "!/fw/300");
-                File dst = swordThumb(no);
+                String url = src.replace("!/fw/150", "!/fw/300");
+                File dst = swordThumb(no, kiwa);
                 if (!dst.getParentFile().exists()) dst.getParentFile().mkdirs();
                 if (httpImg(url, dst)) {
                     done++;
