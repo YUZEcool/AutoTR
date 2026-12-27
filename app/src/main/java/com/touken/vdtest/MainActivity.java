@@ -290,6 +290,7 @@ public class MainActivity extends Activity {
         ivPreview.post(this::attachPreview);
 
         VdService.logS("界面已连接常驻服务");
+        try { hideImagesFromGallery(); } catch (Throwable ignored) {}
         try { ensureKeihyoDaily(); } catch (Throwable ignored) {}
         VdService.logS("机型 " + Build.MANUFACTURER + " " + Build.MODEL + " ｜ Android " + Build.VERSION.RELEASE);
         VdService.logS("缓存目录 " + VdCore.OUT_DIR);
@@ -5395,6 +5396,41 @@ public class MainActivity extends Activity {
         return new File(swordImgDir(), no + (kiwa ? "_k" : "") + ".jpg");
     }
 
+    /** App 里所有的图（内置卡图、缓存图、截图、地图预设）都不该出现在相册 */
+    private void hideImagesFromGallery() {
+        File root = new File(VdCore.OUT_DIR);
+        try { if (!root.exists()) root.mkdirs(); } catch (Throwable ignored) {}
+        File nmRoot = new File(root, ".nomedia");
+        boolean fresh = !nmRoot.exists();
+        if (fresh) { try { new java.io.FileOutputStream(nmRoot).close(); } catch (Throwable ignored) {} }
+        /* 刀帐 img 子目录再放一份，防有些相册按子目录索引 */
+        File imgDir = swordImgDir();
+        try { if (!imgDir.exists()) imgDir.mkdirs(); } catch (Throwable ignored) {}
+        File nmImg = new File(imgDir, ".nomedia");
+        if (!nmImg.exists()) { try { new java.io.FileOutputStream(nmImg).close(); } catch (Throwable ignored) {} }
+        if (!fresh) return;         /* 标记补过一次就不再重扫，平时不打扰扫描器 */
+        try {
+            java.util.List<String> paths = new java.util.ArrayList<>();
+            collectImages(root, paths, 0);
+            if (paths.isEmpty()) return;
+            /* 已隐藏的文件重新扫描会被移出媒体库，相册里就不再显示 */
+            android.media.MediaScannerConnection.scanFile(getApplicationContext(),
+                    paths.toArray(new String[0]), null, null);
+        } catch (Throwable ignored) {}
+    }
+
+    private void collectImages(File dir, java.util.List<String> out, int depth) {
+        if (dir == null || depth > 3 || out.size() >= 800) return;
+        File[] fs = dir.listFiles();
+        if (fs == null) return;
+        for (File f : fs) {
+            if (f.isDirectory()) { collectImages(f, out, depth + 1); continue; }
+            String n = f.getName().toLowerCase(Locale.US);
+            if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".webp"))
+                out.add(f.getAbsolutePath());
+        }
+    }
+
     /** 打开刀帐一览（自有页面，不用网页外壳） */
     private void openSwordList() {
         if (guideOverlay == null) buildGuideOverlay();
@@ -5412,6 +5448,7 @@ public class MainActivity extends Activity {
         swordEntries.clear();
         loadSwordCache();
         showSwordHtml();
+        hideImagesFromGallery();
         startThumbFetch();
     }
 
