@@ -64,9 +64,12 @@ public class MainActivity extends Activity {
     private static final int LOGO_RES = R.drawable.logo_fox;
 
     /* 资料页（内嵌网页）用到的字段与地址 */
-    private static final String GUIDE_TOPIC = "https://mzh.moegirl.org.cn/" + Uri.encode("刀剑乱舞");
+    private static final String GUIDE_BASE = "https://mzh.moegirl.org.cn/";
+    /* 统一走 index.php?title=，页面名带「:」或「/」都不会被当成路径拆开 */
+    private static final String GUIDE_VIEW = GUIDE_BASE + "index.php?title=";
+    private static final String GUIDE_TOPIC = GUIDE_VIEW + Uri.encode("刀剑乱舞");
     private static final String GUIDE_SEARCH =
-            "https://mzh.moegirl.org.cn/index.php?title=Special:" + Uri.encode("搜索") + "&search=";
+            GUIDE_BASE + "index.php?title=Special:" + Uri.encode("搜索") + "&search=";
     private FrameLayout bodyHost;
     private FrameLayout guideOverlay;
     private WebView guideWeb;
@@ -5099,7 +5102,7 @@ public class MainActivity extends Activity {
         srow.setLayoutParams(rlp);
 
         final EditText et = new EditText(this);
-        et.setHint("刀名或活动，如「三日月宗近」");
+        et.setHint("刀名或活动，只在本系列资料里搜");
         et.setHintTextColor(Theme.sub);
         et.setTextColor(Theme.text);
         et.setTextSize(13);
@@ -5136,10 +5139,10 @@ public class MainActivity extends Activity {
         LinearLayout c2 = card();
         c2.addView(subTitle("资料分类"));
         String[][] q = {
-                {"刀帐一览", "全刀资料 · 立绘 · 语音", "刀帐"},
-                {"数值查询", "属性 · 极化 · 刀装", "数值查询"},
-                {"活动攻略", "本期与历次活动", "活动"},
-                {"合战场地图", "1-1 ～ 8-4 走图与掉刀", "合战场"}
+                {"刀帐一览", "全刀资料 · 数值 · 立绘语音", "刀剑乱舞:刀帐"},
+                {"活动攻略", "本期与历次活动", "刀剑乱舞/活动"},
+                {"合战场地图", "各时代走图与掉刀", "刀剑乱舞/合战场"},
+                {"锻刀与极化", "锻刀配方 · 极化数据", "刀剑乱舞/锻刀"}
         };
         for (int r = 0; r < 2; r++) {
             LinearLayout row = new LinearLayout(this);
@@ -5185,8 +5188,8 @@ public class MainActivity extends Activity {
                 h2.setPadding(0, dp(5), 0, 0);
                 box.addView(h2);
 
-                final String anchor = q[idx][2];
-                box.setOnClickListener(v -> openGuide(GUIDE_TOPIC + "#" + Uri.encode(anchor), q[idx][0]));
+                final String page = q[idx][2];
+                box.setOnClickListener(v -> openGuide(GUIDE_VIEW + Uri.encode(page), q[idx][0]));
                 row.addView(box);
             }
             c2.addView(row);
@@ -5197,9 +5200,9 @@ public class MainActivity extends Activity {
         LinearLayout c3 = card();
         c3.addView(subTitle("常用直达"));
         String[][] hot = {
-                {"本期活动", "连队战 ～冬～ · 12/15–1/12"},
-                {"限时锻刀", "新春限定 · 1/1–1/13"},
-                {"专题首页", "萌娘百科 · 刀剑乱舞"}
+                {"活动一览", "本期与历次活动", "刀剑乱舞/活动"},
+                {"刀帐速查", "按刀名查属性与掉落", "刀剑乱舞:刀帐"},
+                {"专题首页", "萌娘百科 · 刀剑乱舞", "刀剑乱舞"}
         };
         for (int i = 0; i < hot.length; i++) {
             LinearLayout row = new LinearLayout(this);
@@ -5228,7 +5231,7 @@ public class MainActivity extends Activity {
             final int idx = i;
             row.setOnClickListener(v -> {
                 if (idx == 2) openGuide(GUIDE_TOPIC, "刀剑乱舞 · 专题首页");
-                else openGuide(GUIDE_TOPIC + "#" + Uri.encode(idx == 0 ? "活动" : "锻刀"), hot[idx][0]);
+                else openGuide(GUIDE_VIEW + Uri.encode(hot[idx][2]), hot[idx][0]);
             });
             c3.addView(row);
             if (i < hot.length - 1) {
@@ -5261,7 +5264,7 @@ public class MainActivity extends Activity {
         c.addView(c4);
 
         TextView note = new TextView(this);
-        note.setText("内容实时加载自萌娘百科，安装包内不含资料数据");
+        note.setText("内容实时加载自萌娘百科，搜索只在本作资料内，安装包不含数据");
         note.setTextSize(11);
         note.setTextColor(C_SUB);
         note.setPadding(dp(4), dp(2), 0, 0);
@@ -5270,13 +5273,19 @@ public class MainActivity extends Activity {
         return sv;
     }
 
+    /**
+     * 站内搜索，范围锁死在刀剑乱舞系列里。
+     * 萌百的搜索支持 intitle: 关键字，这里固定拼成「intitle:刀剑乱舞 关键词」，
+     * 只会命中标题带「刀剑乱舞」的页面（刀帐词条、合战场、活动、回想等），不会搜出全站别的东西。
+     */
     private void searchGuide(String kw) {
         String k = kw == null ? "" : kw.trim();
         if (k.isEmpty()) {
             toast("先输入刀名或活动名");
             return;
         }
-        openGuide(GUIDE_SEARCH + Uri.encode(k), "搜索：" + k);
+        String q = k.contains("刀剑乱舞") ? k : "intitle:刀剑乱舞 " + k;
+        openGuide(GUIDE_SEARCH + Uri.encode(q), "搜索：" + k);
     }
 
     /** 建出覆盖整屏的资料页容器（懒创建，第一次点入口时才建，平时不占内存） */
