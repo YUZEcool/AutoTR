@@ -442,8 +442,8 @@ public class VdCore {
      * 清空输出目录：
      *   log/、shot/ 整目录内容清空（递归，含子目录里的残留）
      *   目录根下散着的文件也删（日志、截图、临时文件），只留「流程.txt」
-     *   keepMaps=true 时不动 maps/（给「每 7 天自动清理」用，别把标定图顺手清掉）；
-     *   keepMaps=false 时连 maps/ 一起删（给设置页手动「清除缓存」用）
+     *   keepMaps=true（每 7 天自动清理）：只清 log/、shot/，maps/、swordbook/ 刀帐缓存、guide/ 课表一律不动
+     *   keepMaps=false（设置页手动清除）：maps/、swordbook/、guide/ 一起清，缓存目录清空
      * 保留：模板/、模板底图/、流程.txt
      * 清完把「还剩下什么」原样带回日志，用户能直接看出哪些是保留下来的。
      */
@@ -456,7 +456,6 @@ public class VdCore {
                     + "m=$(find \"$D/shot\" -type f 2>/dev/null | wc -l); "
                     + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
                     + "rm -rf \"$D/log\"/* \"$D/shot\"/* 2>/dev/null; "
-                    + "rm -rf \"$D/swordbook/img\" 2>/dev/null; "
                     + (keepMaps ? "" : "rm -rf \"$D/maps\" \"$D/swordbook\" \"$D/guide\" 2>/dev/null; ")
                     + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' -delete 2>/dev/null; "
                     + "left=$(ls -1A \"$D\" 2>/dev/null | tr '\\n' '|'); "

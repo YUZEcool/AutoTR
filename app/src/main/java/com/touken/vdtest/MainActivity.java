@@ -323,7 +323,12 @@ public class MainActivity extends Activity {
         }
         long last = sp.getLong(KEY_LAST_CLEAN, 0);
         long now = System.currentTimeMillis();
-        if (last > 0 && now - last < CLEAN_PERIOD_MS) {
+        if (last == 0) {                     /* 首次装/升级后没记过时间：只记起点，不动任何缓存 */
+            sp.edit().putLong(KEY_LAST_CLEAN, now).apply();
+            VdService.logS("自动清理：首次启动，只记 7 天起点，不清任何缓存");
+            return;
+        }
+        if (now - last < CLEAN_PERIOD_MS) {
             long days = (now - last) / (24L * 3600 * 1000);
             VdService.logS("自动清理：距上次只过了 " + days + " 天，没到 7 天，跳过");
             return;
@@ -332,7 +337,7 @@ public class MainActivity extends Activity {
             try {
                 Thread.sleep(600);
                 if (core == null) core = VdService.init(this);
-                VdService.logS(core.cleanOutput(true));
+                VdService.logS(core.cleanOutput(true));      /* 只清 log/ 与 shot/ 里的报错截图 */
                 getSharedPreferences(PREF, MODE_PRIVATE).edit()
                         .putLong(KEY_LAST_CLEAN, System.currentTimeMillis()).apply();
                 ui.post(this::refreshSettings);
@@ -4119,13 +4124,16 @@ public class MainActivity extends Activity {
         try { stat = core == null ? "读取中…" : core.cacheStat(); } catch (Throwable ignored) {}
         new AlertDialog.Builder(this)
                 .setTitle("清除缓存？")
-                .setMessage("会删掉 log/ 里的运行日志、shot/ 里的全部截图，\n"
-                        + "以及目录里多出来的 maps/ 和其它临时文件。\n\n当前：" + stat
+                .setMessage("会清空整个缓存目录：log/ 运行日志、shot/ 截图、\n"
+                        + "maps/ 地图标定、swordbook/ 刀帐缓存（含立绘卡）、guide/ 课表图，以及其它临时文件。\n"
+                        + "清完 7 天自动清理的倒计时会重新开始算。\n\n当前：" + stat
                         + "\n\n模板、流程配置和 AutoTR 目录本身都会保留。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确认清除", (d, w) -> {
                     runBg(() -> {
                         String r = (core == null ? "清除失败：服务没起来" : core.cleanOutput());
+                        getSharedPreferences(PREF, MODE_PRIVATE).edit()   /* 手动清完，7 天倒计时重新算 */
+                                .putLong(KEY_LAST_CLEAN, System.currentTimeMillis()).apply();
                         VdService.clearAllLogs();   /* 内存缓冲 + 私有目录那份一起清，否则日志会“复活” */
                         VdService.logS(r);
                         ui.post(() -> {
