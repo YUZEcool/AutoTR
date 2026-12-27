@@ -58,7 +58,7 @@ import java.util.List;
  * AutoTR 控制台。虚拟屏活在 VdService 里，界面退到后台、锁屏都不影响。
  *
  * 三页：首页（状态与权限）/ 任务（挂机 + 日志）/ 设置（存储与清理）
- * 主分页：一键挂机 / 资源查询 / 攻略查询 / 日志
+ * 主分页：一键挂机 / 资源查询 / 资料查询 / 日志
  * 左列副分页：唤醒 / 日课 / 刷图 / 活动 / 刷花 / 搓糖
  */
 public class MainActivity extends Activity {
@@ -1553,7 +1553,7 @@ public class MainActivity extends Activity {
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setPadding(0, dp(12), 0, dp(6));
-        String[] mt = {"一键挂机", "资源查询", "攻略查询", "运行日志"};
+        String[] mt = {"一键挂机", "资源查询", "资料查询", "运行日志"};
         for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout col = new LinearLayout(this);
@@ -1592,7 +1592,7 @@ public class MainActivity extends Activity {
         FrameLayout body = new FrameLayout(this);
         body.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 资源查询 / 2 攻略查询 / 3 日志 */
+        /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 资源查询 / 2 资料查询 / 3 日志 */
         body.addView(pageHangup());
         body.addView(pagePlaceholder("资源查询", "这里以后放账号资源：小判、四种锻造材、依頼札，\n以及刀剑和刀装的一览。"));
         body.addView(pageGuide());
@@ -1677,7 +1677,7 @@ public class MainActivity extends Activity {
     private void switchMain(int idx) {
         curMain = idx;
         lastMainTab = idx;
-        String[] mt = {"一键挂机", "资源查询", "攻略查询", "运行日志"};
+        String[] mt = {"一键挂机", "资源查询", "资料查询", "运行日志"};
         for (int i = 0; i < 4; i++) {
             boolean on = i == idx;
             mainTabs[i].setText(mt[i]);
@@ -5113,7 +5113,7 @@ public class MainActivity extends Activity {
     }
 
 
-    /* ======================= 攻略查询：App 内嵌资料页 ======================= */
+    /* ======================= 资料查询：App 内嵌资料页 ======================= */
 
 
     /* ======================= 本期课表（官方月表图） ======================= */
@@ -5711,7 +5711,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.394";
+    private static final String SEED_VER = "v0.395";
 
     private void readAssetList() {
         try {
@@ -5761,7 +5761,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 资料页入口，放在任务页「攻略查询」这一屏。
+     * 资料页入口，放在任务页「资料查询」这一屏。
      * 只放一个搜索框、四个分类入口、几条常用直达和「最近打开」；点任何一项都在 App 内部的网页容器里
      * 打开，不跳系统浏览器。内容实时从萌娘百科取，安装包里不带任何资料数据。
      */
@@ -5778,20 +5778,29 @@ public class MainActivity extends Activity {
         LinearLayout c2 = card();
         c2.addView(subTitle("资料分类"));
         String[][] q = {
-                {"刀帐一览", "图鉴编号 · 卡面 · 刀种", "刀剑乱舞:刀帐"},
+                {"刀帐一览", "含番号 · 刀帐分类", "刀剑乱舞:刀帐"},
                 {"活动攻略", "本期与历次活动", "刀剑乱舞/活动"},
-                {"合战场地图", "各时代走图与掉刀", "刀剑乱舞/合战场"},
-                {"锻刀与极化", "锻刀配方 · 极化数据", "刀剑乱舞/锻刀"}
+                {"合战场地图", "各时代走图与掉刀", "刀剑乱舞/合战场"}
         };
-        for (int r = 0; r < 2; r++) {
+        int qn = q.length;
+        for (int r = 0; r < (qn + 1) / 2; r++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rl2 = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rl2.setMargins(0, r == 0 ? dp(8) : dp(8), 0, 0);
+            rl2.setMargins(0, dp(8), 0, 0);
             row.setLayoutParams(rl2);
             for (int k = 0; k < 2; k++) {
                 int idx = r * 2 + k;
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                blp.setMargins(k == 0 ? 0 : dp(8), 0, k == 0 ? dp(8) : 0, 0);
+                if (idx >= qn) {   /* 条目为奇数时留半宽空位，卡片尺寸保持一致 */
+                    View blank = new View(this);
+                    blank.setLayoutParams(blp);
+                    row.addView(blank);
+                    continue;
+                }
                 LinearLayout box = new LinearLayout(this);
                 box.setOrientation(LinearLayout.VERTICAL);
                 box.setPadding(dp(12), dp(11), dp(12), dp(11));
@@ -5799,9 +5808,6 @@ public class MainActivity extends Activity {
                 gb.setColor(Theme.soft);
                 gb.setCornerRadius(dp(12));
                 box.setBackground(gb);
-                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                blp.setMargins(k == 0 ? 0 : dp(8), 0, k == 0 ? dp(8) : 0, 0);
                 box.setLayoutParams(blp);
 
                 LinearLayout head = new LinearLayout(this);
