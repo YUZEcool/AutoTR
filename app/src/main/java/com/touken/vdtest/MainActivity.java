@@ -5552,7 +5552,7 @@ public class MainActivity extends Activity {
             + "<div class='chs' id='chs'>" + chips + "</div>"
             + "<div class='chs chs2' id='chs2'>"
             + "<div class='ch on' data-w=''>全部</div>"
-            + "<div class='ch' data-w='0'>未极化</div>"
+            + "<div class='ch' data-w='0'>初始</div>"
             + "<div class='ch' data-w='1'>极化</div>"
             + "</div></div>"
             + "<div class='g' id='g'>" + cs + "</div>"
@@ -5675,7 +5675,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.387";
+    private static final String SEED_VER = "v0.388";
 
     private void readAssetList() {
         try {
