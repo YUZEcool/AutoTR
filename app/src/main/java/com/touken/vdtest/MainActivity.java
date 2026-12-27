@@ -5501,7 +5501,7 @@ public class MainActivity extends Activity {
             if (has) {
                 cs.append("<img src='").append(imgName).append("' onload='ok(this)' onerror='bad(this)'>");
             }
-            if (kiwa) cs.append("<b class='kw'>極</b>");
+            // 卡面右下角的粉色“極”字角标已按用户要求移除；极化只靠上方筛选标签区分
             cs.append("</div>");
             cs.append("<div class='nm'>").append(esc(e[1])).append("</div></div>");
         }
@@ -5675,7 +5675,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.389";
+    private static final String SEED_VER = "v0.390";
 
     private void readAssetList() {
         try {
