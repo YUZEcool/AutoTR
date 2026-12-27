@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
     private TextView guideTitleTv;
     private TextView guideMoreTv;
     private TextView guideHotTitleTv;   /* 常用直达第一行「课表」的标题，随月份更新 */
+    private TextView guideHotNoteTv;    /* 同一行右侧说明，和标题同一串文字 */
     private ScrollView guideScrollHost;
     private TextView lastGuideTv;
     private String guideCurUrl = "", guideCurTitle = "";
@@ -5149,23 +5150,29 @@ public class MainActivity extends Activity {
         fetchKeihyo(false);
     }
 
-    /** 入口那一行的文字：有图就显示实际年月，后面统一带「（自动更新）」 */
-    private String keihyoLabel() {
+    /** 纯年月，形如「2027年1月」；还没抓到图时返回空串 */
+    private String keihyoMonth() {
         String ym = readKeihyoMeta()[0];
-        String head = "本期课表";
-        if (ym.contains("-")) {
-            String[] p = ym.split("-");
-            try {
-                head = p[0] + "年" + Integer.parseInt(p[1]) + "月";
-            } catch (Throwable ignored) {}
+        if (!ym.contains("-")) return "";
+        String[] p = ym.split("-");
+        try {
+            return p[0] + "年" + Integer.parseInt(p[1]) + "月";
+        } catch (Throwable ignored) {
+            return "";
         }
-        return head + "（自动更新）";
+    }
+
+    /** 入口那一行（标题和右侧说明）的统一文字：年月 +（自动更新） */
+    private String keihyoLabel() {
+        String m = keihyoMonth();
+        return (m.isEmpty() ? "本期课表" : m) + "（自动更新）";
     }
 
     /** 抓到新月份后，把入口那一行的文字同步换掉 */
     private void refreshKeihyoRow() {
-        if (guideHotTitleTv == null) return;
-        try { guideHotTitleTv.setText(keihyoLabel()); } catch (Throwable ignored) {}
+        String t = keihyoLabel();
+        try { if (guideHotTitleTv != null) guideHotTitleTv.setText(t); } catch (Throwable ignored) {}
+        try { if (guideHotNoteTv != null) guideHotNoteTv.setText(t); } catch (Throwable ignored) {}
     }
 
     private void openSchedule() {
@@ -5330,13 +5337,8 @@ public class MainActivity extends Activity {
         if (guideOverlay == null) return;
         guideIsSchedule = true;
         guideCurUrl = "";
-        String ym = readKeihyoMeta()[0];
-        String shown = "";
-        if (ym.contains("-")) {
-            String[] p = ym.split("-");
-            shown = " · " + p[0] + " 年 " + Integer.parseInt(p[1]) + " 月";
-        }
-        guideCurTitle = "本期课表" + shown;
+        String m = keihyoMonth();
+        guideCurTitle = m.isEmpty() ? "本期课表" : m;   /* 看图页标题只要年月，不带「自动更新」 */
         guideTitleTv.setText(guideCurTitle);
         refreshKeihyoRow();
         guideOverlay.setVisibility(View.VISIBLE);
@@ -5506,7 +5508,8 @@ public class MainActivity extends Activity {
             row.addView(a, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             TextView b = new TextView(this);
-            b.setText(i == 0 ? "日服课表 · 每天自动检查" : hot[i][1]);
+            b.setText(i == 0 ? keihyoLabel() : hot[i][1]);
+            if (i == 0) guideHotNoteTv = b;
             b.setTextSize(11);
             b.setTextColor(C_SUB);
             b.setGravity(Gravity.END);
