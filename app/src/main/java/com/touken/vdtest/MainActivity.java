@@ -5162,10 +5162,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 入口左侧标题：只写年月，不带后缀 */
+    /** 入口左侧标题：固定「本期课表」，不跟月份变 */
     private String keihyoTitle() {
-        String m = keihyoMonth();
-        return m.isEmpty() ? "本期课表" : m;
+        return "本期课表";
     }
 
     /** 入口右侧说明：年月 +（自动更新） */
