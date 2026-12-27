@@ -5583,8 +5583,8 @@ public class MainActivity extends Activity {
 
     private void fetchSwordList(boolean force) {
         if (swordBusy) return;
-        long age = System.currentTimeMillis() - swordListFile().lastModified();
-        if (!force && !swordEntries.isEmpty() && age < 24L * 3600 * 1000) return;
+        /* 名单没有时效：有缓存就一直用，什么时候重抓由「刷新」或设置页清理决定 */
+        if (!force && !swordEntries.isEmpty()) return;
         swordBusy = true;
         new Thread(() -> {
             try {
