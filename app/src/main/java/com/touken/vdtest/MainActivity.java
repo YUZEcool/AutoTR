@@ -5495,9 +5495,7 @@ public class MainActivity extends Activity {
         LinearLayout c3 = card();
         c3.addView(subTitle("常用直达"));
         String[][] hot = {
-                {"本期课表", "日服最新月表 · 每天自动更新", ""},
-                {"活动一览", "本期与历次活动", "刀剑乱舞/活动"},
-                {"专题首页", "萌娘百科 · 刀剑乱舞", "刀剑乱舞"}
+                {"最新课表", "", ""}
         };
         for (int i = 0; i < hot.length; i++) {
             LinearLayout row = new LinearLayout(this);
@@ -5528,7 +5526,6 @@ public class MainActivity extends Activity {
             final int idx = i;
             row.setOnClickListener(v -> {
                 if (hot[idx][2].isEmpty()) openSchedule();
-                else if (hot[idx][2].equals("刀剑乱舞")) openGuide(GUIDE_TOPIC, "刀剑乱舞 · 专题首页");
                 else openGuide(GUIDE_VIEW + Uri.encode(hot[idx][2]), hot[idx][0]);
             });
             c3.addView(row);
