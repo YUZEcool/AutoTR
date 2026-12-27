@@ -5675,7 +5675,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.386";
+    private static final String SEED_VER = "v0.387";
 
     private void readAssetList() {
         try {
