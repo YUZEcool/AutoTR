@@ -5371,6 +5371,483 @@ public class MainActivity extends Activity {
         guideWeb.loadDataWithBaseURL("file://" + dir + "/", html, "text/html", "UTF-8", null);
     }
 
+    /* ======================= 刀帐一览：自有页面（本地渲染 + 按需抓取） ======================= */
+
+    private boolean guideIsSword = false;
+    private volatile boolean swordBusy = false;
+    /** 每项：{番号, 名称, 刀种, 缩略图地址, 八项数值(用|分隔)} */
+    private final java.util.List<String[]> swordEntries = new java.util.ArrayList<>();
+    private static final String SW_KINDS = "短刀,胁差,打刀,太刀,大太刀,枪,薙刀,剑";
+
+    private File swordDir() { return new File(VdCore.OUT_DIR, "swordbook"); }
+    private File swordImgDir() { return new File(swordDir(), "img"); }
+    private File swordListFile() { return new File(swordDir(), "list.txt"); }
+    private File swordThumb(int no) { return new File(swordImgDir(), no + ".jpg"); }
+
+    /** 打开刀帐一览（自有页面，不用网页外壳） */
+    private void openSwordList() {
+        if (guideOverlay == null) buildGuideOverlay();
+        if (guideOverlay == null) { toast("资料页没建起来"); return; }
+        guideIsSword = true;
+        guideIsSchedule = false;
+        guideCurUrl = "";
+        guideCurTitle = "刀帐一览";
+        if (guideTitleTv != null) guideTitleTv.setText(guideCurTitle);
+        if (guideMoreTv != null) guideMoreTv.setVisibility(View.GONE);
+        guideOverlay.setVisibility(View.VISIBLE);
+        if (navBarView != null) navBarView.setVisibility(View.GONE);
+        guideForceDark(WebSettings.FORCE_DARK_OFF);     /* 自己的页面不吃网页夜间化 */
+        if (swordEntries.isEmpty()) loadSwordCache();
+        showSwordHtml();
+        fetchSwordList(false);
+        startThumbFetch();
+    }
+
+    private void showSwordHtml() {
+        if (guideWeb == null) return;
+        String html = swordHtml();
+        try {
+            guideWeb.getSettings().setAllowFileAccess(true);
+            guideWeb.setBackgroundColor(C_BG);
+        } catch (Throwable ignored) {}
+        try { guideWeb.clearHistory(); } catch (Throwable ignored) {}
+        guideWeb.loadDataWithBaseURL("file://" + swordDir().getAbsolutePath() + "/",
+                html, "text/html", "UTF-8", null);
+    }
+
+    private String hex(int c) { return String.format("#%06X", 0xFFFFFF & c); }
+
+    private String swordHtml() {
+        StringBuilder cs = new StringBuilder();
+        int cached = 0;
+        for (String[] e : swordEntries) {
+            int no = 0;
+            try { no = Integer.parseInt(e[0]); } catch (Throwable ignored) {}
+            boolean has = swordThumb(no).exists();
+            if (has) cached++;
+            cs.append("<div class='card' data-no='").append(String.format("%03d", no))
+                    .append("' data-nm='").append(esc(e[1]).toLowerCase())
+                    .append("' data-k='").append(esc(e[2]))
+                    .append("' onclick=\"go(").append(no).append(")\">");
+            cs.append("<i class='dot'").append(has ? "" : " style='display:none'").append("></i>");
+            cs.append("<div class='no'>").append(String.format("%03d", no))
+                    .append(e.length > 5 && "1".equals(e[5]) ? " <b class='kiwa'>极</b>" : "")
+                    .append("</div>");
+            cs.append("<div class='thumb").append(has ? "" : " empty").append("'>");
+            cs.append("<img data-src='img/").append(no).append(".jpg' ")
+                    .append(has ? "src='img/" + no + ".jpg'" : "")
+                    .append(" onload='ok(this)' onerror='bad(this)'><span>未缓存</span></div>");
+            cs.append("<div class='nm'>").append(esc(e[1])).append("</div></div>");
+        }
+        StringBuilder chips = new StringBuilder();
+        chips.append("<div class='chip on' data-k=''>全部</div>");
+        for (String k : SW_KINDS.split(",")) {
+            boolean any = false;
+            for (String[] e : swordEntries) if (k.equals(e[2])) { any = true; break; }
+            if (any) chips.append("<div class='chip' data-k='").append(k).append("'>").append(k).append("</div>");
+        }
+        boolean other = false;
+        for (String[] e : swordEntries) if (!SW_KINDS.contains(e[2])) { other = true; break; }
+        if (other) chips.append("<div class='chip' data-k='其他'>其他</div>");
+
+        String bg = hex(C_BG), cardC = hex(C_CARD), soft = hex(Theme.soft), soft2 = hex(Theme.soft2),
+                line = hex(Theme.line), title = hex(Theme.title), text = hex(Theme.text),
+                sub = hex(Theme.sub), prim = hex(Theme.primary), onp = hex(Theme.onPrimary);
+
+        return "<html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+                + "<style>"
+                + "*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}"
+                + "body{background:" + bg + ";font-family:sans-serif;padding:0 0 18px}"
+                + ".pad{padding:0 14px}"
+                + "input{width:100%;height:46px;border:0;border-radius:23px;background:" + soft + ";color:" + text
+                + ";font-size:13px;padding:0 16px;margin:12px 0 0;outline:none}"
+                + "input::placeholder{color:" + sub + "}"
+                + ".chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}"
+                + ".chip{height:26px;line-height:26px;padding:0 11px;border-radius:13px;background:" + soft
+                + ";color:" + sub + ";font-size:12px}"
+                + ".chip.on{background:" + prim + ";color:" + onp + ";font-weight:bold}"
+                + ".grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}"
+                + ".card{width:calc((100% - 24px)/4);background:" + cardC + ";border:1px solid " + line
+                + ";border-radius:12px;padding:5px 5px 8px;position:relative}"
+                + ".no{color:" + sub + ";font-size:10px;text-align:center;letter-spacing:.5px;margin:1px 0 4px}"
+                + ".kiwa{color:" + prim + ";font-weight:normal;font-size:9px}"
+                + ".thumb{width:100%;height:96px;border-radius:8px;overflow:hidden;position:relative;"
+                + "background:linear-gradient(160deg," + soft2 + "," + soft + ");display:flex;align-items:center;justify-content:center}"
+                + ".thumb.empty{border:1px dashed " + line + ";background:transparent}"
+                + ".thumb img{width:100%;height:100%;object-fit:cover;display:none}"
+                + ".thumb span{color:" + sub + ";font-size:10px;letter-spacing:1px;position:absolute}"
+                + ".thumb:not(.empty) span{display:none}"
+                + ".nm{color:" + title + ";font-size:11px;text-align:center;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+                + ".card.off{display:none}"
+                + ".dot{position:absolute;top:6px;right:6px;width:6px;height:6px;border-radius:50%;background:#3E9B5F;z-index:9}"
+                + ".tip{color:" + sub + ";font-size:12px;padding:16px 14px;text-align:center}"
+                + "</style></head><body>"
+                + "<div class='pad'><input id='q' placeholder='搜索刀名或番号' autocomplete='off'>"
+                + "<div class='chips' id='chips'>" + chips + "</div>"
+                + "<div class='grid' id='g'>" + (cs.length() == 0 ? "" : cs.toString()) + "</div>"
+                + (swordEntries.isEmpty()
+                    ? "<div class='tip'>刀帐名单还没下到，点右上「刷新」重新抓</div>" : "")
+                + "</div>"
+                + "<script>"
+                + "function ok(i){var t=i.parentNode;i.style.display='block';t.classList.remove('empty');"
+                + "var d=t.parentNode.querySelector('.dot');if(d)d.style.display='block';}"
+                + "function bad(i){i.style.display='none';i.parentNode.classList.add('empty');}"
+                + "function swRefresh(){var a=document.querySelectorAll('img[data-src]');"
+                + "for(var k=0;k<a.length;k++){var i=a[k];if(!i.naturalWidth){"
+                + "i.src=i.getAttribute('data-src')+'?t='+Date.now();}}}"
+                + "function go(n){location.href='tr://sword/'+n;}"
+                + "var K='';"
+                + "function filt(){var q=document.getElementById('q').value.trim().toLowerCase();"
+                + "var cs=document.querySelectorAll('.card');for(var k=0;k<cs.length;k++){var c=cs[k];"
+                + "var n=c.getAttribute('data-nm'),no=c.getAttribute('data-no'),kd=c.getAttribute('data-k');"
+                + "var hit=(q===''||n.indexOf(q)>=0||no.indexOf(q)>=0)&&(K===''||kd===K);"
+                + "c.classList.toggle('off',!hit);}}"
+                + "document.getElementById('q').oninput=filt;"
+                + "var ch=document.querySelectorAll('.chip');"
+                + "for(var k=0;k<ch.length;k++){(function(el){el.onclick=function(){"
+                + "for(var j=0;j<ch.length;j++)ch[j].classList.remove('on');"
+                + "el.classList.add('on');K=el.getAttribute('data-k');filt();};})(ch[k]);}"
+                + "</script></body></html>";
+    }
+
+    private String esc(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("'", "&#39;").replace("\"", "&quot;");
+    }
+
+    /** 点某一振：暂时打开萌娘百科那一页（详情页模板下一版再做） */
+    private void openSwordDetail(int no) {
+        String name = null;
+        for (String[] e : swordEntries) {
+            if (String.valueOf(no).equals(e[0])) { name = e[1]; break; }
+        }
+        if (name == null) return;
+        String url = GUIDE_VIEW + Uri.encode("刀剑乱舞:" + name);
+        guideCurUrl = url;
+        guideCurTitle = name;
+        if (guideTitleTv != null) guideTitleTv.setText(name);
+        guideForceDark(Theme.dark ? WebSettings.FORCE_DARK_ON : WebSettings.FORCE_DARK_OFF);
+        guideWeb.loadUrl(url);
+    }
+
+    /* ---------------- 名单：读缓存 / 抓取 / 解析 ---------------- */
+
+    private void loadSwordCache() {
+        swordEntries.clear();
+        File f = swordListFile();
+        if (!f.exists()) return;
+        try {
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                String[] p = line.split("\t", -1);
+                if (p.length < 5) continue;
+                swordEntries.add(new String[]{p[0], p[1], p[2], p[3], p[4], p.length > 5 ? p[5] : "0"});
+            }
+            r.close();
+            java.util.Collections.sort(swordEntries, (a, b) -> {
+                int x = 0, y = 0;
+                try { x = Integer.parseInt(a[0]); } catch (Throwable ignored) {}
+                try { y = Integer.parseInt(b[0]); } catch (Throwable ignored) {}
+                return x - y;
+            });
+        } catch (Throwable t) {
+            VdService.logS("刀帐：缓存读失败 " + t);
+        }
+    }
+
+    private void saveSwordCache() {
+        try {
+            File d = swordDir();
+            if (!d.exists()) d.mkdirs();
+            StringBuilder sb = new StringBuilder();
+            for (String[] e : swordEntries) {
+                sb.append(e[0]).append('\t').append(e[1]).append('\t').append(e[2])
+                        .append('\t').append(e[3]).append('\t').append(e[4])
+                        .append('\t').append(e.length > 5 ? e[5] : "0").append('\n');
+            }
+            File tmp = new File(d, "list.tmp");
+            java.io.FileOutputStream w = new java.io.FileOutputStream(tmp);
+            w.write(sb.toString().getBytes("UTF-8"));
+            w.close();
+            File f = swordListFile();
+            if (f.exists()) f.delete();
+            tmp.renameTo(f);
+        } catch (Throwable t) {
+            VdService.logS("刀帐：缓存写失败 " + t);
+        }
+    }
+
+    private void fetchSwordList(boolean force) {
+        if (swordBusy) return;
+        long age = System.currentTimeMillis() - swordListFile().lastModified();
+        if (!force && !swordEntries.isEmpty() && age < 24L * 3600 * 1000) return;
+        swordBusy = true;
+        new Thread(() -> {
+            try {
+                String num = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐/数值"));
+                String kinds = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐/刀种"));
+                String wall = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐"));
+                if (num == null || kinds == null || wall == null) {
+                    VdService.logS("刀帐：名单抓取失败（网络或页面结构变了）");
+                    ui.post(() -> toast("刀帐名单没抓到，点右上「刷新」重试"));
+                    return;
+                }
+                java.util.List<String[]> list = parseSwordNum(num);
+                java.util.Map<String, String> kindMap = parseSwordKinds(kinds);
+                java.util.Map<String, String> thumbMap = parseSwordThumbs(wall);
+                if (list.isEmpty()) {
+                    VdService.logS("刀帐：数值表解析为空，页面结构可能改了");
+                    return;
+                }
+                for (String[] e : list) {
+                    String key = swordKey(e[1]);
+                    e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
+                    e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
+                }
+                swordEntries.clear();
+                swordEntries.addAll(list);
+                saveSwordCache();
+                VdService.logS("刀帐：名单已更新，共 " + list.size() + " 振");
+                ui.post(() -> {
+                    showSwordHtml();
+                    startThumbFetch();
+                });
+            } catch (Throwable t) {
+                VdService.logS("刀帐：抓取出错 " + t);
+            } finally {
+                swordBusy = false;
+            }
+        }).start();
+    }
+
+    private static String swordKey(String n) {
+        return n == null ? "" : n.replace(" ", "").replace("\u00b7", "").replace("・", "").trim();
+    }
+
+    private String httpText(String url) {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(40000);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
+                    + "Chrome/120 Mobile Safari/537.36");
+            c.setRequestProperty("Referer", GUIDE_BASE);
+            int code = c.getResponseCode();
+            if (code != 200) return null;
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            long total = 0;
+            while ((n = in.read(buf)) > 0) {
+                bo.write(buf, 0, n);
+                total += n;
+                if (total > 8L * 1024 * 1024) break;
+            }
+            in.close();
+            return bo.toString("UTF-8");
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /** 数值表：番号 + 刀剑名 + 八项初始值（生存/打击/统率/机动/冲力/必杀/侦查/隐蔽） */
+    private java.util.List<String[]> parseSwordNum(String html) {
+        java.util.List<String[]> out = new java.util.ArrayList<>();
+        String lastName = "";
+        String tb = null;
+        int i = 0;
+        while (true) {
+            int t0 = html.indexOf("<table", i);
+            if (t0 < 0) break;
+            int t1 = html.indexOf("</table>", t0);
+            if (t1 < 0) break;
+            String cand = html.substring(t0, t1);
+            if (cand.contains("番号") && cand.contains("生存") && cand.contains("刀剑")) { tb = cand; break; }
+            i = t1 + 8;
+        }
+        if (tb == null) return out;
+        java.util.regex.Pattern cellP = java.util.regex.Pattern.compile(
+                "<t[dh][^>]*>(.*?)</t[dh]>", java.util.regex.Pattern.DOTALL);
+        int r = 0;
+        while (true) {
+            int r0 = tb.indexOf("<tr", r);
+            if (r0 < 0) break;
+            int r1 = tb.indexOf("</tr>", r0);
+            if (r1 < 0) break;
+            String row = tb.substring(r0, r1);
+            r = r1 + 5;
+            java.util.List<String> cells = new java.util.ArrayList<>();
+            java.util.regex.Matcher m = cellP.matcher(row);
+            while (m.find()) cells.add(dropTags(m.group(1)));
+            if (cells.size() < 11) continue;
+            String no = cells.get(0).trim();
+            if (!no.matches("\\d{1,3}")) continue;
+            String nm = cells.get(1).trim();
+            boolean kiwa = "极".equals(nm) || "極".equals(nm);
+            if (kiwa) {
+                if (lastName.isEmpty()) continue;       /* 极前面没名字，跳 */
+                nm = lastName;
+            } else {
+                if (nm.isEmpty()) continue;
+                lastName = nm;
+            }
+            int from = kiwa ? 2 : 3;                    /* 极那行少一格状态，数值整体前移 */
+            StringBuilder st = new StringBuilder();
+            for (int k = from; k < from + 8 && k < cells.size(); k++) {
+                if (st.length() > 0) st.append('|');
+                st.append(cells.get(k));
+            }
+            out.add(new String[]{no, nm, "其他", "", st.toString(), kiwa ? "1" : "0"});
+        }
+        return out;
+    }
+
+    private String dropTags(String s) {
+        if (s == null) return "";
+        String t = s.replaceAll("<[^>]+>", "")
+                .replace("&nbsp;", " ").replace("&#160;", " ")
+                .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", "\"");
+        return t.replaceAll("\\s+", " ").trim();
+    }
+
+    /** 刀种页：按 8 个刀种小节取名字 → 刀种 */
+    private java.util.Map<String, String> parseSwordKinds(String html) {
+        java.util.Map<String, String> map = new java.util.LinkedHashMap<>();
+        String h = html.replaceAll("(?s)<table class=\"navbox.*?</table>", "");
+        java.util.regex.Pattern hp = java.util.regex.Pattern.compile("(?s)<h2[^>]*>(.*?)</h2>");
+        java.util.regex.Matcher hm = hp.matcher(h);
+        java.util.List<int[]> spans = new java.util.ArrayList<>();
+        java.util.List<String> heads = new java.util.ArrayList<>();
+        while (hm.find()) {
+            heads.add(dropTags(hm.group(1)));
+            spans.add(new int[]{hm.end(), -1});
+        }
+        for (int k = 0; k < spans.size(); k++) {
+            int end = (k + 1 < spans.size()) ? spans.get(k + 1)[0] : h.length();
+            String head = heads.get(k);
+            if (!SW_KINDS.contains(head)) continue;
+            String seg = h.substring(spans.get(k)[0], Math.min(end, h.length()));
+            java.util.regex.Matcher tm = java.util.regex.Pattern
+                    .compile("title=\"刀剑乱舞:([^\"]+)\"").matcher(seg);
+            while (tm.find()) {
+                String n = tm.group(1);
+                String key = swordKey(n);
+                if (!map.containsKey(key)) map.put(key, head);
+            }
+        }
+        return map;
+    }
+
+    /** 刀帐页的图墙：title + img src，取第一张当缩略图 */
+    private java.util.Map<String, String> parseSwordThumbs(String html) {
+        java.util.Map<String, String> map = new java.util.LinkedHashMap<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "title=\"刀剑乱舞:([^\"]+)\"[^>]*>\\s*<img src=\"([^\"]+)\"").matcher(html);
+        while (m.find()) {
+            String n = m.group(1);
+            if (n.contains("/")) continue;             /* 导航图标（刀纹/刀派/刀种）不是刀 */
+            String key = swordKey(n);
+            if (!map.containsKey(key)) map.put(key, m.group(2));
+        }
+        return map;
+    }
+
+    /** 缩略图下载：只要不是错误页就行，体积阈值放宽到 4KB */
+    private boolean httpImg(String url, File dst) {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(40000);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
+                    + "Chrome/120 Mobile Safari/537.36");
+            c.setRequestProperty("Referer", GUIDE_BASE);
+            if (c.getResponseCode() != 200) return false;
+            java.io.InputStream in = c.getInputStream();
+            File tmp = new File(dst.getAbsolutePath() + ".tmp");
+            java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
+            byte[] buf = new byte[8192];
+            int n;
+            long total = 0;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                total += n;
+                if (total > 12L * 1024 * 1024) break;
+            }
+            out.close();
+            in.close();
+            if (total < 4096) { tmp.delete(); return false; }
+            if (dst.exists()) dst.delete();
+            return tmp.renameTo(dst);
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /* ---------------- 缩略图：批量下载 + 1GB 上限 ---------------- */
+
+    private void startThumbFetch() {
+        if (swordEntries.isEmpty()) return;
+        new Thread(() -> {
+            int done = 0, fail = 0;
+            for (String[] e : new java.util.ArrayList<>(swordEntries)) {
+                int no;
+                try { no = Integer.parseInt(e[0]); } catch (Throwable t) { continue; }
+                if (swordThumb(no).exists()) continue;
+                if (e.length < 4 || e[3] == null || e[3].isEmpty()) continue;
+                String url = e[3].replace("!/fw/150", "!/fw/300");
+                File dst = swordThumb(no);
+                if (!dst.getParentFile().exists()) dst.getParentFile().mkdirs();
+                if (httpImg(url, dst)) {
+                    done++;
+                    if (done % 8 == 0) ui.post(() -> {
+                        try { if (guideWeb != null) guideWeb.evaluateJavascript("swRefresh()", null); }
+                        catch (Throwable ignored) {}
+                    });
+                } else {
+                    fail++;
+                    if (dst.exists()) dst.delete();
+                }
+            }
+            trimSwordCache();
+            VdService.logS("刀帐：缩略图补齐 " + done + " 张" + (fail > 0 ? "，失败 " + fail + " 张" : ""));
+            ui.post(() -> {
+                try { if (guideWeb != null) guideWeb.evaluateJavascript("swRefresh()", null); }
+                catch (Throwable ignored) {}
+            });
+        }).start();
+    }
+
+    /** 刀帐缓存 1GB 上限：超了就把最久没看的图删掉 */
+    private void trimSwordCache() {
+        try {
+            File[] fs = swordImgDir().listFiles();
+            if (fs == null || fs.length == 0) return;
+            long total = 0;
+            for (File f : fs) total += f.length();
+            long cap = 1024L * 1024 * 1024;
+            if (total <= cap) return;
+            java.util.Arrays.sort(fs, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+            for (File f : fs) {
+                if (total <= cap) break;
+                long len = f.length();
+                if (f.delete()) total -= len;
+            }
+            VdService.logS("刀帐：超过 1GB，已删除最久没看的图 " + (fs.length - swordImgDir().listFiles().length) + " 张");
+        } catch (Throwable ignored) {}
+    }
+
     /**
      * 资料页入口，放在任务页「攻略查询」这一屏。
      * 只放一个搜索框、四个分类入口、几条常用直达和「最近打开」；点任何一项都在 App 内部的网页容器里
@@ -5439,7 +5916,11 @@ public class MainActivity extends Activity {
                 box.addView(h2);
 
                 final String page = q[idx][2];
-                box.setOnClickListener(v -> openGuide(GUIDE_VIEW + Uri.encode(page), q[idx][0]));
+                if (idx == 0) {
+                    box.setOnClickListener(v -> openSwordList());   /* 刀帐一览走自有页面 */
+                } else {
+                    box.setOnClickListener(v -> openGuide(GUIDE_VIEW + Uri.encode(page), q[idx][0]));
+                }
                 row.addView(box);
             }
             c2.addView(row);
@@ -5593,6 +6074,10 @@ public class MainActivity extends Activity {
                 fetchKeihyo(true);          /* 课表页的刷新 = 重新抓一次官方月表 */
                 return;
             }
+            if (guideIsSword) {
+                fetchSwordList(true);       /* 刀帐页的刷新 = 重抓名单并检查新刀 */
+                return;
+            }
             if (guideWeb != null) guideWeb.reload();
         });
         bar.addView(refresh);
@@ -5647,6 +6132,17 @@ public class MainActivity extends Activity {
         if (Theme.dark) guideForceDark(WebSettings.FORCE_DARK_ON);
         guideWeb.setWebViewClient(new WebViewClient() {
             @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                if (url != null && url.startsWith("tr://sword/")) {
+                    try {
+                        openSwordDetail(Integer.parseInt(url.substring("tr://sword/".length())));
+                    } catch (Throwable ignored) {}
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 if (Theme.dark && !guideIsSchedule) {
                     /* 先让站点自己的深色皮肤生效；生效了就把 WebView 的算法夜间化关掉，
@@ -5689,6 +6185,7 @@ public class MainActivity extends Activity {
             return;
         }
         guideIsSchedule = false;
+        guideIsSword = false;
         if (guideMoreTv != null) guideMoreTv.setVisibility(View.VISIBLE);
         guideCurUrl = url;
         guideCurTitle = title == null ? "" : title;

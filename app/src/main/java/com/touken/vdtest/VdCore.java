@@ -456,7 +456,8 @@ public class VdCore {
                     + "m=$(find \"$D/shot\" -type f 2>/dev/null | wc -l); "
                     + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
                     + "rm -rf \"$D/log\"/* \"$D/shot\"/* 2>/dev/null; "
-                    + (keepMaps ? "" : "rm -rf \"$D/maps\" 2>/dev/null; ")
+                    + "rm -rf \"$D/swordbook/img\" 2>/dev/null; "
+                    + (keepMaps ? "" : "rm -rf \"$D/maps\" \"$D/swordbook\" \"$D/guide\" 2>/dev/null; ")
                     + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' -delete 2>/dev/null; "
                     + "left=$(ls -1A \"$D\" 2>/dev/null | tr '\\n' '|'); "
                     + "echo \"CLEANED:$n:$m:$sz:$left\"";
@@ -490,11 +491,11 @@ public class VdCore {
             /* 只数「缓存」：log/、shot/、maps/ 里的文件，加上目录根下散着的文件（流程.txt 是配置，不算）。
                模板/、模板底图/ 是资源，压根不进这几个目录，所以自然不会被算进来。 */
             String cmd = "D='" + OUT_DIR + "'; "
-                    + "n=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" -type f 2>/dev/null; "
+                    + "n=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" \"$D/swordbook\" \"$D/guide\" -type f 2>/dev/null; "
                     + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' 2>/dev/null; } | wc -l); "
-                    + "m=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" -type f -name '*.png' 2>/dev/null; "
+                    + "m=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" \"$D/swordbook\" -type f -name '*.png' 2>/dev/null; "
                     + "find \"$D\" -maxdepth 1 -type f -name '*.png' 2>/dev/null; } | wc -l); "
-                    + "sz=$({ du -sk \"$D/log\" \"$D/shot\" \"$D/maps\" 2>/dev/null; "
+                    + "sz=$({ du -sk \"$D/log\" \"$D/shot\" \"$D/maps\" \"$D/swordbook\" \"$D/guide\" 2>/dev/null; "
                     + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' -exec du -sk {} + 2>/dev/null; } "
                     + "| awk '{a+=$1} END{print a+0}'); "
                     + "echo \"STAT:$n:$m:$sz\"";
