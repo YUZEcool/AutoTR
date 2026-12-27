@@ -5353,6 +5353,7 @@ public class MainActivity extends Activity {
         guideCurUrl = "";
         String m = keihyoMonth();
         guideCurTitle = m.isEmpty() ? "最新课表" : m;   /* 看图页标题只要年月，不带「自动更新」 */
+        guideTitleTv.setTextSize(13);
         guideTitleTv.setText(guideCurTitle);
         refreshKeihyoRow();
         guideOverlay.setVisibility(View.VISIBLE);
@@ -5441,8 +5442,11 @@ public class MainActivity extends Activity {
         guideIsSword = true;
         guideIsSchedule = false;
         guideCurUrl = "";
-        guideCurTitle = "刀帐一览";
-        if (guideTitleTv != null) guideTitleTv.setText(guideCurTitle);
+        guideCurTitle = "刀帐一览（更新日期：" + apkDate() + "）";
+        if (guideTitleTv != null) {
+            guideTitleTv.setText(guideCurTitle);
+            guideTitleTv.setTextSize(12);   /* 带日期后缩一号，避免截断 */
+        }
         if (guideMoreTv != null) guideMoreTv.setVisibility(View.GONE);
         guideOverlay.setVisibility(View.VISIBLE);
         if (navBarView != null) navBarView.setVisibility(View.GONE);
@@ -5651,6 +5655,19 @@ public class MainActivity extends Activity {
     }
 
     /** 番号汉字写法，照游戏刀帐卡头「二百六十四番」的格式 */
+    /** 刀帐资料的更新日期：用安装包最近一次安装时间，重新装新版本就自动变 */
+    private String apkDate() {
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager()
+                    .getPackageInfo(getPackageName(), 0);
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+            return f.format(new java.util.Date(pi.lastUpdateTime));
+        } catch (Throwable t) {
+            return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    .format(new java.util.Date());
+        }
+    }
+
     private static String swordNoKanji(String raw) {
         return kanjiNum(swordNoVal(raw) % 10000) + "番";
     }
@@ -5711,7 +5728,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.396";
+    private static final String SEED_VER = "v0.397";
 
     private void readAssetList() {
         try {
@@ -6138,7 +6155,10 @@ public class MainActivity extends Activity {
         if (guideRefreshTv != null) guideRefreshTv.setVisibility(View.VISIBLE);
         guideCurUrl = url;
         guideCurTitle = title == null ? "" : title;
-        if (guideTitleTv != null) guideTitleTv.setText(guideCurTitle);
+        if (guideTitleTv != null) {
+            guideTitleTv.setText(guideCurTitle);
+            guideTitleTv.setTextSize(13);
+        }
         guideOverlay.setVisibility(View.VISIBLE);
         if (navBarView != null) navBarView.setVisibility(View.GONE);
         try { guideWeb.setBackgroundColor(C_BG); } catch (Throwable ignored) {}
