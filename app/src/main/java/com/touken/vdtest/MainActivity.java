@@ -5380,7 +5380,7 @@ public class MainActivity extends Activity {
         guideWeb.loadDataWithBaseURL("file://" + dir + "/", html, "text/html", "UTF-8", null);
     }
 
-    /* ======================= 刀帐一览：自有页面（本地渲染 + 按需抓取） ======================= */
+    /* ======================= 刀帐一览：自有页面（全部读安装包内置资源，不联网） ======================= */
 
     private boolean guideIsSword = false;
     private volatile boolean swordBusy = false;
@@ -5449,7 +5449,7 @@ public class MainActivity extends Activity {
         loadSwordCache();
         showSwordHtml();
         hideImagesFromGallery();
-        startThumbFetch();
+        purgeCachedSwordImgs();
     }
 
     private void showSwordHtml() {
@@ -5460,8 +5460,24 @@ public class MainActivity extends Activity {
             guideWeb.setBackgroundColor(C_BG);
         } catch (Throwable ignored) {}
         try { guideWeb.clearHistory(); } catch (Throwable ignored) {}
-        guideWeb.loadDataWithBaseURL("file://" + swordDir().getAbsolutePath() + "/",
-                html, "text/html", "UTF-8", null);
+        guideWeb.loadDataWithBaseURL(SW_BASE, html, "text/html", "UTF-8", null);
+    }
+
+    /** 卡图走这个虚拟地址，由 WebViewClient 拦下来直接从安装包读，不落缓存目录 */
+    private static final String SW_BASE = "https://swordbook.local/";
+    private java.util.Set<String> swordAssetNames = null;
+
+    private boolean swordAssetHas(String fname) {
+        java.util.Set<String> s = swordAssetNames;
+        if (s == null) {
+            s = new java.util.HashSet<>();
+            try {
+                String[] a = getAssets().list("swordbook/img");
+                if (a != null) for (String n : a) s.add(n);
+            } catch (Throwable ignored) {}
+            swordAssetNames = s;
+        }
+        return s.contains(fname);
     }
 
     private String hex(int c) { return String.format("#%06X", 0xFFFFFF & c); }
@@ -5473,7 +5489,7 @@ public class MainActivity extends Activity {
             String noTxt = swordNoText(e[0]);
             String fname = imgFileName(e);
             String imgName = "img/" + fname;
-            boolean has = new File(swordImgDir(), fname).exists();
+            boolean has = swordAssetHas(fname) || new File(swordImgDir(), fname).exists();
             cs.append("<div class='cd' data-no='").append(noTxt)
               .append("' data-nm='").append(esc(e[1]).toLowerCase())
               .append("' data-k='").append(esc(e[2]))
@@ -5616,282 +5632,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void fetchSwordList(boolean force) {
-        if (swordBusy) return;
-        if (!force && !swordEntries.isEmpty()) return;
-        swordBusy = true;
-        new Thread(() -> {
-            try {
-                String num = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐/数值"));
-                String kinds = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐/刀种"));
-                String wall = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐"));
-                String kiwaPage = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞/极化"));
-                if (num == null) {
-                    VdService.logS("刀帐：名单抓取失败（数值表没拿到，网络或页面结构变了）");
-                    ui.post(() -> toast("刀帐名单没抓到，点右上「刷新」重试"));
-                    return;
-                }
-                if (kinds == null) { VdService.logS("刀帐：刀种页没拿到，刀种先归「其他」"); kinds = ""; }
-                if (wall == null) { VdService.logS("刀帐：刀帐图墙没拿到，卡图先空着"); wall = ""; }
-                java.util.List<String[]> list = parseSwordNum(num);
-                java.util.Map<String, String> kindMap = parseSwordKinds(kinds);
-                java.util.Map<String, String> thumbMap = parseSwordThumbs(wall);
-                if (list.isEmpty()) {
-                    VdService.logS("刀帐：数值表解析为空，页面结构可能改了");
-                    return;
-                }
-                for (String[] e : list) {
-                    String key = swordKey(e[1]);
-                    e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
-                    e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
-                }
-                list = mergeKiwa(list, parseSwordKiwa(kiwaPage));    /* 数值表没写极行的，按极化总表补 */
-                fixSwordKinds(list);                                 /* 刀种页不可靠的，按各刀页面纠 */
-                swordEntries.clear();
-                swordEntries.addAll(list);
-                saveSwordCache();                                     /* 名单先落地、先出页面 */
-                int ji0 = 0;
-                for (String[] e : list) if (e.length > 5 && "1".equals(e[5])) ji0++;
-                VdService.logS("刀帐：名单已更新，共 " + list.size() + " 振（其中极 " + ji0 + " 振）");
-                ui.post(() -> { showSwordHtml(); startThumbFetch(); });
-                applyJiMap(list);
-                VdService.logS("刀帐：名单已更新，共 " + list.size() + " 振");
-                ui.post(() -> {
-                    showSwordHtml();
-                    startThumbFetch();
-                });
-            } catch (Throwable t) {
-                VdService.logS("刀帐：抓取出错 " + t);
-            } finally {
-                swordBusy = false;
-            }
-        }).start();
-    }
-
     /** 静默比对：打开刀帐页时先问服务器「有没有变」，没变就什么都不做 */
-    private void checkSwordUpdate() {
-        if (swordBusy) return;
-        if (swordEntries.isEmpty()) { fetchSwordList(true); return; }
-        SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
-        if (System.currentTimeMillis() - sp.getLong("sword_check_ms", 0) < 24L * 3600 * 1000) return;
-        swordBusy = true;
-        new Thread(() -> {
-            try {
-                String[] et = readEtag();
-                String num = httpTextCond(GUIDE_BASE + "index.php?title="
-                        + Uri.encode("刀剑乱舞:刀帐/数值"), et);
-                if (num == null) {
-                    if ("304".equals(et[2])) {              /* 服务器说没更新：什么都不做，只记时间 */
-                        getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                                .putLong("sword_check_ms", System.currentTimeMillis()).apply();
-                        VdService.logS("刀帐：服务器返回未更新(304)，跳过");
-                    }
-                    return;
-                }
-                java.util.List<String[]> list = parseSwordNum(num);
-                if (list.isEmpty()) return;
-                String sig = sigOf(list);
-                if (sig.equals(readSig())) {                /* 内容没变：只更新校验标记，不重抓、不重下 */
-                    saveSigEtc(sig, et);
-                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                            .putLong("sword_check_ms", System.currentTimeMillis()).apply();
-                    VdService.logS("刀帐：内容无变化，跳过重抓");
-                    return;
-                }
-                String kinds = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐/刀种"));
-                String wall = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐"));
-                if (kinds == null) kinds = "";
-                if (wall == null) wall = "";
-                String kiwaPage = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞/极化"));
-                if (kiwaPage == null) kiwaPage = "";
-                java.util.Map<String, String> kindMap = parseSwordKinds(kinds);
-                java.util.Map<String, String> thumbMap = parseSwordThumbs(wall);
-                for (String[] e : list) {
-                    String key = swordKey(e[1]);
-                    e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
-                    e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
-                }
-                list = mergeKiwa(list, parseSwordKiwa(kiwaPage));    /* 数值表没写极行的，按极化总表补 */
-                fixSwordKinds(list);                                 /* 刀种页不可靠的，按各刀页面纠 */
-                swordEntries.clear();
-                swordEntries.addAll(list);
-                saveSwordCache();                                     /* 名单先落地、先出页面 */
-                int ji0 = 0;
-                for (String[] e : list) if (e.length > 5 && "1".equals(e[5])) ji0++;
-                VdService.logS("刀帐：名单已更新，共 " + list.size() + " 振（其中极 " + ji0 + " 振）");
-                ui.post(() -> { showSwordHtml(); startThumbFetch(); });
-                applyJiMap(list);
-
-            } catch (Throwable t) {
-                VdService.logS("刀帐：比对出错 " + t);
-            } finally {
-                swordBusy = false;
-            }
-        }).start();
-    }
-
-    private String[] readEtag() {
-        File f = new File(swordDir(), "etag.txt");
-        if (!f.exists()) return new String[]{"", "", ""};
-        try {
-            String[] v = new String[3];
-            java.io.BufferedReader r = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
-            v[0] = r.readLine();
-            v[1] = r.readLine();
-            r.close();
-            if (v[0] == null) v[0] = "";
-            if (v[1] == null) v[1] = "";
-            return v;
-        } catch (Throwable t) {
-            return new String[]{"", "", ""};
-        }
-    }
-
-    private String readSig() {
-        File f = new File(swordDir(), "sig.txt");
-        if (!f.exists()) return "";
-        try {
-            java.io.BufferedReader r = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
-            String l = r.readLine();
-            r.close();
-            return l == null ? "" : l.trim();
-        } catch (Throwable t) {
-            return "";
-        }
-    }
-
-    private void saveSigEtc(String sig, String[] et) {
-        try {
-            File d = swordDir();
-            if (!d.exists()) d.mkdirs();
-            java.io.FileOutputStream w = new java.io.FileOutputStream(new File(d, "sig.txt"));
-            w.write(sig.getBytes("UTF-8"));
-            w.close();
-            java.io.FileOutputStream w2 = new java.io.FileOutputStream(new File(d, "etag.txt"));
-            w2.write((et[0] + "\n" + et[1] + "\n").getBytes("UTF-8"));
-            w2.close();
-        } catch (Throwable ignored) {}
-    }
-
     /** 名单内容签名：番号+名称+数值，任何一项变了都算变 */
-    private String sigOf(java.util.List<String[]> list) {
-        try {
-            StringBuilder sb = new StringBuilder();
-            for (String[] e : list) {
-                sb.append(e[0]).append('|').append(e[1]).append('|').append(e[4]).append('\n');
-            }
-            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
-            byte[] d = md.digest(sb.toString().getBytes("UTF-8"));
-            return new java.math.BigInteger(1, d).toString(16);
-        } catch (Throwable t) {
-            return "";
-        }
-    }
-
     /** 带 If-None-Match / If-Modified-Since 的抓取：304 返回 null，200 顺手把校验标记写回 et */
-    private String httpTextCond(String url, String[] et) {
-        java.net.HttpURLConnection c = null;
-        try {
-            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(40000);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
-                    + "Chrome/120 Mobile Safari/537.36");
-            c.setRequestProperty("Referer", GUIDE_BASE);
-            if (et[0] != null && !et[0].isEmpty()) c.setRequestProperty("If-None-Match", et[0]);
-            if (et[1] != null && !et[1].isEmpty()) c.setRequestProperty("If-Modified-Since", et[1]);
-            int code = c.getResponseCode();
-            if (code == 304) { et[2] = "304"; return null; }
-            if (code != 200) { et[2] = "err"; return null; }
-            et[2] = "200";
-            String ne = c.getHeaderField("ETag");
-            String nm = c.getHeaderField("Last-Modified");
-            if (ne != null) et[0] = ne;
-            if (nm != null) et[1] = nm;
-            java.io.InputStream in = c.getInputStream();
-            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            long total = 0;
-            while ((n = in.read(buf)) > 0) {
-                bo.write(buf, 0, n);
-                total += n;
-                if (total > 8L * 1024 * 1024) break;
-            }
-            in.close();
-            return bo.toString("UTF-8");
-        } catch (Throwable t) {
-            return null;
-        } finally {
-            if (c != null) c.disconnect();
-        }
-    }
-
     /** 极刀图补全：拿到极卡就回写名单并刷新页面 */
-    private void applyJiMap(java.util.List<String[]> list) {
-        java.util.Map<String, String> ji = jiMap(list);
-        int set = 0;
-        for (String[] e : list) {
-            if (e.length > 5 && "1".equals(e[5])) {
-                String u = ji.get(swordKey(e[1]));
-                e[6] = u == null ? "" : u;
-                if (e[6].isEmpty()) continue;
-                set++;
-            }
-        }
-        java.util.List<String[]> snap = new java.util.ArrayList<>(list);
-        swordEntries.clear();
-        swordEntries.addAll(snap);
-        saveSwordCache();
-        VdService.logS("刀帐：极刀卡补到 " + set + " 振");
-        ui.post(() -> { showSwordHtml(); startThumbFetch(); });
-    }
-
     /** 极刀图：只收萌百单振页里的「极 图鉴 / 极 刀帐」卡，没有就留空 */
-    private java.util.Map<String, String> jiMap(java.util.List<String[]> list) {
-        java.util.Map<String, String> out = new java.util.concurrent.ConcurrentHashMap<>();
-        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
-        for (String[] e : list) if (e.length > 5 && "1".equals(e[5])) names.add(e[1]);
-        java.util.concurrent.atomic.AtomicInteger card = new java.util.concurrent.atomic.AtomicInteger();
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
-        java.util.List<java.util.concurrent.Future<?>> fut = new java.util.ArrayList<>();
-        for (String n : names) {
-            fut.add(pool.submit(() -> {
-                try {
-                    String json = httpText(GUIDE_BASE + "api.php?action=query&format=json&prop=images&imlimit=500"
-                            + "&titles=" + Uri.encode("刀剑乱舞:" + n));
-                    if (json == null) return;
-                    java.util.regex.Matcher m = java.util.regex.Pattern
-                            .compile("\"title\":\"File:([^\"]+)\"").matcher(json);
-                    while (m.find()) {
-                        String f = m.group(1);
-                        if (!jiFile(f) || f.toLowerCase().endsWith(".mp3")) continue;
-                        if (f.contains("图鉴") || f.contains("刀帐")) {   /* 一览只收刀帐卡 */
-                            out.put(swordKey(n), fileUrl(f));
-                            card.incrementAndGet();
-                            break;
-                        }
-                    }
-                } catch (Throwable ignored) {}
-            }));
-        }
-        for (java.util.concurrent.Future<?> f : fut) { try { f.get(); } catch (Throwable ignored) {} }
-        pool.shutdown();
-        VdService.logS("刀帐：极刀卡 —— 有 " + card.get() + " 振，缺 " + (names.size() - out.size())
-                + " 振（只收刀帐卡，立绘不顶，特卡不顶）");
-        return out;
-    }
-
-    private static boolean jiFile(String f) {
-        return f.contains("极") || f.contains("極") || f.contains("极化");
-    }
-
-    private static String fileUrl(String f) {
-        return GUIDE_BASE + "Special:FilePath/" + Uri.encode(f) + "?width=150";
-    }
-
     private static int swordNoVal(String raw) {
         try { return Integer.parseInt(raw); } catch (Throwable t) { return 9999; }
     }
@@ -5900,309 +5645,18 @@ public class MainActivity extends Activity {
         return String.format("%03d", swordNoVal(raw) % 10000);
     }
 
-    private static String swordFileName(String raw, boolean kiwa, String nm) {
-        int n = swordNoVal(raw);
-        String base = n >= 9999 ? "x" + Integer.toHexString(swordKey(nm).hashCode()) : String.valueOf(n);
-        return base + (kiwa ? "_k" : "") + ".jpg";
-    }
-
     private static String swordKey(String n) {
         return n == null ? "" : n.replace(" ", "").replace("\u00b7", "").replace("・", "").trim();
     }
 
     /** 边下边找：读到 needle 或到 maxBytes 就停，省流量 */
-    private String httpTextUntil(String url, String needle, int maxBytes) {
-        java.net.HttpURLConnection c = null;
-        try {
-            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(30000);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
-                    + "Chrome/120 Mobile Safari/537.36");
-            c.setRequestProperty("Referer", GUIDE_BASE);
-            if (c.getResponseCode() != 200) return null;
-            java.io.InputStream in = c.getInputStream();
-            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                bo.write(buf, 0, n);
-                if (bo.size() >= maxBytes) break;
-                if (new String(bo.toByteArray(), "UTF-8").contains(needle)) break;
-            }
-            in.close();
-            return bo.toString("UTF-8");
-        } catch (Throwable t) {
-            return null;
-        } finally {
-            if (c != null) c.disconnect();
-        }
-    }
-
-    private String httpText(String url) {
-        java.net.HttpURLConnection c = null;
-        try {
-            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(40000);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
-                    + "Chrome/120 Mobile Safari/537.36");
-            c.setRequestProperty("Referer", GUIDE_BASE);
-            int code = c.getResponseCode();
-            if (code != 200) return null;
-            java.io.InputStream in = c.getInputStream();
-            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            long total = 0;
-            while ((n = in.read(buf)) > 0) {
-                bo.write(buf, 0, n);
-                total += n;
-                if (total > 8L * 1024 * 1024) break;
-            }
-            in.close();
-            return bo.toString("UTF-8");
-        } catch (Throwable t) {
-            return null;
-        } finally {
-            if (c != null) c.disconnect();
-        }
-    }
-
     /** 数值表：番号 + 刀剑名 + 八项初始值（生存/打击/统率/机动/冲力/必杀/侦查/隐蔽） */
-    private java.util.List<String[]> parseSwordNum(String html) {
-        java.util.List<String[]> out = new java.util.ArrayList<>();
-        String lastName = "";
-        String tb = null;
-        int i = 0;
-        while (true) {
-            int t0 = html.indexOf("<table", i);
-            if (t0 < 0) break;
-            int t1 = html.indexOf("</table>", t0);
-            if (t1 < 0) break;
-            String cand = html.substring(t0, t1);
-            if (cand.contains("番号") && cand.contains("生存") && cand.contains("刀剑")) { tb = cand; break; }
-            i = t1 + 8;
-        }
-        if (tb == null) return out;
-        java.util.regex.Pattern cellP = java.util.regex.Pattern.compile(
-                "<t[dh][^>]*>(.*?)</t[dh]>", java.util.regex.Pattern.DOTALL);
-        int r = 0;
-        while (true) {
-            int r0 = tb.indexOf("<tr", r);
-            if (r0 < 0) break;
-            int r1 = tb.indexOf("</tr>", r0);
-            if (r1 < 0) break;
-            String row = tb.substring(r0, r1);
-            r = r1 + 5;
-            java.util.List<String> cells = new java.util.ArrayList<>();
-            java.util.regex.Matcher m = cellP.matcher(row);
-            while (m.find()) cells.add(dropTags(m.group(1)));
-            if (cells.size() < 11) continue;
-            String no = cells.get(0).trim();
-            if (!no.matches("\\d{1,3}")) {
-                /* 萌百对没定番号的新形态写「O」，按番号 0 处理，排最前 */
-                if (no.equals("O") || no.equals("○") || no.equals("〇")) no = "0";
-                else continue;
-            }
-            String nm = cells.get(1).trim();
-            boolean kiwa = "极".equals(nm) || "極".equals(nm);
-            if (kiwa) {
-                if (lastName.isEmpty()) continue;       /* 极前面没名字，跳 */
-                nm = lastName;
-            } else {
-                if (nm.isEmpty()) continue;
-                lastName = nm;
-            }
-            int from = kiwa ? 2 : 3;                    /* 极那行少一格状态，数值整体前移 */
-            StringBuilder st = new StringBuilder();
-            for (int k = from; k < from + 8 && k < cells.size(); k++) {
-                if (st.length() > 0) st.append('|');
-                st.append(cells.get(k));
-            }
-            out.add(new String[]{no, nm, "其他", "", st.toString(), kiwa ? "1" : "0", ""});
-        }
-        return out;
-    }
-
-    private String dropTags(String s) {
-        if (s == null) return "";
-        String t = s.replaceAll("<[^>]+>", "")
-                .replace("&nbsp;", " ").replace("&#160;", " ")
-                .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-                .replace("&quot;", "\"");
-        return t.replaceAll("\\s+", " ").trim();
-    }
-
     /** 刀种页：按 8 个刀种小节取名字 → 刀种 */
-    private java.util.Map<String, String> parseSwordKinds(String html) {
-        java.util.Map<String, String> map = new java.util.LinkedHashMap<>();
-        String h = html.replaceAll("(?s)<table class=\"navbox.*?</table>", "");
-        java.util.regex.Pattern hp = java.util.regex.Pattern.compile("(?s)<h2[^>]*>(.*?)</h2>");
-        java.util.regex.Matcher hm = hp.matcher(h);
-        java.util.List<int[]> spans = new java.util.ArrayList<>();
-        java.util.List<String> heads = new java.util.ArrayList<>();
-        while (hm.find()) {
-            heads.add(dropTags(hm.group(1)));
-            spans.add(new int[]{hm.end(), -1});
-        }
-        for (int k = 0; k < spans.size(); k++) {
-            int end = (k + 1 < spans.size()) ? spans.get(k + 1)[0] : h.length();
-            String head = heads.get(k);
-            if (!SW_KINDS.contains(head)) continue;
-            String seg = h.substring(spans.get(k)[0], Math.min(end, h.length()));
-            java.util.regex.Matcher tm = java.util.regex.Pattern
-                    .compile("title=\"刀剑乱舞:([^\"]+)\"").matcher(seg);
-            while (tm.find()) {
-                String n = tm.group(1);
-                String key = swordKey(n);
-                if (!map.containsKey(key)) map.put(key, head);
-            }
-        }
-        return map;
-    }
-
     /** 刀帐页的图墙：title + img src，取第一张当缩略图 */
     /** 刀种兜底：刀种页把新刀归错（比如火车切被列进「剑」）时，去它自己页面读「种类」 */
-    private void fixSwordKinds(java.util.List<String[]> list) {
-        java.util.LinkedHashSet<String> todo = new java.util.LinkedHashSet<>();
-        for (String[] e : list) {
-            if (e.length < 3 || !"1".equals(e.length > 5 ? e[5] : "0") && false) continue;
-        }
-        for (String[] e : list) {
-            String kd = e[2];
-            if (kd == null || kd.isEmpty() || "其他".equals(kd) || "剑".equals(kd)) {
-                todo.add(e[1]);
-            }
-        }
-        if (todo.isEmpty()) return;
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
-        java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
-        java.util.Map<String, String> got = new java.util.concurrent.ConcurrentHashMap<>();
-        for (String n : todo) {
-            fs.add(pool.submit(() -> {
-                try {
-                    String h = httpTextUntil(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:" + n),
-                            "种类", 260 * 1024);
-                    if (h == null) return;
-                    int i = h.indexOf("种类");
-                    if (i < 0) i = h.indexOf("種類");
-                    if (i < 0) return;
-                    String seg = h.substring(i, Math.min(h.length(), i + 500));
-                    String best = null;                       /* 取最长匹配，避免「太刀」抢「大太刀」 */
-                    for (String k : SW_KINDS.split(",")) {
-                        if (seg.contains(k) && (best == null || k.length() > best.length())) best = k;
-                    }
-                    if (best != null) got.put(swordKey(n), best);
-                } catch (Throwable ignored) {}
-            }));
-        }
-        for (java.util.concurrent.Future<?> f : fs) { try { f.get(); } catch (Throwable ignored) {} }
-        pool.shutdown();
-        int fixed = 0;
-        for (String[] e : list) {
-            String v = got.get(swordKey(e[1]));
-            if (v != null && !v.equals(e[2])) { e[2] = v; fixed++; }
-        }
-        if (fixed > 0) VdService.logS("刀帐：按各刀自己页面纠正刀种 " + fixed + " 条");
-    }
-
     /** 极化总表：带日期那一行里的链接就是已实装极化的刀 */
-    private java.util.Set<String> parseSwordKiwa(String html) {
-        java.util.Set<String> set = new java.util.HashSet<>();
-        if (html == null || html.isEmpty()) return set;
-        java.util.regex.Matcher rowM = java.util.regex.Pattern
-                .compile("<tr[^>]*>(.*?)</tr>", java.util.regex.Pattern.DOTALL).matcher(html);
-        while (rowM.find()) {
-            String row = rowM.group(1);
-            if (!java.util.regex.Pattern.compile("\\d{4}/\\d{2}/\\d{2}").matcher(
-                    java.util.regex.Pattern.compile("<\\s*(?:td|t[dh])[^>]*>", java.util.regex.Pattern.CASE_INSENSITIVE)
-                            .matcher(row).replaceAll("|")).find()) continue;
-            java.util.regex.Matcher nM = java.util.regex.Pattern
-                    .compile("title=\"刀剑乱舞:([^\"]+)\"").matcher(row);
-            while (nM.find()) {
-                String n = nM.group(1);
-                if (n.contains("/")) continue;                 /* 子页面、导航条跳过 */
-                set.add(swordKey(n));
-            }
-        }
-        return set;
-    }
-
     /** 数值表里没给极行的刀，按极化总表补一条极条目（数值留空） */
-    private java.util.List<String[]> mergeKiwa(java.util.List<String[]> list, java.util.Set<String> kiwaSet) {
-        if (kiwaSet == null || kiwaSet.isEmpty()) return list;
-        java.util.Set<String> have = new java.util.HashSet<>();
-        java.util.Map<String, String> baseNo = new java.util.HashMap<>();
-        java.util.Map<String, String> baseKind = new java.util.HashMap<>();
-        for (String[] e : list) {
-            if (e.length > 5 && "1".equals(e[5])) have.add(swordKey(e[1]));
-            else if (!baseNo.containsKey(swordKey(e[1]))) {
-                baseNo.put(swordKey(e[1]), e[0]);
-                baseKind.put(swordKey(e[1]), e[2]);
-            }
-        }
-        int add = 0;
-        for (String k : kiwaSet) {
-            if (have.contains(k)) continue;
-            String no = baseNo.get(k);
-            if (no == null) continue;                             /* 名单里没这振特刀，跳过 */
-            String kd = baseKind.containsKey(k) ? baseKind.get(k) : "其他";
-            list.add(new String[]{no, k, kd, "", "", "1", ""});   /* 刀种跟特条一致，数值留空 */
-            have.add(k);
-            add++;
-        }
-        if (add > 0) VdService.logS("刀帐：按极化总表补了 " + add + " 条极条目（数值留空）");
-        return list;
-    }
-
-    private java.util.Map<String, String> parseSwordThumbs(String html) {
-        java.util.Map<String, String> map = new java.util.LinkedHashMap<>();
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                "title=\"刀剑乱舞:([^\"]+)\"[^>]*>\\s*<img src=\"([^\"]+)\"").matcher(html);
-        while (m.find()) {
-            String n = m.group(1);
-            if (n.contains("/")) continue;             /* 导航图标（刀纹/刀派/刀种）不是刀 */
-            String key = swordKey(n);
-            if (!map.containsKey(key)) map.put(key, m.group(2));
-        }
-        return map;
-    }
-
     /** 缩略图下载：只要不是错误页就行，体积阈值放宽到 4KB */
-    private boolean httpImg(String url, File dst) {
-        java.net.HttpURLConnection c = null;
-        try {
-            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-            c.setConnectTimeout(15000);
-            c.setReadTimeout(40000);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
-                    + "Chrome/120 Mobile Safari/537.36");
-            c.setRequestProperty("Referer", GUIDE_BASE);
-            if (c.getResponseCode() != 200) return false;
-            java.io.InputStream in = c.getInputStream();
-            File tmp = new File(dst.getAbsolutePath() + ".tmp");
-            java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
-            byte[] buf = new byte[8192];
-            int n;
-            long total = 0;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
-                total += n;
-                if (total > 12L * 1024 * 1024) break;
-            }
-            out.close();
-            in.close();
-            if (total < 4096) { tmp.delete(); return false; }
-            if (dst.exists()) dst.delete();
-            return tmp.renameTo(dst);
-        } catch (Throwable t) {
-            return false;
-        } finally {
-            if (c != null) c.disconnect();
-        }
-    }
-
     /* ---------------- 卡图：全部来自内置 assets，不联网 ---------------- */
 
     /** 卡图文件名：默认「图鉴编号.jpg」；重号或特殊条目用 list 第 4 栏 @key 指定 */
@@ -6244,104 +5698,30 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void startThumbFetch() {
-        if (swordEntries.isEmpty()) return;
+    /** 卡图全在安装包里，缓存目录不留副本：与内置同名的旧副本清掉，省空间也不进相册 */
+    private void purgeCachedSwordImgs() {
         new Thread(() -> {
-            java.util.List<String[]> snap = new java.util.ArrayList<>(swordEntries);
-            java.util.concurrent.atomic.AtomicInteger ok = new java.util.concurrent.atomic.AtomicInteger();
-            java.util.concurrent.atomic.AtomicInteger miss = new java.util.concurrent.atomic.AtomicInteger();
-            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
-            java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
-            for (String[] e : snap) {
-                final String fname = imgFileName(e);
-                final boolean kiwa = e.length > 5 && "1".equals(e[5]);
-                fs.add(pool.submit(() -> {
-                    File dst = new File(swordImgDir(), fname);
-                    /* 旧的 {编号}_k.jpg 极图，迁成 {编号}.jpg（极刀现在用自己的图鉴编号） */
-                    File oldK = new File(swordImgDir(), swordNoVal(e[0]) + "_k.jpg");
-                    if (!dst.exists() && oldK.exists()) {
-                        if (oldK.renameTo(dst)) ok.incrementAndGet();
-                        return;
-                    }
-                    if (dst.exists() && dst.length() > 0) return;
-                    java.io.InputStream in = null;
-                    try {
-                        in = getAssets().open("swordbook/img/" + fname);
-                        File tmp = new File(swordImgDir(), fname + ".tmp");
-                        java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
-                        byte[] buf = new byte[16384];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                        out.close();
-                        if (dst.exists()) dst.delete();
-                        if (tmp.renameTo(dst)) ok.incrementAndGet();
-                    } catch (Throwable t) {
-                        miss.incrementAndGet();          /* 内置没有：留空占位，不联网 */
-                    } finally {
-                        try { if (in != null) in.close(); } catch (Throwable ignored) {}
-                    }
-                }));
+            File d = swordImgDir();
+            File[] fs = d.listFiles();
+            if (fs == null || fs.length == 0) return;
+            int n = 0;
+            long bytes = 0;
+            for (File f : fs) {
+                if (!f.isFile()) continue;
+                String nm = f.getName();
+                if (nm.startsWith(".fail_")) { f.delete(); continue; }
+                if (!nm.toLowerCase(Locale.US).endsWith(".jpg")) continue;
+                if (!swordAssetHas(nm)) continue;      /* 只清与内置同名的副本，别的文件不动 */
+                bytes += f.length();
+                if (f.delete()) n++;
             }
-            for (java.util.concurrent.Future<?> f : fs) { try { f.get(); } catch (Throwable ignored) {} }
-            pool.shutdown();
-            VdService.logS("刀帐：内置卡图落地 " + ok.get() + " 张，暂无图 " + miss.get() + " 张");
+            if (n > 0) VdService.logS("刀帐：清掉缓存目录里的内置图副本 "
+                    + n + " 张，" + (bytes / 1024) + " KB");
             ui.post(() -> {
                 try { if (guideWeb != null) guideWeb.evaluateJavascript("swRefresh()", null); }
                 catch (Throwable ignored) {}
             });
         }).start();
-    }
-
-    private java.util.List<java.util.concurrent.Future<?>> downloadBatch(
-            java.util.concurrent.ExecutorService pool, java.util.List<String[]> items,
-            java.util.concurrent.atomic.AtomicInteger done, java.util.concurrent.atomic.AtomicInteger fail) {
-        java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
-        for (String[] t : items) {
-            String fname = t[0];
-            boolean kiwa = "1".equals(t[1]);
-            String url = t[2].replace("!/fw/300", "!/fw/150");
-            File dst = new File(swordImgDir(), fname);
-            File bad = new File(swordDir(), "img/.fail_" + fname);
-            fs.add(pool.submit(() -> {
-                if (!dst.getParentFile().exists()) dst.getParentFile().mkdirs();
-                if (httpImg(url, dst)) {
-                    bad.delete();
-                    if (done.incrementAndGet() % 6 == 0) ui.post(() -> {
-                        try { if (guideWeb != null) guideWeb.evaluateJavascript("swRefresh()", null); }
-                        catch (Throwable ignored) {}
-                    });
-                } else {
-                    fail.incrementAndGet();
-                    if (dst.exists()) dst.delete();
-                    try {
-                        File badDir = new File(swordDir(), "img");
-                        if (!badDir.exists()) badDir.mkdirs();
-                        bad.createNewFile();
-                        bad.setLastModified(System.currentTimeMillis());
-                    } catch (Throwable ignored) {}
-                }
-            }));
-        }
-        return fs;
-    }
-
-    /** 刀帐缓存 1GB 上限：超了就把最久没看的图删掉 */
-    private void trimSwordCache() {
-        try {
-            File[] fs = swordImgDir().listFiles();
-            if (fs == null || fs.length == 0) return;
-            long total = 0;
-            for (File f : fs) total += f.length();
-            long cap = 1024L * 1024 * 1024;
-            if (total <= cap) return;
-            java.util.Arrays.sort(fs, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
-            for (File f : fs) {
-                if (total <= cap) break;
-                long len = f.length();
-                if (f.delete()) total -= len;
-            }
-            VdService.logS("刀帐：超过 1GB，已删除最久没看的图 " + (fs.length - swordImgDir().listFiles().length) + " 张");
-        } catch (Throwable ignored) {}
     }
 
     /**
@@ -6362,7 +5742,7 @@ public class MainActivity extends Activity {
         LinearLayout c2 = card();
         c2.addView(subTitle("资料分类"));
         String[][] q = {
-                {"刀帐一览", "全刀资料 · 数值 · 立绘语音", "刀剑乱舞:刀帐"},
+                {"刀帐一览", "图鉴编号 · 卡面 · 刀种", "刀剑乱舞:刀帐"},
                 {"活动攻略", "本期与历次活动", "刀剑乱舞/活动"},
                 {"合战场地图", "各时代走图与掉刀", "刀剑乱舞/合战场"},
                 {"锻刀与极化", "锻刀配方 · 极化数据", "刀剑乱舞/锻刀"}
@@ -6571,7 +5951,12 @@ public class MainActivity extends Activity {
                 return;
             }
             if (guideIsSword) {
-                fetchSwordList(true);       /* 刀帐页的刷新 = 重抓名单并检查新刀 */
+                /* 刀帐全内置：刷新 = 重读内置名单、重绘页面、清掉缓存副本，不联网 */
+                swordEntries.clear();
+                loadSwordCache();
+                showSwordHtml();
+                purgeCachedSwordImgs();
+                toast("刀帐已按安装包重载");
                 return;
             }
             if (guideWeb != null) guideWeb.reload();
@@ -6627,6 +6012,31 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
         if (Theme.dark) guideForceDark(WebSettings.FORCE_DARK_ON);
         guideWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view,
+                                                                           android.webkit.WebResourceRequest req) {
+                /* 刀帐卡图：直接读安装包里的 assets，不落缓存目录、不联网 */
+                try {
+                    android.net.Uri u = req == null ? null : req.getUrl();
+                    if (u == null || !"swordbook.local".equals(u.getHost())) return null;
+                    String p = u.getPath();
+                    if (p == null || !p.startsWith("/img/")) return null;
+                    String fname = p.substring(5);
+                    if (fname.indexOf('/') >= 0 || fname.contains("..") || fname.isEmpty()) return null;
+                    java.io.InputStream in = null;
+                    File own = new File(swordImgDir(), fname);
+                    if (own.exists() && own.length() > 0) in = new java.io.FileInputStream(own);  /* 手工补图优先 */
+                    if (in == null) {
+                        try { in = getAssets().open("swordbook/img/" + fname); } catch (Throwable ignored) {}
+                    }
+                    if (in == null) return new android.webkit.WebResourceResponse(
+                            "image/jpeg", "UTF-8", new java.io.ByteArrayInputStream(new byte[0]));
+                    return new android.webkit.WebResourceResponse("image/jpeg", "UTF-8", in);
+                } catch (Throwable ignored) {
+                    return null;
+                }
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 if (url != null && url.startsWith("tr://tip/")) {
