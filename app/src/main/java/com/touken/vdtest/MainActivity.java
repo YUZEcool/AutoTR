@@ -5442,7 +5442,7 @@ public class MainActivity extends Activity {
         guideIsSword = true;
         guideIsSchedule = false;
         guideCurUrl = "";
-        guideCurTitle = "刀帐一览（更新日期：" + apkDate() + "）";
+        guideCurTitle = "刀帐一览（更新日期：" + swordUpdatedDate() + "）";
         if (guideTitleTv != null) {
             guideTitleTv.setText(guideCurTitle);
             guideTitleTv.setTextSize(12);   /* 带日期后缩一号，避免截断 */
@@ -5655,13 +5655,23 @@ public class MainActivity extends Activity {
     }
 
     /** 番号汉字写法，照游戏刀帐卡头「二百六十四番」的格式 */
-    /** 刀帐资料的更新日期：用安装包最近一次安装时间，重新装新版本就自动变 */
-    private String apkDate() {
+    /** 刀帐图鉴的更新日期：读内置 swordbook/updated.txt，里面写的是这份图鉴名单最近一次
+     *  增/删/改的日期；文件缺失时退回安装时间，保证不会显示空 */
+    private String swordUpdatedDate() {
+        String d = "";
+        try {
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(getAssets().open("swordbook/updated.txt"), "UTF-8"));
+            String line = r.readLine();
+            r.close();
+            if (line != null) d = line.trim();
+        } catch (Throwable ignored) {}
+        if (d.length() >= 8) return d;
         try {
             android.content.pm.PackageInfo pi = getPackageManager()
                     .getPackageInfo(getPackageName(), 0);
-            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
-            return f.format(new java.util.Date(pi.lastUpdateTime));
+            return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    .format(new java.util.Date(pi.lastUpdateTime));
         } catch (Throwable t) {
             return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
                     .format(new java.util.Date());
@@ -5728,7 +5738,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.397";
+    private static final String SEED_VER = "v0.398";
 
     private void readAssetList() {
         try {
