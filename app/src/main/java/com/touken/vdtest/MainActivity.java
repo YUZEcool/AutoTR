@@ -5372,8 +5372,8 @@ public class MainActivity extends Activity {
                 + "document.getElementById('t').style.display='block';\">"
                 + "<div id='t' class='tip' style='display:none'>课表图没读出来，点右上「刷新」重新下载</div>"
                 + "</body></html>";
-        if (guideMoreTv != null) guideMoreTv.setVisibility(View.GONE);
-        if (guideRefreshTv != null) guideRefreshTv.setVisibility(View.GONE);   /* 看图页不需要「⋯」 */
+        if (guideMoreTv != null) guideMoreTv.setVisibility(View.GONE);   /* 看图页不需要「⋯」 */
+        if (guideRefreshTv != null) guideRefreshTv.setVisibility(View.VISIBLE);   /* 课表要能重新抓 */
         try { guideWeb.clearHistory(); } catch (Throwable ignored) {}   /* 看图页没有上一页可退 */
         guideForceDark(WebSettings.FORCE_DARK_OFF);   /* 看图页绝不让算法改色，图片保持原色 */
         try {
@@ -5448,6 +5448,7 @@ public class MainActivity extends Activity {
             guideTitleTv.setTextSize(12);   /* 带日期后缩一号，避免截断 */
         }
         if (guideMoreTv != null) guideMoreTv.setVisibility(View.GONE);
+        if (guideRefreshTv != null) guideRefreshTv.setVisibility(View.GONE);   /* 刀帐全内置，不需要刷新 */
         guideOverlay.setVisibility(View.VISIBLE);
         if (navBarView != null) navBarView.setVisibility(View.GONE);
         guideForceDark(WebSettings.FORCE_DARK_OFF);     /* 自己的页面不吃网页夜间化 */
@@ -5738,7 +5739,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.398";
+    private static final String SEED_VER = "v0.399";
 
     private void readAssetList() {
         try {
