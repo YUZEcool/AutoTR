@@ -5518,14 +5518,30 @@ public class MainActivity extends Activity {
             a.setTextColor(C_TEXT);
             row.addView(a, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            /* 中间留弹簧，把右侧的东西顶到最右边 */
+            View sp = new View(this);
+            row.addView(sp, new LinearLayout.LayoutParams(0, dp(1), 1f));
+
             TextView b = new TextView(this);
             b.setText(i == 0 ? keihyoLabel() : hot[i][1]);
-            if (i == 0) guideHotNoteTv = b;
             b.setTextSize(11);
             b.setTextColor(C_SUB);
-            b.setGravity(Gravity.END);
-            row.addView(b, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            b.setGravity(Gravity.CENTER);
+            if (i == 0) {
+                /* 「最新课表」右侧做成胶囊按钮，一眼看出能点 */
+                guideHotNoteTv = b;
+                b.setTextColor(C_MAIN_D);
+                b.setTypeface(null, Typeface.BOLD);
+                GradientDrawable chip = new GradientDrawable();
+                chip.setColor(Theme.soft);
+                chip.setStroke(dp(1), C_LINE);
+                chip.setCornerRadius(dp(14));
+                b.setBackground(chip);
+                b.setPadding(dp(10), dp(5), dp(10), dp(5));
+            }
+            row.addView(b, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
             TextView ar = new TextView(this);
             ar.setText("›");
             ar.setTextSize(15);
