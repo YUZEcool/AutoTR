@@ -47,6 +47,13 @@ public class MainActivity extends Activity {
     /* 配色：灰粉（主色 Theme.c(0xFFC9788E)） */
     /* 界面配色统一从 Theme 色板取（浅色=现值不变，深色=另一套），只影响外观 */
     private static int C_BG, C_CARD, C_MAIN, C_MAIN_D, C_TITLE, C_TEXT, C_SUB, C_LINE;
+
+    /**
+     * 首页标题左边的小狐图标。现在用「简化版坐姿」，线条更粗、细节更少，28dp 下最清楚；
+     * 想换成细节更全的那版（眼下点纹、鼻梁灰纹、腮红都在）改这一行即可：
+     * LOGO_RES = R.drawable.logo_fox_detail
+     */
+    private static final int LOGO_RES = R.drawable.logo_fox;
     private static int C_OK, C_BAD, C_WARN, C_IDLE, C_SOFT, C_TRACK;
 
     /** 状态栏 / 导航栏跟着主题走，深色下图标转白 */
@@ -345,7 +352,8 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
         r1lp.setMargins(0, dp(8), 0, 0);
         row1.setLayoutParams(r1lp);
-        TextView bBlack = quickBtn("\u23FB  熄屏挂机", this::doBlackout);
+        /* U+23FB（电源符号）在部分机型的系统字体里没有字形，会显示成空白；换成弯月 ☾，一定有字 */
+        TextView bBlack = quickBtn("\u263E  熄屏挂机", this::doBlackout);
         TextView bLaunch = quickBtn("\u25B6  启动游戏", this::doLaunchGame);
         LinearLayout.LayoutParams w1 = new LinearLayout.LayoutParams(0, dp(44), 1f);
         w1.setMargins(0, 0, dp(8), 0);
@@ -847,15 +855,24 @@ public class MainActivity extends Activity {
         c.setPadding(dp(14), dp(14), dp(14), dp(18));
         sv.addView(c);
 
+        /* 标题行：左边一枚小狐图标，右边 App 名。
+           图标主体是正方形，所以给它一个 30×28dp 的框，让它撑满行高又不至于把字推得太后。 */
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.setPadding(0, 0, 0, dp(12));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(LOGO_RES);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        titleRow.addView(logo, new LinearLayout.LayoutParams(dp(30), dp(28)));
         TextView t = new TextView(this);
         t.setText(Seal.brand());
         t.setTextSize(26);
         t.setTypeface(null, Typeface.BOLD);
         t.setTextColor(C_TITLE);
         t.setPadding(dp(8), 0, 0, 0);
-        c.addView(t);
-
-        t.setPadding(0, 0, 0, dp(12));
+        titleRow.addView(t);
+        c.addView(titleRow);
 
         /* 卡片：三项数据 */
         LinearLayout c1 = card();
