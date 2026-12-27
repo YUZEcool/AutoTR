@@ -783,6 +783,16 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (guideOverlay != null && guideOverlay.getVisibility() == View.VISIBLE) {
+            /* 看图页没有「网页上一页」可回，直接退出，别先蹦出一个空白页 */
+            if (guideIsSchedule) {
+                closeGuide();
+                return;
+            }
+            String cur = guideWeb == null ? null : guideWeb.getUrl();
+            if (cur == null || cur.startsWith("about:")) {
+                closeGuide();
+                return;
+            }
             if (guideWeb != null && guideWeb.canGoBack()) {
                 guideWeb.goBack();
                 return;
@@ -5324,6 +5334,7 @@ public class MainActivity extends Activity {
                 + "<div id='t' class='tip' style='display:none'>课表图没读出来，点右上「刷新」重新下载</div>"
                 + "</body></html>";
         if (guideMoreTv != null) guideMoreTv.setVisibility(View.GONE);   /* 看图页不需要「⋯」 */
+        try { guideWeb.clearHistory(); } catch (Throwable ignored) {}   /* 看图页没有上一页可退 */
         guideForceDark(WebSettings.FORCE_DARK_OFF);   /* 看图页绝不让算法改色，图片保持原色 */
         try {
             guideWeb.getSettings().setAllowFileAccess(true);
@@ -5695,6 +5706,7 @@ public class MainActivity extends Activity {
         if (navBarView != null) navBarView.setVisibility(View.GONE);
         try { guideWeb.setBackgroundColor(C_BG); } catch (Throwable ignored) {}
         if (Theme.dark) guideForceDark(WebSettings.FORCE_DARK_ON);
+        try { guideWeb.clearHistory(); } catch (Throwable ignored) {}   /* 新入口不带旧历史 */
         guideWeb.loadUrl(url);
         try {
             getSharedPreferences(PREF, MODE_PRIVATE).edit()
