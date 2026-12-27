@@ -4716,6 +4716,20 @@ public class MainActivity extends Activity {
      */
     private void applyThemeInPlace() {
         rememberScroll();
+
+        /* 资料页开着的时候换主题：旧容器会跟着旧界面一起被丢掉，所以先记住地址、销毁旧 WebView，
+           重建后按原地址重新打开。这样切主题时是「原地重画」，不会闪回入口页，也不会点了没反应 */
+        boolean guideWasOpen = guideOverlay != null && guideOverlay.getVisibility() == View.VISIBLE;
+        final String gUrl = guideCurUrl, gTitle = guideCurTitle;
+        if (guideWeb != null) {
+            try { guideWeb.destroy(); } catch (Throwable ignored) {}
+            guideWeb = null;
+        }
+        guideOverlay = null;
+        guideTitleTv = null;
+        lastGuideTv = null;
+        guideScrollHost = null;
+
         Theme.load(this);
         usePalette();
         paintSystemBars();
@@ -4730,6 +4744,9 @@ public class MainActivity extends Activity {
         try { refreshRuntime(); } catch (Throwable ignored) {}
         try { refreshSettings(); } catch (Throwable ignored) {}
         try { refreshLogText(); } catch (Throwable ignored) {}
+        if (guideWasOpen && gUrl != null && !gUrl.isEmpty()) {
+            openGuide(gUrl, gTitle);
+        }
     }
 
     private void pickTheme(int mode) {
@@ -5354,18 +5371,21 @@ public class MainActivity extends Activity {
         try {
             ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         } catch (Throwable ignored) {}
-        if (Theme.dark) {
-            /* 只让网页的背景和文字变深，图片不动；站点自己带深色皮肤时优先用它的 */
-            try {
-                ws.setForceDark(WebSettings.FORCE_DARK_ON);
-            } catch (Throwable ignored) {}
-        }
+        if (Theme.dark) guideForceDark(WebSettings.FORCE_DARK_ON);
         guideWeb.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (Theme.dark) {
+                    /* 先让站点自己的深色皮肤生效；生效了就把 WebView 的算法夜间化关掉，
+                       只让网站自己压背景和文字，图片保持原色，不被算法改色 */
                     view.evaluateJavascript(
-                            "document.documentElement.classList.add('skin-theme-clientpref-night');", null);
+                            "(function(){var e=document.documentElement,"
+                            + "c='skin-theme-clientpref-night';"
+                            + "if(!e.classList.contains(c)){e.classList.add(c);}"
+                            + "return e.classList.contains(c)?'1':'0';})()",
+                            has -> {
+                                if ("\"1\"".equals(has)) guideForceDark(WebSettings.FORCE_DARK_OFF);
+                            });
                 }
             }
 
@@ -5377,6 +5397,14 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    /** 网页夜间化开关（只影响网页渲染，不碰任何跑图参数） */
+    private void guideForceDark(int mode) {
+        if (guideWeb == null) return;
+        try {
+            guideWeb.getSettings().setForceDark(mode);
+        } catch (Throwable ignored) {}
     }
 
     /** 在 App 内部打开一页资料：不跳浏览器，标题栏换成自己的 */
