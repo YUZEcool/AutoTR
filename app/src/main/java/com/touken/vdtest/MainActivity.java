@@ -5494,7 +5494,7 @@ public class MainActivity extends Activity {
               .append("' data-nm='").append(esc(e[1]).toLowerCase())
               .append("' data-k='").append(esc(e[2]))
               .append("' data-kw='").append(kiwa ? "1" : "0").append("'>");
-            cs.append("<div class='no'>").append(noTxt).append("</div>");
+            cs.append("<div class='no'>").append(swordNoKanji(e[0])).append("</div>");
             cs.append("<div class='pic");
             if (!has) cs.append(" miss");
             cs.append("'>");
@@ -5533,7 +5533,8 @@ public class MainActivity extends Activity {
             + ".chs2{margin-top:7px}"
             + ".g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:0 12px;margin-top:13px}"
             + ".cd{min-width:0}"
-            + ".no{color:" + sub + ";font-size:9px;letter-spacing:.4px;text-align:center;margin-bottom:3px;height:11px}"
+            + ".no{color:" + sub + ";font-size:8px;letter-spacing:0;text-align:center;margin-bottom:3px;height:11px;"
+            + "white-space:nowrap;overflow:hidden}"
             + ".pic{position:relative;width:100%;padding-top:133%;border-radius:9px;overflow:hidden;background:" + soft2
             + ";border:1px solid " + line + "}"
             + ".pic img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:block}"
@@ -5646,6 +5647,35 @@ public class MainActivity extends Activity {
         return String.format("%03d", swordNoVal(raw) % 10000);
     }
 
+    /** 番号汉字写法，照游戏刀帐卡头「二百六十四番」的格式 */
+    private static String swordNoKanji(String raw) {
+        return kanjiNum(swordNoVal(raw) % 10000) + "番";
+    }
+
+    private static final String[] KANJI_D = {"", "一", "二", "三", "四", "五", "六", "七", "八", "九"};
+
+    private static String kanjiNum(int n) {
+        if (n <= 0) return "零";
+        if (n > 999) return String.valueOf(n);
+        StringBuilder sb = new StringBuilder();
+        int h = n / 100, r = n % 100;
+        if (h > 0) {
+            if (h > 1) sb.append(KANJI_D[h]);
+            sb.append("百");
+        }
+        if (r > 0) {
+            if (r < 10) {
+                sb.append(KANJI_D[r]);
+            } else {
+                int t = r / 10;
+                if (t > 1) sb.append(KANJI_D[t]);
+                sb.append("十");
+                if (r % 10 > 0) sb.append(KANJI_D[r % 10]);
+            }
+        }
+        return sb.toString();
+    }
+
     private static String swordKey(String n) {
         return n == null ? "" : n.replace(" ", "").replace("\u00b7", "").replace("・", "").trim();
     }
@@ -5678,7 +5708,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.391";
+    private static final String SEED_VER = "v0.392";
 
     private void readAssetList() {
         try {
