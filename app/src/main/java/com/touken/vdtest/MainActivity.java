@@ -5349,6 +5349,7 @@ public class MainActivity extends Activity {
         if (guideOverlay == null) buildGuideOverlay();
         if (guideOverlay == null) return;
         guideIsSchedule = true;
+        if (guideRefreshTv != null) guideRefreshTv.setVisibility(View.VISIBLE);
         guideCurUrl = "";
         String m = keihyoMonth();
         guideCurTitle = m.isEmpty() ? "最新课表" : m;   /* 看图页标题只要年月，不带「自动更新」 */
@@ -5370,7 +5371,8 @@ public class MainActivity extends Activity {
                 + "document.getElementById('t').style.display='block';\">"
                 + "<div id='t' class='tip' style='display:none'>课表图没读出来，点右上「刷新」重新下载</div>"
                 + "</body></html>";
-        if (guideMoreTv != null) guideMoreTv.setVisibility(View.GONE);   /* 看图页不需要「⋯」 */
+        if (guideMoreTv != null) guideMoreTv.setVisibility(View.GONE);
+        if (guideRefreshTv != null) guideRefreshTv.setVisibility(View.GONE);   /* 看图页不需要「⋯」 */
         try { guideWeb.clearHistory(); } catch (Throwable ignored) {}   /* 看图页没有上一页可退 */
         guideForceDark(WebSettings.FORCE_DARK_OFF);   /* 看图页绝不让算法改色，图片保持原色 */
         try {
@@ -5383,6 +5385,7 @@ public class MainActivity extends Activity {
     /* ======================= 刀帐一览：自有页面（全部读安装包内置资源，不联网） ======================= */
 
     private boolean guideIsSword = false;
+    private TextView guideRefreshTv = null;   /* 只在网页/课表页显示，刀帐一览不需要刷新 */
     private volatile boolean swordBusy = false;
     /** 每项：{番号, 名称, 刀种, 缩略图地址, 八项数值(用|分隔)} */
     private final java.util.List<String[]> swordEntries = new java.util.ArrayList<>();
@@ -5708,7 +5711,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.393";
+    private static final String SEED_VER = "v0.394";
 
     private void readAssetList() {
         try {
@@ -6003,6 +6006,7 @@ public class MainActivity extends Activity {
         more.setPadding(dp(10), dp(6), dp(10), dp(6));
         more.setOnClickListener(this::guideMenu);
         guideMoreTv = more;
+        guideRefreshTv = refresh;
         bar.addView(more);
 
         col.addView(bar);
@@ -6125,6 +6129,7 @@ public class MainActivity extends Activity {
         guideIsSchedule = false;
         guideIsSword = false;
         if (guideMoreTv != null) guideMoreTv.setVisibility(View.VISIBLE);
+        if (guideRefreshTv != null) guideRefreshTv.setVisibility(View.VISIBLE);
         guideCurUrl = url;
         guideCurTitle = title == null ? "" : title;
         if (guideTitleTv != null) guideTitleTv.setText(guideCurTitle);
