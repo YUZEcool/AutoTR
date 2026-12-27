@@ -5162,7 +5162,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 入口那一行（标题和右侧说明）的统一文字：年月 +（自动更新） */
+    /** 入口左侧标题：只写年月，不带后缀 */
+    private String keihyoTitle() {
+        String m = keihyoMonth();
+        return m.isEmpty() ? "本期课表" : m;
+    }
+
+    /** 入口右侧说明：年月 +（自动更新） */
     private String keihyoLabel() {
         String m = keihyoMonth();
         return (m.isEmpty() ? "本期课表" : m) + "（自动更新）";
@@ -5170,9 +5176,8 @@ public class MainActivity extends Activity {
 
     /** 抓到新月份后，把入口那一行的文字同步换掉 */
     private void refreshKeihyoRow() {
-        String t = keihyoLabel();
-        try { if (guideHotTitleTv != null) guideHotTitleTv.setText(t); } catch (Throwable ignored) {}
-        try { if (guideHotNoteTv != null) guideHotNoteTv.setText(t); } catch (Throwable ignored) {}
+        try { if (guideHotTitleTv != null) guideHotTitleTv.setText(keihyoTitle()); } catch (Throwable ignored) {}
+        try { if (guideHotNoteTv != null) guideHotNoteTv.setText(keihyoLabel()); } catch (Throwable ignored) {}
     }
 
     private void openSchedule() {
@@ -5501,7 +5506,7 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, dp(10), 0, dp(10));
             TextView a = new TextView(this);
-            a.setText(i == 0 ? keihyoLabel() : hot[i][0]);
+            a.setText(i == 0 ? keihyoTitle() : hot[i][0]);
             if (i == 0) guideHotTitleTv = a;
             a.setTextSize(13);
             a.setTextColor(C_TEXT);
