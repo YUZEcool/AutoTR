@@ -86,6 +86,7 @@ public class MainActivity extends Activity {
     private WebView guideWeb;
     private TextView guideTitleTv;
     private TextView guideMoreTv;
+    private TextView guideHotTitleTv;   /* 常用直达第一行「课表」的标题，随月份更新 */
     private ScrollView guideScrollHost;
     private TextView lastGuideTv;
     private String guideCurUrl = "", guideCurTitle = "";
@@ -5148,6 +5149,25 @@ public class MainActivity extends Activity {
         fetchKeihyo(false);
     }
 
+    /** 入口那一行的文字：有图就显示实际年月，后面统一带「（自动更新）」 */
+    private String keihyoLabel() {
+        String ym = readKeihyoMeta()[0];
+        String head = "本期课表";
+        if (ym.contains("-")) {
+            String[] p = ym.split("-");
+            try {
+                head = p[0] + "年" + Integer.parseInt(p[1]) + "月";
+            } catch (Throwable ignored) {}
+        }
+        return head + "（自动更新）";
+    }
+
+    /** 抓到新月份后，把入口那一行的文字同步换掉 */
+    private void refreshKeihyoRow() {
+        if (guideHotTitleTv == null) return;
+        try { guideHotTitleTv.setText(keihyoLabel()); } catch (Throwable ignored) {}
+    }
+
     private void openSchedule() {
         if (keihyoFile().exists() && readKeihyoMeta()[1].equals(todayKey())) {
             showScheduleImage();
@@ -5208,6 +5228,7 @@ public class MainActivity extends Activity {
                     }
                 } else if (okf) {
                     VdService.logS("本期课表已更新：" + ymf);
+                    refreshKeihyoRow();
                 }
             });
         }).start();
@@ -5317,6 +5338,7 @@ public class MainActivity extends Activity {
         }
         guideCurTitle = "本期课表" + shown;
         guideTitleTv.setText(guideCurTitle);
+        refreshKeihyoRow();
         guideOverlay.setVisibility(View.VISIBLE);
         if (navBarView != null) navBarView.setVisibility(View.GONE);
         String dir = f.getParentFile() == null ? VdCore.OUT_DIR : f.getParentFile().getAbsolutePath();
@@ -5477,13 +5499,14 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, dp(10), 0, dp(10));
             TextView a = new TextView(this);
-            a.setText(hot[i][0]);
+            a.setText(i == 0 ? keihyoLabel() : hot[i][0]);
+            if (i == 0) guideHotTitleTv = a;
             a.setTextSize(13);
             a.setTextColor(C_TEXT);
             row.addView(a, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             TextView b = new TextView(this);
-            b.setText(hot[i][1]);
+            b.setText(i == 0 ? "日服课表 · 每天自动检查" : hot[i][1]);
             b.setTextSize(11);
             b.setTextColor(C_SUB);
             b.setGravity(Gravity.END);
