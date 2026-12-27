@@ -5399,7 +5399,7 @@ public class MainActivity extends Activity {
         guideForceDark(WebSettings.FORCE_DARK_OFF);     /* 自己的页面不吃网页夜间化 */
         if (swordEntries.isEmpty()) loadSwordCache();
         showSwordHtml();
-        fetchSwordList(false);
+        checkSwordUpdate();
         startThumbFetch();
     }
 
@@ -5583,7 +5583,6 @@ public class MainActivity extends Activity {
 
     private void fetchSwordList(boolean force) {
         if (swordBusy) return;
-        /* 名单没有时效：有缓存就一直用，什么时候重抓由「刷新」或设置页清理决定 */
         if (!force && !swordEntries.isEmpty()) return;
         swordBusy = true;
         new Thread(() -> {
@@ -5622,6 +5621,162 @@ public class MainActivity extends Activity {
                 swordBusy = false;
             }
         }).start();
+    }
+
+    /** 静默比对：打开刀帐页时先问服务器「有没有变」，没变就什么都不做 */
+    private void checkSwordUpdate() {
+        if (swordBusy) return;
+        if (swordEntries.isEmpty()) { fetchSwordList(true); return; }
+        SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        if (System.currentTimeMillis() - sp.getLong("sword_check_ms", 0) < 24L * 3600 * 1000) return;
+        swordBusy = true;
+        new Thread(() -> {
+            try {
+                String[] et = readEtag();
+                String num = httpTextCond(GUIDE_BASE + "index.php?title="
+                        + Uri.encode("刀剑乱舞:刀帐/数值"), et);
+                if (num == null) {
+                    if ("304".equals(et[2])) {              /* 服务器说没更新：什么都不做，只记时间 */
+                        getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                                .putLong("sword_check_ms", System.currentTimeMillis()).apply();
+                        VdService.logS("刀帐：服务器返回未更新(304)，跳过");
+                    }
+                    return;
+                }
+                java.util.List<String[]> list = parseSwordNum(num);
+                if (list.isEmpty()) return;
+                String sig = sigOf(list);
+                if (sig.equals(readSig())) {                /* 内容没变：只更新校验标记，不重抓、不重下 */
+                    saveSigEtc(sig, et);
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                            .putLong("sword_check_ms", System.currentTimeMillis()).apply();
+                    VdService.logS("刀帐：内容无变化，跳过重抓");
+                    return;
+                }
+                String kinds = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐/刀种"));
+                String wall = httpText(GUIDE_BASE + "index.php?title=" + Uri.encode("刀剑乱舞:刀帐"));
+                if (kinds == null) kinds = "";
+                if (wall == null) wall = "";
+                java.util.Map<String, String> kindMap = parseSwordKinds(kinds);
+                java.util.Map<String, String> thumbMap = parseSwordThumbs(wall);
+                for (String[] e : list) {
+                    String key = swordKey(e[1]);
+                    e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
+                    e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
+                }
+                swordEntries.clear();
+                swordEntries.addAll(list);
+                saveSwordCache();
+                saveSigEtc(sig, et);
+                getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .putLong("sword_check_ms", System.currentTimeMillis()).apply();
+                VdService.logS("刀帐：检测到变化，名单已更新，共 " + list.size() + " 振");
+                ui.post(() -> { showSwordHtml(); startThumbFetch(); });
+            } catch (Throwable t) {
+                VdService.logS("刀帐：比对出错 " + t);
+            } finally {
+                swordBusy = false;
+            }
+        }).start();
+    }
+
+    private String[] readEtag() {
+        File f = new File(swordDir(), "etag.txt");
+        if (!f.exists()) return new String[]{"", "", ""};
+        try {
+            String[] v = new String[3];
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
+            v[0] = r.readLine();
+            v[1] = r.readLine();
+            r.close();
+            if (v[0] == null) v[0] = "";
+            if (v[1] == null) v[1] = "";
+            return v;
+        } catch (Throwable t) {
+            return new String[]{"", "", ""};
+        }
+    }
+
+    private String readSig() {
+        File f = new File(swordDir(), "sig.txt");
+        if (!f.exists()) return "";
+        try {
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
+            String l = r.readLine();
+            r.close();
+            return l == null ? "" : l.trim();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private void saveSigEtc(String sig, String[] et) {
+        try {
+            File d = swordDir();
+            if (!d.exists()) d.mkdirs();
+            java.io.FileOutputStream w = new java.io.FileOutputStream(new File(d, "sig.txt"));
+            w.write(sig.getBytes("UTF-8"));
+            w.close();
+            java.io.FileOutputStream w2 = new java.io.FileOutputStream(new File(d, "etag.txt"));
+            w2.write((et[0] + "\n" + et[1] + "\n").getBytes("UTF-8"));
+            w2.close();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 名单内容签名：番号+名称+数值，任何一项变了都算变 */
+    private String sigOf(java.util.List<String[]> list) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (String[] e : list) {
+                sb.append(e[0]).append('|').append(e[1]).append('|').append(e[4]).append('\n');
+            }
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+            byte[] d = md.digest(sb.toString().getBytes("UTF-8"));
+            return new java.math.BigInteger(1, d).toString(16);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** 带 If-None-Match / If-Modified-Since 的抓取：304 返回 null，200 顺手把校验标记写回 et */
+    private String httpTextCond(String url, String[] et) {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(40000);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 "
+                    + "Chrome/120 Mobile Safari/537.36");
+            c.setRequestProperty("Referer", GUIDE_BASE);
+            if (et[0] != null && !et[0].isEmpty()) c.setRequestProperty("If-None-Match", et[0]);
+            if (et[1] != null && !et[1].isEmpty()) c.setRequestProperty("If-Modified-Since", et[1]);
+            int code = c.getResponseCode();
+            if (code == 304) { et[2] = "304"; return null; }
+            if (code != 200) { et[2] = "err"; return null; }
+            et[2] = "200";
+            String ne = c.getHeaderField("ETag");
+            String nm = c.getHeaderField("Last-Modified");
+            if (ne != null) et[0] = ne;
+            if (nm != null) et[1] = nm;
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            long total = 0;
+            while ((n = in.read(buf)) > 0) {
+                bo.write(buf, 0, n);
+                total += n;
+                if (total > 8L * 1024 * 1024) break;
+            }
+            in.close();
+            return bo.toString("UTF-8");
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     private static String swordKey(String n) {
