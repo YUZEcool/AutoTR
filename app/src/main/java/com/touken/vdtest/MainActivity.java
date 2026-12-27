@@ -5428,8 +5428,9 @@ public class MainActivity extends Activity {
             cs.append("<div class='card' data-no='").append(String.format("%03d", no))
                     .append("' data-nm='").append(esc(e[1]).toLowerCase())
                     .append("' data-k='").append(esc(e[2]))
-                    .append("' onclick=\"go(").append(no).append(")\">");
+                    .append("' onclick=\"go(this,").append(no).append(")\">");
             cs.append("<i class='dot'").append(has ? "" : " style='display:none'").append("></i>");
+            if (isNew(e)) cs.append("<b class='new'>NEW</b>");
             cs.append("<div class='no'>").append(String.format("%03d", no))
                     .append(e.length > 5 && "1".equals(e[5]) ? " <b class='kiwa'>极</b>" : "")
                     .append("</div>");
@@ -5471,6 +5472,8 @@ public class MainActivity extends Activity {
                 + ";border-radius:12px;padding:5px 5px 8px;position:relative}"
                 + ".no{color:" + sub + ";font-size:10px;text-align:center;letter-spacing:.5px;margin:1px 0 4px}"
                 + ".kiwa{color:" + prim + ";font-weight:normal;font-size:9px}"
+                + ".new{position:absolute;top:4px;left:4px;background:" + prim + ";color:" + onp
+                + ";font-size:8px;font-weight:normal;border-radius:4px;padding:1px 3px;letter-spacing:.5px}"
                 + ".thumb{width:100%;height:96px;border-radius:8px;overflow:hidden;position:relative;"
                 + "background:linear-gradient(160deg," + soft2 + "," + soft + ");display:flex;align-items:center;justify-content:center}"
                 + ".thumb.empty{border:1px dashed " + line + ";background:transparent}"
@@ -5495,7 +5498,8 @@ public class MainActivity extends Activity {
                 + "function swRefresh(){var a=document.querySelectorAll('img[data-src]');"
                 + "for(var k=0;k<a.length;k++){var i=a[k];if(!i.naturalWidth){"
                 + "i.src=i.getAttribute('data-src')+'?t='+Date.now();}}}"
-                + "function go(n){location.href='tr://sword/'+n;}"
+                + "function go(el,n){var b=el.querySelector('.new');if(b)b.remove();"
+                + "location.href='tr://sword/'+n;}"
                 + "var K='';"
                 + "function filt(){var q=document.getElementById('q').value.trim().toLowerCase();"
                 + "var cs=document.querySelectorAll('.card');for(var k=0;k<cs.length;k++){var c=cs[k];"
@@ -5508,6 +5512,17 @@ public class MainActivity extends Activity {
                 + "for(var j=0;j<ch.length;j++)ch[j].classList.remove('on');"
                 + "el.classList.add('on');K=el.getAttribute('data-k');filt();};})(ch[k]);}"
                 + "</script></body></html>";
+    }
+
+    /** 30 天内属于「新」，看一次详情就提前消掉 */
+    private boolean isNew(String[] e) {
+        if (e.length < 7 || "0".equals(e[6])) return false;
+        try {
+            long t = Long.parseLong(e[6]);
+            return System.currentTimeMillis() - t < 30L * 24 * 3600 * 1000;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private String esc(String s) {
@@ -5523,6 +5538,13 @@ public class MainActivity extends Activity {
             if (String.valueOf(no).equals(e[0])) { name = e[1]; break; }
         }
         if (name == null) return;
+        for (String[] e : swordEntries) {
+            if (String.valueOf(no).equals(e[0]) && e.length > 6 && !"0".equals(e[6])) {
+                e[6] = "0";                              /* 看过就消掉 NEW */
+                saveSwordCache();
+                break;
+            }
+        }
         String url = GUIDE_VIEW + Uri.encode("刀剑乱舞:" + name);
         guideCurUrl = url;
         guideCurTitle = name;
@@ -5545,7 +5567,8 @@ public class MainActivity extends Activity {
                 if (line.trim().isEmpty()) continue;
                 String[] p = line.split("\t", -1);
                 if (p.length < 5) continue;
-                swordEntries.add(new String[]{p[0], p[1], p[2], p[3], p[4], p.length > 5 ? p[5] : "0"});
+                swordEntries.add(new String[]{p[0], p[1], p[2], p[3], p[4],
+                        p.length > 5 ? p[5] : "0", p.length > 6 ? p[6] : "0"});
             }
             r.close();
             java.util.Collections.sort(swordEntries, (a, b) -> {
@@ -5567,7 +5590,8 @@ public class MainActivity extends Activity {
             for (String[] e : swordEntries) {
                 sb.append(e[0]).append('\t').append(e[1]).append('\t').append(e[2])
                         .append('\t').append(e[3]).append('\t').append(e[4])
-                        .append('\t').append(e.length > 5 ? e[5] : "0").append('\n');
+                        .append('\t').append(e.length > 5 ? e[5] : "0")
+                        .append('\t').append(e.length > 6 ? e[6] : "0").append('\n');
             }
             File tmp = new File(d, "list.tmp");
             java.io.FileOutputStream w = new java.io.FileOutputStream(tmp);
@@ -5607,8 +5631,7 @@ public class MainActivity extends Activity {
                     e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
                     e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
                 }
-                swordEntries.clear();
-                swordEntries.addAll(list);
+                applySwordList(list);
                 saveSwordCache();
                 VdService.logS("刀帐：名单已更新，共 " + list.size() + " 振");
                 ui.post(() -> {
@@ -5621,6 +5644,24 @@ public class MainActivity extends Activity {
                 swordBusy = false;
             }
         }).start();
+    }
+
+    /** 用新名单替换旧名单：老番号沿用原来的「新」时间，真正新增的番号打上当前时间 */
+    private void applySwordList(java.util.List<String[]> list) {
+        java.util.Map<String, String> keep = new java.util.HashMap<>();
+        for (String[] e : swordEntries) {
+            if (e.length > 6 && !"0".equals(e[6])) keep.put(e[0], e[6]);
+        }
+        long now = System.currentTimeMillis();
+        boolean first = swordEntries.isEmpty();
+        for (String[] e : list) {
+            String prev = keep.get(e[0]);
+            if (prev != null) e[6] = prev;
+            else if (first) e[6] = "0";                 /* 第一次装名单：全部不算新 */
+            else e[6] = String.valueOf(now);
+        }
+        swordEntries.clear();
+        swordEntries.addAll(list);
     }
 
     /** 静默比对：打开刀帐页时先问服务器「有没有变」，没变就什么都不做 */
@@ -5664,8 +5705,7 @@ public class MainActivity extends Activity {
                     e[2] = kindMap.containsKey(key) ? kindMap.get(key) : "其他";
                     e[3] = thumbMap.containsKey(key) ? thumbMap.get(key) : "";
                 }
-                swordEntries.clear();
-                swordEntries.addAll(list);
+                applySwordList(list);
                 saveSwordCache();
                 saveSigEtc(sig, et);
                 getSharedPreferences(PREF, MODE_PRIVATE).edit()
@@ -5860,7 +5900,7 @@ public class MainActivity extends Activity {
                 if (st.length() > 0) st.append('|');
                 st.append(cells.get(k));
             }
-            out.add(new String[]{no, nm, "其他", "", st.toString(), kiwa ? "1" : "0"});
+            out.add(new String[]{no, nm, "其他", "", st.toString(), kiwa ? "1" : "0", "0"});
         }
         return out;
     }
