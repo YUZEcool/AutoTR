@@ -5850,8 +5850,7 @@ public class MainActivity extends Activity {
     }
 
     private static String swordNoText(String raw) {
-        int n = swordNoVal(raw);
-        return n >= 9999 ? "—" : String.format("%03d", n);
+        return String.format("%03d", swordNoVal(raw) % 10000);
     }
 
     private static String swordFileName(String raw, boolean kiwa, String nm) {
@@ -5926,7 +5925,9 @@ public class MainActivity extends Activity {
             if (cells.size() < 11) continue;
             String no = cells.get(0).trim();
             if (!no.matches("\\d{1,3}")) {
-                if (!(no.equals("O") || no.equals("○") || no.equals("〇"))) continue;   /* 没番号的新形态（如剥落） */
+                /* 萌百对没定番号的新形态写「O」，按番号 0 处理，排最前 */
+                if (no.equals("O") || no.equals("○") || no.equals("〇")) no = "0";
+                else continue;
             }
             String nm = cells.get(1).trim();
             boolean kiwa = "极".equals(nm) || "極".equals(nm);
