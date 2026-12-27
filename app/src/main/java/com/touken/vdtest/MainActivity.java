@@ -6,6 +6,14 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.widget.EditText;
+import android.widget.PopupMenu;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
@@ -54,6 +62,18 @@ public class MainActivity extends Activity {
      * LOGO_RES = R.drawable.logo_fox_detail
      */
     private static final int LOGO_RES = R.drawable.logo_fox;
+
+    /* 资料页（内嵌网页）用到的字段与地址 */
+    private static final String GUIDE_TOPIC = "https://mzh.moegirl.org.cn/" + Uri.encode("刀剑乱舞");
+    private static final String GUIDE_SEARCH =
+            "https://mzh.moegirl.org.cn/index.php?title=Special:" + Uri.encode("搜索") + "&search=";
+    private FrameLayout bodyHost;
+    private FrameLayout guideOverlay;
+    private WebView guideWeb;
+    private TextView guideTitleTv;
+    private ScrollView guideScrollHost;
+    private TextView lastGuideTv;
+    private String guideCurUrl = "", guideCurTitle = "";
     private static int C_OK, C_BAD, C_WARN, C_IDLE, C_SOFT, C_TRACK;
 
     /** 状态栏 / 导航栏跟着主题走，深色下图标转白 */
@@ -738,6 +758,20 @@ public class MainActivity extends Activity {
 
     /* ======================= 骨架 ======================= */
 
+    /** 资料页开着时，返回键先回网页上一页，回不动了再退到入口，最后才是退出 App */
+    @Override
+    public void onBackPressed() {
+        if (guideOverlay != null && guideOverlay.getVisibility() == View.VISIBLE) {
+            if (guideWeb != null && guideWeb.canGoBack()) {
+                guideWeb.goBack();
+                return;
+            }
+            closeGuide();
+            return;
+        }
+        super.onBackPressed();
+    }
+
     private View buildUi() {
         /* 先把「上次停在哪一屏」记下来：建页面过程中 pageTask 自己会 switchMain(0)，
            会把 lastMainTab 冲掉，所以这里先取一份 */
@@ -759,6 +793,7 @@ public class MainActivity extends Activity {
             body.addView(v, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         }
+        bodyHost = body;
         root.addView(body);
         navBarView = navBar();
         root.addView(navBarView);
@@ -1521,7 +1556,7 @@ public class MainActivity extends Activity {
         /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 资源查询 / 2 攻略查询 / 3 日志 */
         body.addView(pageHangup());
         body.addView(pagePlaceholder("资源查询", "这里以后放账号资源：小判、四种锻造材、依頼札，\n以及刀剑和刀装的一览。"));
-        body.addView(pagePlaceholder("攻略查询", "这里以后放常用数据表：掉刀表、远征收益、\n活动日历，或者外部攻略链接。"));
+        body.addView(pageGuide());
         body.addView(pageLog());
         for (int i = 0; i < 4; i++) {
             body.getChildAt(i).setVisibility(View.GONE);
@@ -5018,6 +5053,401 @@ public class MainActivity extends Activity {
         return v;
     }
 
+
+    /* ======================= 攻略查询：App 内嵌资料页 ======================= */
+
+    /**
+     * 资料页入口，放在任务页「攻略查询」这一屏。
+     * 只放一个搜索框、四个分类入口、几条常用直达和「最近打开」；点任何一项都在 App 内部的网页容器里
+     * 打开，不跳系统浏览器。内容实时从萌娘百科取，安装包里不带任何资料数据。
+     */
+    private View pageGuide() {
+        ScrollView sv = new ScrollView(this);
+        guideScrollHost = sv;
+        sv.setBackgroundColor(C_BG);
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(14), dp(12), dp(14), dp(16));
+        sv.addView(c);
+
+        /* 搜索 */
+        LinearLayout c1 = card();
+        c1.addView(subTitle("搜索资料"));
+        LinearLayout srow = new LinearLayout(this);
+        srow.setOrientation(LinearLayout.HORIZONTAL);
+        srow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+        rlp.setMargins(0, dp(8), 0, 0);
+        srow.setLayoutParams(rlp);
+
+        final EditText et = new EditText(this);
+        et.setHint("刀名或活动，如「三日月宗近」");
+        et.setHintTextColor(Theme.sub);
+        et.setTextColor(Theme.text);
+        et.setTextSize(13);
+        et.setSingleLine(true);
+        et.setPadding(dp(12), 0, dp(12), 0);
+        et.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        GradientDrawable gEt = new GradientDrawable();
+        gEt.setColor(Theme.soft);
+        gEt.setCornerRadius(dp(22));
+        et.setBackground(gEt);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        elp.setMargins(0, 0, dp(8), 0);
+        srow.addView(et, elp);
+
+        TextView go = new TextView(this);
+        go.setText("搜索");
+        go.setTextSize(13);
+        go.setTypeface(null, Typeface.BOLD);
+        go.setTextColor(Theme.onPrimary());
+        go.setGravity(Gravity.CENTER);
+        GradientDrawable gGo = new GradientDrawable();
+        gGo.setColor(C_MAIN);
+        gGo.setCornerRadius(dp(22));
+        go.setBackground(gGo);
+        go.setPadding(dp(16), 0, dp(16), 0);
+        go.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(46)));
+        go.setOnClickListener(v -> searchGuide(et.getText().toString()));
+        srow.addView(go);
+        c1.addView(srow);
+        c.addView(c1);
+
+        /* 分类 */
+        LinearLayout c2 = card();
+        c2.addView(subTitle("资料分类"));
+        String[][] q = {
+                {"刀帐一览", "全刀资料 · 立绘 · 语音", "刀帐"},
+                {"数值查询", "属性 · 极化 · 刀装", "数值查询"},
+                {"活动攻略", "本期与历次活动", "活动"},
+                {"合战场地图", "1-1 ～ 8-4 走图与掉刀", "合战场"}
+        };
+        for (int r = 0; r < 2; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rl2 = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rl2.setMargins(0, r == 0 ? dp(8) : dp(8), 0, 0);
+            row.setLayoutParams(rl2);
+            for (int k = 0; k < 2; k++) {
+                int idx = r * 2 + k;
+                LinearLayout box = new LinearLayout(this);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding(dp(12), dp(11), dp(12), dp(11));
+                GradientDrawable gb = new GradientDrawable();
+                gb.setColor(Theme.soft);
+                gb.setCornerRadius(dp(12));
+                box.setBackground(gb);
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                blp.setMargins(k == 0 ? 0 : dp(8), 0, k == 0 ? dp(8) : 0, 0);
+                box.setLayoutParams(blp);
+
+                LinearLayout head = new LinearLayout(this);
+                head.setOrientation(LinearLayout.HORIZONTAL);
+                TextView h1 = new TextView(this);
+                h1.setText(q[idx][0]);
+                h1.setTextSize(13);
+                h1.setTypeface(null, Typeface.BOLD);
+                h1.setTextColor(C_TEXT);
+                head.addView(h1, new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                TextView arrow = new TextView(this);
+                arrow.setText("›");
+                arrow.setTextSize(15);
+                arrow.setTextColor(C_MAIN);
+                head.addView(arrow);
+                box.addView(head);
+
+                TextView h2 = new TextView(this);
+                h2.setText(q[idx][1]);
+                h2.setTextSize(11);
+                h2.setTextColor(C_SUB);
+                h2.setPadding(0, dp(5), 0, 0);
+                box.addView(h2);
+
+                final String anchor = q[idx][2];
+                box.setOnClickListener(v -> openGuide(GUIDE_TOPIC + "#" + Uri.encode(anchor), q[idx][0]));
+                row.addView(box);
+            }
+            c2.addView(row);
+        }
+        c.addView(c2);
+
+        /* 常用直达 */
+        LinearLayout c3 = card();
+        c3.addView(subTitle("常用直达"));
+        String[][] hot = {
+                {"本期活动", "连队战 ～冬～ · 12/15–1/12"},
+                {"限时锻刀", "新春限定 · 1/1–1/13"},
+                {"专题首页", "萌娘百科 · 刀剑乱舞"}
+        };
+        for (int i = 0; i < hot.length; i++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(10), 0, dp(10));
+            TextView a = new TextView(this);
+            a.setText(hot[i][0]);
+            a.setTextSize(13);
+            a.setTextColor(C_TEXT);
+            row.addView(a, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            TextView b = new TextView(this);
+            b.setText(hot[i][1]);
+            b.setTextSize(11);
+            b.setTextColor(C_SUB);
+            b.setGravity(Gravity.END);
+            row.addView(b, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView ar = new TextView(this);
+            ar.setText("›");
+            ar.setTextSize(15);
+            ar.setTextColor(C_SUB);
+            ar.setPadding(dp(8), 0, 0, 0);
+            row.addView(ar);
+            final int idx = i;
+            row.setOnClickListener(v -> {
+                if (idx == 2) openGuide(GUIDE_TOPIC, "刀剑乱舞 · 专题首页");
+                else openGuide(GUIDE_TOPIC + "#" + Uri.encode(idx == 0 ? "活动" : "锻刀"), hot[idx][0]);
+            });
+            c3.addView(row);
+            if (i < hot.length - 1) {
+                View dv = new View(this);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+                dv.setLayoutParams(dlp);
+                dv.setBackgroundColor(C_LINE);
+                c3.addView(dv);
+            }
+        }
+        c.addView(c3);
+
+        /* 最近打开 */
+        LinearLayout c4 = card();
+        c4.addView(subTitle("最近打开"));
+        SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        String lastT = sp.getString("last_guide_title", "");
+        String lastU = sp.getString("last_guide_url", "");
+        TextView lt = new TextView(this);
+        lastGuideTv = lt;
+        lt.setTextSize(12);
+        lt.setTextColor(lastT.isEmpty() ? C_SUB : C_TEXT);
+        lt.setText(lastT.isEmpty() ? "还没打开过资料，点上面任意一项开始" : lastT);
+        lt.setPadding(0, dp(6), 0, 0);
+        c4.addView(lt);
+        if (!lastT.isEmpty()) {
+            c4.setOnClickListener(v -> openGuide(lastU, lastT));
+        }
+        c.addView(c4);
+
+        TextView note = new TextView(this);
+        note.setText("内容实时加载自萌娘百科，安装包内不含资料数据");
+        note.setTextSize(11);
+        note.setTextColor(C_SUB);
+        note.setPadding(dp(4), dp(2), 0, 0);
+        c.addView(note);
+
+        return sv;
+    }
+
+    private void searchGuide(String kw) {
+        String k = kw == null ? "" : kw.trim();
+        if (k.isEmpty()) {
+            toast("先输入刀名或活动名");
+            return;
+        }
+        openGuide(GUIDE_SEARCH + Uri.encode(k), "搜索：" + k);
+    }
+
+    /** 建出覆盖整屏的资料页容器（懒创建，第一次点入口时才建，平时不占内存） */
+    private void buildGuideOverlay() {
+        FrameLayout ov = new FrameLayout(this);
+        ov.setBackgroundColor(C_BG);
+        ov.setVisibility(View.GONE);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(6), 0, dp(6), 0);
+        bar.setBackgroundColor(C_BG);
+        bar.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(50)));
+
+        TextView back = new TextView(this);
+        back.setText("‹ 返回");
+        back.setTextSize(13);
+        back.setTypeface(null, Typeface.BOLD);
+        back.setTextColor(C_MAIN_D);
+        back.setPadding(dp(8), dp(10), dp(8), dp(10));
+        back.setOnClickListener(v -> closeGuide());
+        bar.addView(back);
+
+        guideTitleTv = new TextView(this);
+        guideTitleTv.setTextSize(13);
+        guideTitleTv.setTypeface(null, Typeface.BOLD);
+        guideTitleTv.setTextColor(C_TITLE);
+        guideTitleTv.setGravity(Gravity.CENTER);
+        guideTitleTv.setSingleLine(true);
+        guideTitleTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        bar.addView(guideTitleTv, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView refresh = new TextView(this);
+        refresh.setText("刷新");
+        refresh.setTextSize(13);
+        refresh.setTextColor(C_SUB);
+        refresh.setPadding(dp(8), dp(10), dp(8), dp(10));
+        refresh.setOnClickListener(v -> {
+            if (guideWeb != null) guideWeb.reload();
+        });
+        bar.addView(refresh);
+
+        TextView more = new TextView(this);
+        more.setText("⋯");
+        more.setTextSize(16);
+        more.setTextColor(C_SUB);
+        more.setPadding(dp(10), dp(6), dp(10), dp(6));
+        more.setOnClickListener(this::guideMenu);
+        bar.addView(more);
+
+        col.addView(bar);
+        View line = new View(this);
+        line.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
+        line.setBackgroundColor(C_LINE);
+        col.addView(line);
+
+        guideWeb = new WebView(this);
+        guideWeb.setBackgroundColor(C_BG);
+        guideWeb.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        setupGuideWeb();
+        col.addView(guideWeb);
+
+        ov.addView(col, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        guideOverlay = ov;
+        if (bodyHost != null) {
+            bodyHost.addView(ov, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+    }
+
+    private void setupGuideWeb() {
+        WebSettings ws = guideWeb.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setUseWideViewPort(true);
+        /* 不做整页缩放：让移动版网页自己排版，图片永远按网页给的尺寸等比显示，不会被拉变形 */
+        ws.setLoadWithOverviewMode(false);
+        ws.setSupportZoom(true);
+        ws.setBuiltInZoomControls(true);
+        ws.setDisplayZoomControls(false);
+        ws.setTextZoom(100);
+        ws.setCacheMode(WebSettings.LOAD_DEFAULT);
+        try {
+            ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        } catch (Throwable ignored) {}
+        if (Theme.dark) {
+            /* 只让网页的背景和文字变深，图片不动；站点自己带深色皮肤时优先用它的 */
+            try {
+                ws.setForceDark(WebSettings.FORCE_DARK_ON);
+            } catch (Throwable ignored) {}
+        }
+        guideWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (Theme.dark) {
+                    view.evaluateJavascript(
+                            "document.documentElement.classList.add('skin-theme-clientpref-night');", null);
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView view, android.webkit.WebResourceRequest req,
+                                        android.webkit.WebResourceError err) {
+                if (req != null && req.isForMainFrame()) {
+                    toast("页面没加载出来，点右上「刷新」重试");
+                }
+            }
+        });
+    }
+
+    /** 在 App 内部打开一页资料：不跳浏览器，标题栏换成自己的 */
+    private void openGuide(String url, String title) {
+        if (url == null || url.isEmpty()) return;
+        if (guideOverlay == null) buildGuideOverlay();
+        if (guideOverlay == null) {
+            toast("资料页没建起来");
+            return;
+        }
+        guideCurUrl = url;
+        guideCurTitle = title == null ? "" : title;
+        if (guideTitleTv != null) guideTitleTv.setText(guideCurTitle);
+        guideOverlay.setVisibility(View.VISIBLE);
+        if (navBarView != null) navBarView.setVisibility(View.GONE);
+        guideWeb.loadUrl(url);
+        try {
+            getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                    .putString("last_guide_title", guideCurTitle)
+                    .putString("last_guide_url", url).apply();
+            refreshLastGuideRow();
+        } catch (Throwable ignored) {}
+    }
+
+    private void closeGuide() {
+        if (guideOverlay == null) return;
+        guideOverlay.setVisibility(View.GONE);
+        if (navBarView != null) navBarView.setVisibility(View.VISIBLE);
+        if (guideWeb != null) {
+            guideWeb.loadUrl("about:blank");
+            guideWeb.clearHistory();
+        }
+    }
+
+    private void guideMenu(View anchor) {
+        PopupMenu pm = new PopupMenu(this, anchor);
+        pm.getMenu().add("在浏览器打开");
+        pm.getMenu().add("复制链接");
+        pm.getMenu().add("清除网页缓存");
+        pm.setOnMenuItemClickListener(item -> {
+            String t = String.valueOf(item.getTitle());
+            if (t.startsWith("在浏览器")) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(guideCurUrl)));
+                } catch (Throwable e) {
+                    toast("没有可用的浏览器");
+                }
+            } else if (t.startsWith("复制链接")) {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("url", guideCurUrl));
+                    toast("链接已复制");
+                } catch (Throwable ignored) {}
+            } else {
+                if (guideWeb != null) guideWeb.clearCache(true);
+                toast("网页缓存已清除");
+            }
+            return true;
+        });
+        pm.show();
+    }
+
+    /** 「最近打开」那一行跟着更新（打开新页之后立刻反映） */
+    private void refreshLastGuideRow() {
+        if (lastGuideTv == null) return;
+        SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        String t = sp.getString("last_guide_title", "");
+        lastGuideTv.setText(t.isEmpty() ? "还没打开过资料，点上面任意一项开始" : t);
+        lastGuideTv.setTextColor(t.isEmpty() ? C_SUB : C_TEXT);
+    }
+
     private View pagePlaceholder(String title, String note) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
@@ -5088,6 +5518,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (guideWeb != null) {
+            try { guideWeb.destroy(); } catch (Throwable ignored) {}
+            guideWeb = null;
+        }
         super.onDestroy();
         try { if (screenOffRx != null) unregisterReceiver(screenOffRx); } catch (Throwable ignored) {}
         VdService.SINK = null;
