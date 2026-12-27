@@ -5432,18 +5432,18 @@ public class MainActivity extends Activity {
         StringBuilder cs = new StringBuilder();
         int cached = 0;
         for (String[] e : swordEntries) {
-            int no = 0;
-            try { no = Integer.parseInt(e[0]); } catch (Throwable ignored) {}
             boolean kiwa = e.length > 5 && "1".equals(e[5]);
+            String noTxt = swordNoText(e[0]);
+            String fname = swordFileName(e[0], kiwa, e[1]);
             String url = kiwa ? (e.length > 6 ? e[6] : "") : (e.length > 3 ? e[3] : "");   /* 极刀绝不拿特卡顶 */
-            String imgName = "img/" + no + (kiwa ? "_k" : "") + ".jpg";
-            boolean has = swordThumb(no, kiwa).exists();
+            String imgName = "img/" + fname;
+            boolean has = new File(swordImgDir(), fname).exists();
             if (has) cached++;
-            cs.append("<div class='card' data-no='").append(String.format("%03d", no))
+            cs.append("<div class='card' data-no='").append(noTxt)
                     .append("' data-nm='").append(esc(e[1]).toLowerCase())
                     .append("' data-k='").append(esc(e[2])).append("'>");
             cs.append("<i class='dot'").append(has ? "" : " style='display:none'").append("></i>");
-            cs.append("<div class='no'>").append(String.format("%03d", no))
+            cs.append("<div class='no'>").append(noTxt)
                     .append(e.length > 5 && "1".equals(e[5]) ? " <b class='kiwa'>极</b>" : "")
                     .append("</div>");
             cs.append("<div class='thumb").append(has ? "" : " empty").append("'>");
@@ -5547,12 +5547,7 @@ public class MainActivity extends Activity {
                         p.length > 5 ? p[5] : "0", p.length > 6 ? p[6] : ""});
             }
             r.close();
-            java.util.Collections.sort(swordEntries, (a, b) -> {
-                int x = 0, y = 0;
-                try { x = Integer.parseInt(a[0]); } catch (Throwable ignored) {}
-                try { y = Integer.parseInt(b[0]); } catch (Throwable ignored) {}
-                return x - y;
-            });
+            java.util.Collections.sort(swordEntries, (a, b) -> swordNoVal(a[0]) - swordNoVal(b[0]));
         } catch (Throwable t) {
             VdService.logS("刀帐：缓存读失败 " + t);
         }
@@ -5850,6 +5845,21 @@ public class MainActivity extends Activity {
         return GUIDE_BASE + "Special:FilePath/" + Uri.encode(f) + "?width=150";
     }
 
+    private static int swordNoVal(String raw) {
+        try { return Integer.parseInt(raw); } catch (Throwable t) { return 9999; }
+    }
+
+    private static String swordNoText(String raw) {
+        int n = swordNoVal(raw);
+        return n >= 9999 ? "—" : String.format("%03d", n);
+    }
+
+    private static String swordFileName(String raw, boolean kiwa, String nm) {
+        int n = swordNoVal(raw);
+        String base = n >= 9999 ? "x" + Integer.toHexString(swordKey(nm).hashCode()) : String.valueOf(n);
+        return base + (kiwa ? "_k" : "") + ".jpg";
+    }
+
     private static String swordKey(String n) {
         return n == null ? "" : n.replace(" ", "").replace("\u00b7", "").replace("・", "").trim();
     }
@@ -5915,7 +5925,9 @@ public class MainActivity extends Activity {
             while (m.find()) cells.add(dropTags(m.group(1)));
             if (cells.size() < 11) continue;
             String no = cells.get(0).trim();
-            if (!no.matches("\\d{1,3}")) continue;
+            if (!no.matches("\\d{1,3}")) {
+                if (!(no.equals("O") || no.equals("○") || no.equals("〇"))) continue;   /* 没番号的新形态（如剥落） */
+            }
             String nm = cells.get(1).trim();
             boolean kiwa = "极".equals(nm) || "極".equals(nm);
             if (kiwa) {
@@ -6029,19 +6041,18 @@ public class MainActivity extends Activity {
             java.util.List<String[]> todo = new java.util.ArrayList<>();
             int miss = 0, wait = 0;
             for (String[] e : new java.util.ArrayList<>(swordEntries)) {
-                int no;
-                try { no = Integer.parseInt(e[0]); } catch (Throwable t) { continue; }
                 boolean kiwa = e.length > 5 && "1".equals(e[5]);
+                String fname = swordFileName(e[0], kiwa, e[1]);
                 String src = kiwa ? (e.length > 6 ? e[6] : "") : (e.length > 3 ? e[3] : "");
-                if (swordThumb(no, kiwa).exists()) continue;
+                if (new File(swordImgDir(), fname).exists()) continue;
                 if (src == null || src.isEmpty()) continue;
                 miss++;
-                File bad = new File(swordDir(), "img/.fail" + no + (kiwa ? "_k" : ""));   /* 失败标记，6 小时内不重试 */
+                File bad = new File(swordDir(), "img/.fail_" + fname);   /* 失败标记，6 小时内不重试 */
                 if (bad.exists() && System.currentTimeMillis() - bad.lastModified() < 6L * 3600 * 1000) {
                     wait++;
                     continue;
                 }
-                todo.add(new String[]{String.valueOf(no), kiwa ? "1" : "0", src});
+                todo.add(new String[]{fname, kiwa ? "1" : "0", src});
             }
             if (todo.isEmpty()) {
                 if (miss == 0) VdService.logS("刀帐：卡图已齐全，无需下载");
@@ -6088,11 +6099,11 @@ public class MainActivity extends Activity {
             java.util.concurrent.atomic.AtomicInteger done, java.util.concurrent.atomic.AtomicInteger fail) {
         java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
         for (String[] t : items) {
-            int no = Integer.parseInt(t[0]);
+            String fname = t[0];
             boolean kiwa = "1".equals(t[1]);
             String url = t[2].replace("!/fw/300", "!/fw/150");
-            File dst = swordThumb(no, kiwa);
-            File bad = new File(swordDir(), "img/.fail" + no + (kiwa ? "_k" : ""));
+            File dst = new File(swordImgDir(), fname);
+            File bad = new File(swordDir(), "img/.fail_" + fname);
             fs.add(pool.submit(() -> {
                 if (!dst.getParentFile().exists()) dst.getParentFile().mkdirs();
                 if (httpImg(url, dst)) {
