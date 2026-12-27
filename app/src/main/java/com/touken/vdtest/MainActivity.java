@@ -5711,7 +5711,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.395";
+    private static final String SEED_VER = "v0.396";
 
     private void readAssetList() {
         try {
@@ -5779,8 +5779,8 @@ public class MainActivity extends Activity {
         c2.addView(subTitle("资料分类"));
         String[][] q = {
                 {"刀帐一览", "含番号 · 刀帐分类", "刀剑乱舞:刀帐"},
-                {"活动攻略", "本期与历次活动", "刀剑乱舞/活动"},
-                {"合战场地图", "各时代走图与掉刀", "刀剑乱舞/合战场"}
+                {"合战场地图", "各时代走图与掉刀", "刀剑乱舞/合战场"},
+                {"活动攻略", "本期与历次活动", "刀剑乱舞/活动"}
         };
         int qn = q.length;
         for (int r = 0; r < (qn + 1) / 2; r++) {
