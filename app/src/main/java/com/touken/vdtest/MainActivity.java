@@ -292,6 +292,8 @@ public class MainActivity extends Activity {
 
         VdService.logS("界面已连接常驻服务");
         try { hideImagesFromGallery(); } catch (Throwable ignored) {}
+        try { purgeLegacyKeihyo(); } catch (Throwable ignored) {}       /* 课表图挪进私有目录，旧的从相册里清掉 */
+        try { purgeGalleryRecords(); } catch (Throwable ignored) {}     /* 老版本已经收进相册的图，删一次库记录 */
         try { purgeCachedSwordImgs(); } catch (Throwable ignored) {}   /* 旧版本留的刀帐副本，开机就清掉 */
         try { ensureKeihyoDaily(); } catch (Throwable ignored) {}
         VdService.logS("机型 " + Build.MANUFACTURER + " " + Build.MODEL + " ｜ Android " + Build.VERSION.RELEASE);
@@ -5253,10 +5255,29 @@ public class MainActivity extends Activity {
      * 只读页面里公开的图片地址，不碰跑图流程、不改任何跑图参数。
      */
 
+    /* 课表图放应用私有目录：系统媒体库压根扫不到，相册里永远不会出现 */
     private File keihyoDir() {
-        File d = new File(VdCore.OUT_DIR, "guide");
+        File d = new File(getFilesDir(), "guide");
         if (!d.exists()) d.mkdirs();
         return d;
+    }
+
+    /** 旧版本把课表图放在 /storage/emulated/0/AutoTR/guide/ 里，会被相册收录；启动时挪走并让媒体库忘掉它 */
+    private void purgeLegacyKeihyo() {
+        String[] olds = {VdCore.OUT_DIR + "/guide/keihyo.jpg", VdCore.OUT_DIR + "/guide/keihyo.tmp"};
+        for (String p : olds) {
+            try {
+                File f = new File(p);
+                if (!f.exists()) continue;
+                boolean gone = f.delete();
+                if (!gone && core != null) {
+                    core.sh("rm -f '" + p + "'");
+                }
+                /* 文件已经没了，再扫一次这块路径，媒体库里那条记录会被清掉 */
+                android.media.MediaScannerConnection.scanFile(
+                        getApplicationContext(), new String[]{p}, null, null);
+            } catch (Throwable ignored) {}
+        }
     }
 
     private File keihyoFile() { return new File(keihyoDir(), "keihyo.jpg"); }
@@ -5487,8 +5508,7 @@ public class MainActivity extends Activity {
         refreshKeihyoRow();
         guideOverlay.setVisibility(View.VISIBLE);
         if (navBarView != null) navBarView.setVisibility(View.GONE);
-        String dir = f.getParentFile() == null ? VdCore.OUT_DIR : f.getParentFile().getAbsolutePath();
-        /* 纯看图：整页只有这一张图，左右贴边、上下自由滑动、可双指放大；底色跟着主题 */
+        /* 纯看图：整页只有这一张图，左右贴边、上下自由滑动、可双指放大；底色跟着主题。图走虚拟地址，由拦截器直接从私有目录读 */
         int viewerBg = Theme.dark ? 0xFF0B0A0B : 0xFFE9E6E7;
         String bgHex = String.format("#%06X", 0xFFFFFF & viewerBg);
         String html = "<html><head><meta name='viewport' content='width=device-width, "
@@ -5497,7 +5517,7 @@ public class MainActivity extends Activity {
                 + "img{display:block;width:100%;height:auto}"
                 + ".tip{color:" + (Theme.dark ? "#A2969B" : "#8A8386")
                 + ";font:14px/1.6 sans-serif;padding:24px 16px}</style></head>"
-                + "<body><img src='keihyo.jpg' onerror=\"this.style.display='none';"
+                + "<body><img src='tr-keihyo.jpg' onerror=\"this.style.display='none';"
                 + "document.getElementById('t').style.display='block';\">"
                 + "<div id='t' class='tip' style='display:none'>课表图没读出来，点右上「刷新」重新下载</div>"
                 + "</body></html>";
@@ -5509,7 +5529,7 @@ public class MainActivity extends Activity {
             guideWeb.getSettings().setAllowFileAccess(true);
             guideWeb.setBackgroundColor(viewerBg);
         } catch (Throwable ignored) {}
-        guideWeb.loadDataWithBaseURL("file://" + dir + "/", html, "text/html", "UTF-8", null);
+        guideWeb.loadDataWithBaseURL(SW_BASE, html, "text/html", "UTF-8", null);   /* keihyo.jpg 走拦截器，不暴露 file 路径 */
     }
 
     /* ======================= 刀帐一览：自有页面（全部读安装包内置资源，不联网） ======================= */
@@ -5530,6 +5550,7 @@ public class MainActivity extends Activity {
         try { if (!root.exists()) root.mkdirs(); } catch (Throwable ignored) {}
         File nmRoot = new File(root, ".nomedia");
         boolean fresh = !nmRoot.exists();
+        /* 每次启动都确认这个标记还在（以前「清除缓存」会把它当散文件删掉，删了图就被相册收走） */
         if (fresh) { try { new java.io.FileOutputStream(nmRoot).close(); } catch (Throwable ignored) {} }
         if (!fresh) return;         /* 标记补过一次就不再重扫，平时不打扰扫描器 */
         try {
@@ -5552,6 +5573,22 @@ public class MainActivity extends Activity {
             if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".webp"))
                 out.add(f.getAbsolutePath());
         }
+    }
+
+    /**
+     * 把媒体库里属于本 App 缓存目录的图片记录清掉：旧版本写进去的那几张（课表、截图）已经进了相册，
+     * 光靠 .nomedia 只挡新增、清不掉老记录，所以这里用 shell 直接删一次库里的行。只删本 App 目录下的。
+     */
+    private void purgeGalleryRecords() {
+        try {
+            SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+            if (sp.getBoolean("gallery_purge_0_413", false)) return;
+            if (core == null) return;
+            String d = VdCore.OUT_DIR;
+            String r = core.sh("content delete --uri content://media/external/images/media "
+                    + "--where \"_data LIKE '" + d + "/%'\"");
+            if (r != null && r.startsWith("[0]")) sp.edit().putBoolean("gallery_purge_0_413", true).apply();
+        } catch (Throwable ignored) {}
     }
 
     /** 打开刀帐一览（自有页面，不用网页外壳） */
@@ -6166,6 +6203,17 @@ public class MainActivity extends Activity {
                     android.net.Uri u = req == null ? null : req.getUrl();
                     if (u == null || !"swordbook.local".equals(u.getHost())) return null;
                     String p = u.getPath();
+                    /* 最新课表：图在应用私有目录里，媒体库扫不到，这里直接读给 WebView */
+                    if (p != null && "/tr-keihyo.jpg".equals(p)) {
+                        java.io.File kf = new java.io.File(new java.io.File(getFilesDir(), "guide"),
+                                "keihyo.jpg");
+                        java.io.InputStream kin = null;
+                        try { if (kf.exists()) kin = new java.io.BufferedInputStream(
+                                new java.io.FileInputStream(kf)); } catch (Throwable ignored) {}
+                        if (kin == null) return new android.webkit.WebResourceResponse(
+                                "image/jpeg", "UTF-8", new java.io.ByteArrayInputStream(new byte[0]));
+                        return new android.webkit.WebResourceResponse("image/jpeg", "UTF-8", kin);
+                    }
                     if (p == null || !p.startsWith("/img/")) return null;
                     String fname = p.substring(5);
                     if (fname.indexOf('/') >= 0 || fname.contains("..") || fname.isEmpty()) return null;

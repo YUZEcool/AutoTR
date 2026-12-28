@@ -458,7 +458,7 @@ public class VdCore {
                     + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
                     + "rm -rf \"$D/log\"/* \"$D/shot\"/* 2>/dev/null; "
                     + (keepMaps ? "" : "rm -rf \"$D/maps\" \"$D/guide\" 2>/dev/null; ")
-                    + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' -delete 2>/dev/null; "
+                    + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' ! -name '.nomedia' -delete 2>/dev/null; "
                     + "left=$(ls -1A \"$D\" 2>/dev/null | tr '\\n' '|'); "
                     + "echo \"CLEANED:$n:$m:$sz:$left\"";
             String r = sh(cmd);
@@ -526,6 +526,8 @@ public class VdCore {
         try {
             final String dir = (sub == null || sub.isEmpty()) ? OUT_DIR : OUT_DIR + "/" + sub;
             sh("mkdir -p \"" + dir + "\"");
+            /* 写图之前先把 .nomedia 补回来，避免刚清过缓存的那一下把图漏进相册 */
+            sh("touch \"" + OUT_DIR + "/.nomedia\"");
             String r = sh("cp -f \"" + src.getAbsolutePath() + "\" \"" + dir + "/" + name + "\"");
             if (r.startsWith("[0]")) return "已写入 " + dir + "/" + name;
             /* 兜底：shell 复制失败就退回 MediaStore 写 Download */
