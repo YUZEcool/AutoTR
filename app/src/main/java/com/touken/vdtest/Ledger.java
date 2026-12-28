@@ -231,8 +231,13 @@ public class Ledger {
     /**
      * dropLast：札页那排「N 枚」的 N 和「枚」贴得近，窗口一宽就会把「枚」也切进来。
      * 那里「枚」永远是最右的最后一簇，所以直接丢最后一簇再读数字。
+     * quiet：战斗循环里每帧都要读「残敵数」，成功和失败都不往日志里写（只写场次变化那一行）。
      */
     static String readDigits(Bitmap f, int[] baseWin, boolean white, String tag, boolean dropLast) {
+        return readDigits(f, baseWin, white, tag, dropLast, false);
+    }
+
+    static String readDigits(Bitmap f, int[] baseWin, boolean white, String tag, boolean dropLast, boolean quiet) {
         int fw = f.getWidth(), fh = f.getHeight();
         int x0 = (int) ((long) baseWin[0] * fw / BASE_W), x1 = (int) ((long) baseWin[1] * fw / BASE_W);
         int y0 = (int) ((long) baseWin[2] * fh / BASE_H), y1 = (int) ((long) baseWin[3] * fh / BASE_H);
@@ -277,7 +282,7 @@ public class Ledger {
             int bh = cy1 - cy0, bw = cl[1] - cl[0];
             if (bh < 12) continue;
             if (bw > w * 0.9f && bh < h * 0.9f) {
-                if (!QUIET) log("窗口里有大块亮底，读数作废：" + tag);
+                if (!QUIET && !quiet) log("窗口里有大块亮底，读数作废：" + tag);
                 return null;
             }
             int n = Math.max(1, (int) Math.round(bw / (bh * 0.60)));
@@ -313,10 +318,10 @@ public class Ledger {
         }
         String s = sb.toString();
         if (s.isEmpty() || s.indexOf('?') >= 0) {
-            if (!QUIET) log("读数失败：" + tag + " → " + s);
+            if (!QUIET && !quiet) log("读数失败：" + tag + " → " + s);
             return null;
         }
-        if (!QUIET) log("读数：" + tag + " → " + s);
+        if (!QUIET && !quiet) log("读数：" + tag + " → " + s);
         return s;
     }
 

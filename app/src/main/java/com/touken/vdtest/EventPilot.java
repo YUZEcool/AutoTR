@@ -61,6 +61,9 @@ public class EventPilot {
     /* 行動選択页四颗菱形键（本模块只点「現部隊で戦闘」，另三颗只用来判断页面在不在，绝不点） */
     private static final int[][] DIAMONDS = {{2295, 792}, {2584, 791}, {2089, 1051}, {2438, 1035}};
 
+    /* 左上「残敵数」数字框（基准 2772x1280）：深色小板里的白色数字，只把数字这一小段切进去读 */
+    private static final int[] ENEMY_WIN = {146, 284, 58, 98};
+
     private static final double TH = 0.80;
     private static final long ROUND_LIMIT_MS = 20L * 60_000L;   /* 单轮上限 20 分钟 */
     private static final int MAX_BATTLES = 10;                  /* 超難/乱 固定 10 場，多认的只点不计 */
@@ -70,9 +73,12 @@ public class EventPilot {
     static int ROUND_DONE = 0, BATTLE_DONE = 0;
     static String EV_NAME = "陸地連隊戦";   /* 活动名直接取参数页里那个下拉选项，两处永远一致 */
     private static VdCore CORE;
+    private static Context CTX;      /* 读数字要拿 assets 里的字形模板 */
 
     public static void run(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Pilot.Cb cb) {
         CORE = core;
+        CTX = ctx;
+        try { Ledger.Glyph.load(ctx); } catch (Throwable ignored) {}
         readParams(ctx, cb);
         ROUND_DONE = 0;
         BATTLE_DONE = 0;
@@ -180,6 +186,7 @@ public class EventPilot {
                         f0.recycle();
                     }
                 }
+                boolean tried = false;
                 for (int i = 1; i <= 3 && Pilot.running; i++) {
                     String b4 = whereNow(cb);
                     if (!"部隊選択页".equals(b4)) {
@@ -188,6 +195,7 @@ public class EventPilot {
                         if (f1 != null) { VdService.detail("  ↳ 取样 " + sampleHex(f1, f1.getWidth(), f1.getHeight())); f1.recycle(); }
                         break;
                     }
+                    tried = true;
                     tapN(IZA_X, IZA_Y);
                     VdService.detail("  ↳ 第 " + i + " 次点「いざ出陣」(" + IZA_X + "," + IZA_Y + ")");
                     sleep(1400);
@@ -196,12 +204,22 @@ public class EventPilot {
                     if ("出陣框".equals(af) || "補充页".equals(af) || "補充確認".equals(af)
                             || "警告_刀装".equals(af)) { dlg = true; break; }
                 }
-                if (!dlg) { saveShot("没有出陣框"); end = "点了いざ出陣也没出出陣框"; break; }
+                if (!dlg) {
+                    if (!Pilot.running) break;      /* 你点了停止：收尾写「你点了停止」，别栽到流程头上 */
+                    saveShot("没有出陣框");
+                    end = tried ? "点了いざ出陣也没出出陣框"
+                                : "换队长后页面认不出（" + settled + "）→ 没敢点いざ出陣，停手";
+                    break;
+                }
                 if (!sortieDialog(cb)) { end = "出陣框「決定」一直是灰的（手形补不上或小判不够）"; break; }
 
                 /* ⑥ 连战直到回到活动页 */
                 boolean done = battleLoop(cb);
-                if (!done) { end = "这场没打完（战斗阶段超时或中途停下）"; break; }
+                if (!done) {
+                    if (!Pilot.running) break;      /* 你点了停止：不写成超时/流程失败 */
+                    end = "这场没打完（战斗阶段超时或中途停下）";
+                    break;
+                }
                 ROUND_DONE++;
                 VdService.cardDone(CARD, "第 " + ROUND_DONE + " 轮完成 · 累计 " + BATTLE_DONE + " 戦");
                 VdService.detail("===== " + EV_NAME + " 第 " + ROUND_DONE + " 轮完成（回到活动页）=====");
@@ -505,18 +523,24 @@ public class EventPilot {
         long lastBottom = 0, lastTap = 0;
         String lastSig = null, tappedSig = null;
         String lastPg = null;                  /* 只用于后台日志：画面切换时记一行 */
-        int battleNo = 0;                      /* 本轮第几场：进一次行动選択屏算一场 */
-        boolean atAction = false;              /* 已经站在行动選択屏上（还没离开） */
+        int battleNo = 0;                      /* 本轮第几场 */
+        boolean atAction = false;              /* 旧判据用：已经站在行动選択屏上（还没离开） */
         long actPageSince = 0;                 /* 活动页连续出现的起点，用来二次确认 */
+        boolean useLeft = false;               /* 一旦读通过「残敵数」，就只认它，不再退回旧判据 */
+        long lastCount = 0;                     /* 上一次计场次的时间，防止同一场被连计 */
+        boolean clearSeen = false;             /* 见过结算页：之后的活动页才算真收尾 */
+        int tappedNo = -1, tappedTimes = 0;    /* 这一场已经点过「現部隊で戦闘」几次 */
         while (Pilot.running && System.currentTimeMillis() - t0 < ROUND_LIMIT_MS) {
             Bitmap f = CORE.snapshot();
             if (f == null) { sleep(250); continue; }
+            int left = battleLeft(f);          /* 左上残敵数；读不出是 -1 */
             String pg = null;
             Pg p = lookOn(f, cb);
             if (p != null) pg = p.name;
             if (pg != null && !pg.equals(lastPg)) { lastPg = pg; VdService.detail("  · 画面：" + pg); }
 
             if ("清算".equals(pg)) {
+                clearSeen = true;
                 if (System.currentTimeMillis() - lastBottom > 800) {
                     lastBottom = System.currentTimeMillis();
                     tapN((int) (0.5 * 2772), (int) (0.95 * 1280));
@@ -526,18 +550,26 @@ public class EventPilot {
                 sleep(150);
                 continue;
             }
+            /* 战斗中「活动页」会闪一帧，单帧认到就结束本轮，卡片就会在还在打的时候先报「本轮完成」。
+               这里再加一道正面证据：左上「残敵数」面板已经不在（left<0）或已经见过结算页，
+               才允许把这一屏当活动页；两个证据都对不上就继续按战斗处理。 */
             if ("活动页".equals(pg)) {
                 f.recycle();
-                /* 单帧认成活动页不算数：战斗中闪一下就会被误判成「本轮打完」，
-                   要连续两次（间隔 ≥1.5 秒）都认到活动页才结束本轮 */
                 long nowA = System.currentTimeMillis();
+                boolean strong = left < 0 || clearSeen;   /* 残敵面板没了 / 已经过结算页 */
                 if (actPageSince == 0) {
                     actPageSince = nowA;
                     sleep(300);
                     continue;
                 }
-                if (nowA - actPageSince >= 1500) {
+                if (strong && nowA - actPageSince >= 1500) {
                     VdService.detail("  ↳ 已回到活动页（连认两次）→ 这一轮打完（本轮共 " + battleNo + " 场）");
+                    return true;
+                }
+                /* 兜底：活动页一直挂着 6 秒还没走、只是残敵数没读成 -1（换了界面数字位置有字），
+                   也按真收尾处理，别为了等证据把整轮拖到 20 分钟超时 */
+                if (nowA - actPageSince >= 6000) {
+                    VdService.detail("  ↳ 活动页连续 6 秒 → 按收尾处理（残敵数读数 " + left + "，当误读）");
                     return true;
                 }
                 sleep(300);
@@ -567,12 +599,31 @@ public class EventPilot {
                 return false;
             }
 
-            /* 行動選択屏：只有「从别处重新进到这一屏」才算新的一场。
-               同一屏上残敵数的动漫噪点会让旧判据反复认成「又变了」，一轮就被多记好几场。 */
+            /* 场次口径（用户定）：左上「残敵数」= 还剩几场，开局 10、打完一场 −1，场次 = 11 − 残敵数。
+               这个数是游戏自己写的，比任何画面判据都稳；读得通就只认它，
+               读不通才退回旧的「离开行动選択屏再进来」判据。 */
+            if (left > 0) {
+                if (!useLeft) VdService.detail("  ↳ 残敵数首次读通 " + left + " → 本轮场次按 11 − 残敵数 算");
+                useLeft = true;
+                int no = MAX_BATTLES + 1 - left;
+                long nowA = System.currentTimeMillis();
+                if (no > battleNo && no <= MAX_BATTLES && nowA - lastCount > 2500) {
+                    BATTLE_DONE += (no - battleNo);
+                    battleNo = no;
+                    lastCount = nowA;
+                    VdService.cardLive(CARD, "第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo
+                            + " 戦 · 累计 " + BATTLE_DONE + " 戦");
+                    VdService.notifySub(EV_NAME + " · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦");
+                    VdService.detail("  ↳ 残敵数 " + left + " → 第 " + battleNo + " 戦，点「現部隊で戦闘」("
+                            + X(BATTLE_X) + "," + Y(BATTLE_Y) + ")，累计 " + BATTLE_DONE + " 戦");
+                }
+            }
+
             boolean actionUp = diamondsDark(f);
             String sig = enemySig(f);
             if (!actionUp) atAction = false;
-            if (actionUp && sig != null) {
+            if (actionUp && left < 0 && !useLeft && sig != null) {
+                /* 旧判据兜底：只在「这一轮一次都没读通过残敵数」时才用 */
                 long nowA = System.currentTimeMillis();
                 if (!atAction) {
                     atAction = true;
@@ -583,14 +634,22 @@ public class EventPilot {
                         VdService.cardLive(CARD, "第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo
                                 + " 戦 · 累计 " + BATTLE_DONE + " 戦");
                         VdService.notifySub(EV_NAME + " · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦");
-                        VdService.detail("  ↳ 行動選択 → 第 " + battleNo + " 戦 点「現部隊で戦闘」(" + X(BATTLE_X) + ","
-                                + Y(BATTLE_Y) + ")，累计 " + BATTLE_DONE + " 戦");
-                    } else {
-                        VdService.detail("  ↳ 本轮已到 " + MAX_BATTLES + " 場上限 → 这一屏只点，不再加场次");
+                        VdService.detail("  ↳ 行動選択（残敵数读不出，按画面判）→ 第 " + battleNo + " 戦，累计 "
+                                + BATTLE_DONE + " 戦");
                     }
                 }
-                /* 这一屏还站着就再点一下：上一次点空了也不会一直卡在行动選択 */
-                if (nowA - lastTap > 1200) {
+            }
+            /* 点「現部隊で戦闘」：每场只点几下就停手（以前一直点，战斗演出里也在点，
+               既刷日志又可能点到别的按钮）。到 10 场之后一律不再点这一屏。 */
+            if (actionUp && battleNo >= 1 && battleNo <= MAX_BATTLES) {
+                long nowA = System.currentTimeMillis();
+                if (tappedNo != battleNo) {
+                    tappedNo = battleNo;
+                    tappedTimes = 1;
+                    lastTap = nowA;
+                    tapN(BATTLE_X, BATTLE_Y);
+                } else if (tappedTimes < 4 && nowA - lastTap > 1200) {
+                    tappedTimes++;
                     lastTap = nowA;
                     tapN(BATTLE_X, BATTLE_Y);
                 }
@@ -720,6 +779,25 @@ public class EventPilot {
                 + " 決定(1385,1147)=" + hex(at(f, w, h, DECIDE_X, DECIDE_Y))
                 + " 補充決定(1385,1071)=" + hex(at(f, w, h, SUP_DECIDE_X, SUP_DECIDE_Y))
                 + " 左上(200,300)=" + hex(at(f, w, h, 200, 300));
+    }
+
+    /**
+     * 读左上「残敵数」= 本场轮到第几场（用户定的口径：开局 10，打完一场 −1，场次 = 11 − 残敵数）。
+     * 读不出返回 -1；不猜数，猜错会把场次带跑。
+     */
+    private static int battleLeft(Bitmap f) {
+        if (f == null || CTX == null) return -1;
+        String s;
+        try {
+            s = Ledger.readDigits(f, ENEMY_WIN, true, "残敵数", false, true);
+        } catch (Throwable t) {
+            return -1;
+        }
+        if (s == null) return -1;
+        if (s.length() < 1 || s.length() > 2) return -1;
+        int v;
+        try { v = Integer.parseInt(s); } catch (Throwable t) { return -1; }
+        return (v >= 1 && v <= MAX_BATTLES) ? v : -1;
     }
 
     /**
