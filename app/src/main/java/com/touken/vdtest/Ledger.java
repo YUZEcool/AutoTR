@@ -39,7 +39,8 @@ import java.util.Locale;
  * 页面：審神者那排（名字 / Lv / 眼睛 / 修改 / 刷新）+ 三张卡（資源 / 貨幣 / 札）。
  * 读数：不认文字只认字形。字库= assets/ledger/digits 下 0-9 十张 32x32（开发者随版本下发），
  *       真机截图上切出来的字形归一化后逐字比形状，分数低于 0.55 一律算读不出（绝不猜）。
- * 刷新：本丸截图 → 判本丸 → 读四项资源 + 甲州金 + Lv → 目録 → 所持道具 → 读所持小判 → ✕ → 回本丸。
+ * 刷新：本丸截图 → 判本丸 → 读四项资源 + 甲州金 + Lv + 名字 → 目録 → 所持道具 →
+ *       读所持小判 → 点「札」页读六项（依頼札/手伝い札 在下方，App 自己滑一屏再读）→ ✕ → 回本丸。
  *       任一步认不出就停手，不乱点。
  */
 public class Ledger {
@@ -76,6 +77,9 @@ public class Ledger {
     private static final int HOME_X = 2190, HOME_Y = 345;
     private static final int ITEMS_X = 2107, ITEMS_Y = 1136;
     private static final int CLOSE_X = 2470, CLOSE_Y = 62;
+    /** 所持道具面板顶部那一排页签里的「札」 */
+    private static final int TAB_CARD_X = 672, TAB_CARD_Y = 150;
+    private static final int W_HALF = 1386;
 
     /* ---- 界面状态 ---- */
     private static Activity act;
@@ -209,6 +213,14 @@ public class Ledger {
 
     /** 把一窗灰度里的一串数字读成字符串；读不出就返回 null（不猜） */
     static String readDigits(Bitmap f, int[] baseWin, boolean white, String tag) {
+        return readDigits(f, baseWin, white, tag, false);
+    }
+
+    /**
+     * dropLast：札页那排「N 枚」的 N 和「枚」贴得近，窗口一宽就会把「枚」也切进来。
+     * 那里「枚」永远是最右的最后一簇，所以直接丢最后一簇再读数字。
+     */
+    static String readDigits(Bitmap f, int[] baseWin, boolean white, String tag, boolean dropLast) {
         int fw = f.getWidth(), fh = f.getHeight();
         int x0 = (int) ((long) baseWin[0] * fw / BASE_W), x1 = (int) ((long) baseWin[1] * fw / BASE_W);
         int y0 = (int) ((long) baseWin[2] * fh / BASE_H), y1 = (int) ((long) baseWin[3] * fh / BASE_H);
@@ -241,6 +253,7 @@ public class Ledger {
             }
         }
         if (st >= 0) clusters.add(new int[]{st, prev + 1});
+        if (dropLast && clusters.size() > 1) clusters.remove(clusters.size() - 1);
         if (clusters.isEmpty()) return null;
 
         StringBuilder sb = new StringBuilder();
@@ -439,7 +452,8 @@ public class Ledger {
             f.recycle();
 
             /* ④ 目録 → 所持道具 → 所持小判 */
-            if (!tapAndChange(core, MENU_X, MENU_Y, "目録")) {
+            boolean menuOk = tapAndChange(core, MENU_X, MENU_Y, "目録");
+            if (!menuOk) {
                 bad++;
                 log("✗ 目録点不开（可能点击偏了）→ 跳过札与小判");
                 hint = "点目録没反应（可能点击偏了），请手动回到本丸再刷新";
@@ -465,6 +479,47 @@ public class Ledger {
             if (!val(c, "koban").isEmpty() || koshukin != null) stamp(c, K_TS_CUR);
             log("貨幣卡 落点検：" + joined(c, CUR));
 
+            /* ⑤ 札卡：在同一个「所持道具」面板里点「札」页，六项各读各的 */
+            {
+                if (!menuOk) {
+                    log("目録没点开，札卡这轮跳过");
+                } else {
+                    tapB(core, TAB_CARD_X, TAB_CARD_Y);
+                    sleep(1200);
+                    Bitmap z = core.snapshot();
+                    if (z == null) {
+                        bad++;
+                        log("✗ 札页没拿到画面，跳过");
+                    } else {
+                        String[] four = {"fuji", "matsu", "take", "ume"};
+                        int okZ = readCardRows(c, z, four);
+                        z.recycle();
+                        if (okZ < 0) { bad++; log("✗ 御札四张没认出来（没找到「所持」框），跳过"); }
+                        else bad += (4 - okZ);
+
+                        /* 依頼札/手伝い札 的「所持」行在下面，App 自己往上滑一屏再读一次 */
+                        int lastOk = -1;
+                        for (int t = 0; t < 2 && lastOk < 2; t++) {
+                            int sx = W_HALF, sy = (int) (0.82 * BASE_H);
+                            core.swipeAt((int) Math.round(sx * core.curWidth() / (double) BASE_W),
+                                    (int) Math.round(sy * core.curHeight() / (double) BASE_H),
+                                    (int) Math.round(sx * core.curWidth() / (double) BASE_W),
+                                    (int) Math.round((0.56 * BASE_H) * core.curHeight() / (double) BASE_H), 520);
+                            sleep(1100);
+                            Bitmap z2 = core.snapshot();
+                            if (z2 == null) { log("✗ 札页下滑后没拿到画面"); continue; }
+                            String[] two = {"irai", "teden"};
+                            lastOk = readCardRowsLast(c, z2, two);
+                            z2.recycle();
+                            if (lastOk < 2) log("· 下滑第 " + (t + 1) + " 次，依頼札/手伝い札 只读到 " + Math.max(0, lastOk) + "/2，再滑");
+                        }
+                        if (lastOk < 2) { bad += 1; log("✗ 依頼札/手伝い札 没读全，跳过"); }
+                        else stamp(c, K_TS_CARD);
+                        log("札卡 落点検：" + joined(c, CARD));
+                    }
+                }
+            }
+
             /* ⑤ 关面板回本丸 */
             tapB(core, CLOSE_X, CLOSE_Y);
             sleep(800);
@@ -478,6 +533,108 @@ public class Ledger {
             log("异常：" + e);
             return false;
         }
+    }
+
+    /**
+     * 在札页里找「所持」框：那是两个同宽的圆角小框（左列、右列各一），
+     * 上下两条边线长度约 0.049 屏宽、间距 40~72px（基准 2772x1280）。
+     * 找到框就用它定位数字窗口，屏幕换分辨率也不会跑偏。
+     */
+    static List<int[]> chips(Bitmap f) {
+        int W = f.getWidth(), H = f.getHeight();
+        int minLen = (int) (W * 0.040), maxLen = (int) (W * 0.060);
+        int[] px = new int[W];
+        List<int[]> lines = new ArrayList<>();
+        for (int y = (int) (H * 0.14); y < (int) (H * 0.94); y++) {
+            f.getPixels(px, 0, W, 0, y, W, 1);
+            int st = -1;
+            for (int x = (int) (W * 0.10); x < (int) (W * 0.92); x++) {
+                int c = px[x];
+                boolean dark = (((c >> 16) & 0xff) * 77 + ((c >> 8) & 0xff) * 150 + (c & 0xff) * 29) >> 8 < 120;
+                if (dark) {
+                    if (st < 0) st = x;
+                } else if (st >= 0) {
+                    int len = x - st;
+                    if (len >= minLen && len <= maxLen) lines.add(new int[]{st, x, y});
+                    st = -1;
+                }
+            }
+        }
+        /* 相邻 3px 内的同一条线合并（抗锯齿会把一条边描成两行） */
+        List<int[]> uniq = new ArrayList<>();
+        for (int[] l : lines) {
+            boolean dup = false;
+            for (int[] u : uniq) {
+                if (Math.abs(u[2] - l[2]) <= 4 && Math.abs(u[0] - l[0]) <= 8) { dup = true; break; }
+            }
+            if (!dup) uniq.add(l);
+        }
+        List<int[]> out = new ArrayList<>();
+        for (int[] a : uniq) {
+            /* 上方 34px 内还有一条同宽线，说明这条是框里的内线，不是框顶 */
+            boolean hasAbove = false;
+            for (int[] b : uniq)
+                if (Math.abs(b[0] - a[0]) <= 8 && a[2] - b[2] > 0 && a[2] - b[2] < 34) { hasAbove = true; break; }
+            if (hasAbove) continue;
+            for (int[] b : uniq) {
+                int dy = b[2] - a[2];
+                if (dy >= (int) (H * 0.030) && dy <= (int) (H * 0.058) && Math.abs(b[0] - a[0]) <= 10) {
+                    out.add(new int[]{a[0], a[1], a[2], b[2]});
+                    break;
+                }
+            }
+        }
+        /* 按行聚（同一排的左右两框算一行），行内按 x 排 */
+        List<int[]> rows = new ArrayList<>();
+        for (int[] ch : out) {
+            int[] hit = null;
+            for (int[] r : rows) if (Math.abs(r[0] - ch[2]) <= (int) (H * 0.05)) { hit = r; break; }
+            if (hit != null && ch[2] < hit[0]) hit[0] = ch[2];
+        }
+        java.util.Collections.sort(out, (p1, p2) -> {
+            int r1 = 0, r2 = 0;
+            for (int[] r : rows) { if (Math.abs(r[0] - p1[2]) <= (int) (H * 0.05)) r1 = r[0]; if (Math.abs(r[0] - p2[2]) <= (int) (H * 0.05)) r2 = r[0]; }
+            if (r1 != r2) return r1 - r2;
+            return p1[0] - p2[0];
+        });
+        return out;
+    }
+
+    /** 框右侧那串数字（「枚」是最右一簇，读的时候丢掉） */
+    static String chipValue(Context c, Bitmap f, int[] chip, String key, String label) {
+        int W = f.getWidth();
+        int bx0 = (int) ((long) (chip[1] + (int) (W * 0.006)) * BASE_W / W);
+        int bx1 = (int) ((long) (chip[1] + (int) (W * 0.115)) * BASE_W / W);
+        int by0 = (int) ((long) (chip[2] - 4) * BASE_H / f.getHeight());
+        int by1 = (int) ((long) (chip[3] + 4) * BASE_H / f.getHeight());
+        return readDigits(f, new int[]{bx0, bx1, by0, by1}, false, label, true);
+    }
+
+    /** 读当前屏里前 n 张卡（按行、行内从左到右） */
+    static int readCardRows(Context c, Bitmap f, String[] keys) {
+        List<int[]> cs = chips(f);
+        int n = Math.min(cs.size(), keys.length);
+        int ok = 0;
+        for (int i = 0; i < n; i++) {
+            String v = chipValue(c, f, cs.get(i), keys[i], keys[i]);
+            if (v != null) { setVal(c, keys[i], v); ok++; }
+            else log("✗ " + keys[i] + " 没读出，跳过、继续");
+        }
+        return n < keys.length ? -1 : ok;
+    }
+
+    /** 只读屏幕最下面那一行（下滑后就是依頼札 / 手伝い札） */
+    static int readCardRowsLast(Context c, Bitmap f, String[] keys) {
+        List<int[]> cs = chips(f);
+        if (cs.size() < keys.length) return -1;
+        int ok = 0;
+        for (int i = 0; i < keys.length; i++) {
+            int[] ch = cs.get(cs.size() - keys.length + i);
+            String v = chipValue(c, f, ch, keys[i], keys[i]);
+            if (v != null) { setVal(c, keys[i], v); ok++; }
+            else log("✗ " + keys[i] + " 没读出，跳过、继续");
+        }
+        return ok;
     }
 
     static void stamp(Context c, String key) {
