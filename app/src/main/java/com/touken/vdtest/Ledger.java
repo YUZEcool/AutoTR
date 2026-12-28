@@ -93,6 +93,7 @@ public class Ledger {
     private static final int W_HALF = 1386;
 
     /* ---- 界面状态 ---- */
+    static boolean QUIET = false;
     private static Activity act;
     private static LinearLayout host;
     private static boolean showName = false;
@@ -276,7 +277,7 @@ public class Ledger {
             int bh = cy1 - cy0, bw = cl[1] - cl[0];
             if (bh < 12) continue;
             if (bw > w * 0.9f && bh < h * 0.9f) {
-                log("窗口里有大块亮底，读数作废：" + tag);
+                if (!QUIET) log("窗口里有大块亮底，读数作废：" + tag);
                 return null;
             }
             int n = Math.max(1, (int) Math.round(bw / (bh * 0.60)));
@@ -312,10 +313,10 @@ public class Ledger {
         }
         String s = sb.toString();
         if (s.isEmpty() || s.indexOf('?') >= 0) {
-            log("读数失败：" + tag + " → " + s);
+            if (!QUIET) log("读数失败：" + tag + " → " + s);
             return null;
         }
-        log("读数：" + tag + " → " + s);
+        if (!QUIET) log("读数：" + tag + " → " + s);
         return s;
     }
 
@@ -547,15 +548,22 @@ public class Ledger {
                 if (!readSection(core, c, 2, TAB_SUP_X, TAB_SUP_Y, "補給", SUP, K_TS_SUP, 12)) bad++;
             }
 
-            /* ⑤ 关面板回本丸 */
-            tapB(core, CLOSE_X, CLOSE_Y);
-            sleep(800);
+            /* ⑤ 关面板回本丸：先确认面板真关了再点目録，不然那一下会点到面板里的「設定」 */
+            for (int t = 0; t < 3; t++) {
+                Bitmap pf = grab(core);
+                boolean shown = pf != null && panelShown(pf);
+                if (pf != null) pf.recycle();
+                if (!shown) break;
+                log("· 收尾：面板还开着，点 ✕ 收一下（第 " + (t + 1) + " 次）");
+                tapB(core, CLOSE_X, CLOSE_Y);
+                sleep(900);
+            }
             tapB(core, MENU_X, MENU_Y);
-            sleep(900);
+            sleep(1100);
             tapB(core, HOME_X, HOME_Y);
-            sleep(900);
+            sleep(1100);
             {
-                Bitmap end = core.snapshot();
+                Bitmap end = grab(core);
                 boolean clean = end != null && cleanHome(core, end);
                 if (end != null) end.recycle();
                 if (!clean) {
@@ -1566,9 +1574,28 @@ public class Ledger {
      */
     static boolean cleanHome(VdCore core, Bitmap f) {
         if (f == null) return false;
-        /* 面板一压上来，资源位就是一片亮白（日志里那种「大块亮底」）；先看这个，再看有没有数字的墨 */
-        for (int i = 0; i < 4; i++) if (covered(f, WIN_RES[i])) return false;
-        return hasInk(f, WIN_RES[0]) || hasInk(f, WIN_RES[1]) || hasInk(f, WIN_RES[3]);
+        /* 正面证据才算干净：屏上没有「所持道具」的页签排，而且顶栏资源位真的读得出数
+           （被目録/所持道具面板压着时，四项读数会因为「大块亮底」全部作废） */
+        if (panelShown(f)) return false;
+        return resProbe(f) >= 3;
+    }
+
+    /** 屏上有没有「所持道具」那排绿色页签：有就说明面板开着（这是面板独有的东西，不会误判） */
+    static boolean panelShown(Bitmap f) {
+        if (f == null) return false;
+        return findTab(f, 0) != null || findTab(f, 1) != null || findTab(f, 2) != null;
+    }
+
+    /** 四项资源位能读出几个（只用来判断本丸干不干净，不写日志） */
+    static int resProbe(Bitmap f) {
+        int ok = 0;
+        QUIET = true;
+        try {
+            for (int i = 0; i < 4; i++) if (readDigits(f, WIN_RES[i], false, "資源") != null) ok++;
+        } finally {
+            QUIET = false;
+        }
+        return ok;
     }
 
     /** 这个窗口是不是被亮白底盖住了（取平均亮度，>205 就当盖住了） */
@@ -1596,7 +1623,7 @@ public class Ledger {
     /** 关掉挡在屏幕上的面板：反复点右上角 ✕，直到顶栏资源位重新露出来 */
     static boolean closePanels(VdCore core) {
         for (int t = 0; t < 3; t++) {
-            Bitmap f = core.snapshot();
+            Bitmap f = grab(core);
             if (f == null) { log("✗ 收面板第 " + (t + 1) + " 次没拿到画面"); continue; }
             boolean clean = cleanHome(core, f);
             f.recycle();
@@ -1605,7 +1632,7 @@ public class Ledger {
             tapB(core, CLOSE_X, CLOSE_Y);
             sleep(900);
         }
-        Bitmap f = core.snapshot();
+        Bitmap f = grab(core);
         boolean ok = f != null && cleanHome(core, f);
         if (f != null) f.recycle();
         return ok;
