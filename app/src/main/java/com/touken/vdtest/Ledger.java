@@ -391,7 +391,9 @@ public class Ledger {
             if (probe == null) { log("拿不到画面 → 停手"); hint = "没拿到游戏画面，请先打开游戏"; return false; }
             probe.recycle();
             if (!atHome(core)) {
-                log("当前不在本丸 → 点目録再点本丸归位");
+                log("当前不在本丸 → 先点 ✕ 收掉可能开着的面板，再点目録回本丸");
+                tapB(core, CLOSE_X, CLOSE_Y);
+                sleep(700);
                 if (!tapAndChange(core, MENU_X, MENU_Y, "目録")) {
                     log("目録点了两次画面都没动 → 停手");
                     hint = "点目録没反应（可能点击偏了），请手动回到本丸再刷新";
@@ -407,6 +409,18 @@ public class Ledger {
             }
             Bitmap f = core.snapshot();
             if (f == null) { log("拿不到画面 → 停手"); hint = "没拿到游戏画面，请先打开游戏"; return false; }
+
+            /* ⓪ 屏幕上要是还挂着目録/所持道具的面板，先收干净：不然点目録会打到「設定」上 */
+            if (!cleanHome(core, f)) {
+                log("本丸顶栏资源位被面板盖住 → 先点 ✕ 收面板");
+                f.recycle();
+                if (!closePanels(core)) {
+                    hint = "屏幕上还挂着面板（点 ✕ 没收掉），请手动回到「本丸」主界面再点刷新";
+                    return false;
+                }
+                f = core.snapshot();
+                if (f == null) { log("拿不到画面 → 停手"); hint = "没拿到游戏画面，请先打开游戏"; return false; }
+            }
 
             /* ① 資源卡：四项各读各的，读出一个就立刻存一个并刷时间 */
             int okRes = 0;
@@ -461,6 +475,17 @@ public class Ledger {
             tapB(core, ITEMS_X, ITEMS_Y);
             sleep(1400);
             log("点了「所持道具」，开始读所持小判");
+            {
+                Bitmap pk = core.snapshot();
+                boolean opened = pk != null && hasInk(pk, WIN_KOBAN);
+                if (pk != null) pk.recycle();
+                if (!opened) {
+                    bad++;
+                    menuOk = false;
+                    log("✗ 点了「所持道具」但面板没出来（顶栏小判位是空的）→ 这轮跳过小判与札");
+                    hint = "点「所持道具」没打开面板（可能点击偏了），请手动确认目録能正常打开再刷新";
+                }
+            }
             /* 所持道具面板是滑出来的，落定前截会读到半截数字（46?? 这种），
                所以同一个位置多截几次，读到一次就算过 */
             String koban = null;
@@ -484,22 +509,27 @@ public class Ledger {
                 if (!menuOk) {
                     log("目録没点开，札卡这轮跳过");
                 } else {
-                    tapB(core, TAB_CARD_X, TAB_CARD_Y);
-                    sleep(1200);
-                    Bitmap z = core.snapshot();
-                    if (z == null) {
-                        bad++;
-                        log("✗ 札页没拿到画面，跳过");
-                    } else {
-                        String[] four = {"fuji", "matsu", "take", "ume"};
-                        int okZ = readCardRows(c, z, four);
+                    Bitmap z = null;
+                    String[] four = {"fuji", "matsu", "take", "ume"};
+                    int okZ = -1;
+                    for (int t = 0; t < 2; t++) {
+                        tapB(core, TAB_CARD_X, TAB_CARD_Y);
+                        sleep(1200);
+                        z = core.snapshot();
+                        if (z == null) { log("✗ 札页第 " + (t + 1) + " 次没拿到画面"); continue; }
+                        okZ = readCardRows(c, z, four);
                         z.recycle();
+                        z = null;
+                        if (okZ >= 0) break;
+                        log("· 札页上没找到「所持」框，再点一次「札」页签");
+                    }
+                    {
                         if (okZ < 0) { bad++; log("✗ 御札四张没认出来（没找到「所持」框），跳过"); }
                         else bad += (4 - okZ);
 
                         /* 依頼札/手伝い札 的「所持」行在下面，App 自己往上滑一屏再读一次 */
                         int lastOk = -1;
-                        for (int t = 0; t < 2 && lastOk < 2; t++) {
+                        for (int t = 0; t < 3 && lastOk < 2; t++) {
                             int sx = W_HALF, sy = (int) (0.82 * BASE_H);
                             core.swipeAt((int) Math.round(sx * core.curWidth() / (double) BASE_W),
                                     (int) Math.round(sy * core.curHeight() / (double) BASE_H),
@@ -527,6 +557,15 @@ public class Ledger {
             sleep(900);
             tapB(core, HOME_X, HOME_Y);
             sleep(900);
+            {
+                Bitmap end = core.snapshot();
+                boolean clean = end != null && cleanHome(core, end);
+                if (end != null) end.recycle();
+                if (!clean) {
+                    log("· 收尾时面板还没收干净，再点 ✕ 收一次");
+                    closePanels(core);
+                }
+            }
             log("本轮结束：未读出的项 " + bad + " 个" + (bad == 0 ? "" : "，其余照常入账"));
             return bad == 0;
         } catch (Throwable e) {
@@ -634,6 +673,53 @@ public class Ledger {
             if (v != null) { setVal(c, keys[i], v); ok++; }
             else log("✗ " + keys[i] + " 没读出，跳过、继续");
         }
+        return ok;
+    }
+
+    /** 某个窗口里有没有「墨」（数字/文字），用来判断这块画面是不是被面板盖住了 */
+    static boolean hasInk(Bitmap f, int[] baseWin) {
+        int fw = f.getWidth(), fh = f.getHeight();
+        int x0 = (int) ((long) baseWin[0] * fw / BASE_W), x1 = (int) ((long) baseWin[1] * fw / BASE_W);
+        int y0 = (int) ((long) baseWin[2] * fh / BASE_H), y1 = (int) ((long) baseWin[3] * fh / BASE_H);
+        if (x1 <= x0 || y1 <= y0) return false;
+        int w = x1 - x0, h = y1 - y0, dark = 0;
+        int[] px = new int[w];
+        for (int y = 0; y < h; y++) {
+            f.getPixels(px, 0, w, x0, y0 + y, w, 1);
+            for (int x = 0; x < w; x++) {
+                int c = px[x];
+                int g = (((c >> 16) & 0xFF) * 77 + ((c >> 8) & 0xFF) * 150 + (c & 0xFF) * 29) >> 8;
+                if (g < 130) dark++;
+            }
+        }
+        return dark >= w * h / 40;
+    }
+
+    /**
+     * 干净的「本丸」＝认得出本丸 + 顶栏资源位上有字。
+     * 只要上面开着目録/所持道具这类面板，资源位就被面板盖住（日志里那种「大块亮底」），
+     * 这时去点目録，那一下会打到面板里的「設定」上——这就是用户遇到的情况。
+     */
+    static boolean cleanHome(VdCore core, Bitmap f) {
+        if (f == null) return false;
+        return hasInk(f, WIN_RES[0]) || hasInk(f, WIN_RES[1]) || hasInk(f, WIN_RES[3]);
+    }
+
+    /** 关掉挡在屏幕上的面板：反复点右上角 ✕，直到顶栏资源位重新露出来 */
+    static boolean closePanels(VdCore core) {
+        for (int t = 0; t < 3; t++) {
+            Bitmap f = core.snapshot();
+            if (f == null) { log("✗ 收面板第 " + (t + 1) + " 次没拿到画面"); continue; }
+            boolean clean = cleanHome(core, f);
+            f.recycle();
+            if (clean) return true;
+            log("· 屏幕上有面板挡着，点右上角 ✕ 收一下（第 " + (t + 1) + " 次）");
+            tapB(core, CLOSE_X, CLOSE_Y);
+            sleep(900);
+        }
+        Bitmap f = core.snapshot();
+        boolean ok = f != null && cleanHome(core, f);
+        if (f != null) f.recycle();
         return ok;
     }
 
