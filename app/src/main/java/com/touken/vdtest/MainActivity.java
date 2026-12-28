@@ -1671,25 +1671,66 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 内容区手势容器：四个类别之间左右滑动切换。
+     * 内容区手势容器：四个类别之间左右滑动切换，整页跟手拖动。
+     * 拖动时当前页与目标页同屏并列、跟随手指位移；松手按位移与速度决定「切换」还是「回弹」，
+     * 切换完成才落到最终页，避免生硬跳页。
      * 只有明确横向滑动（左右位移远大于上下）时才抢手势，纵向滚动、卡片拖动排序都不受影响。
      */
     private class SwipeBody extends FrameLayout {
-        private float x0, y0;
-        private boolean horiz;
+        private float x0, y0, w;
+        private boolean horiz, moving;
+        private int from = -1, to = -1;
+        private View cur, nxt;
+
         SwipeBody(Context c) { super(c); }
+
+        private void abort() {
+            horiz = false; moving = false; from = -1; to = -1;
+            if (cur != null) { cur.animate().cancel(); cur.setTranslationX(0f); }
+            if (nxt != null) { nxt.animate().cancel(); nxt.setTranslationX(0f); }
+            restore();
+            cur = null; nxt = null;
+        }
+
+        /** 拖动结束后的收尾：把参与拖动的两页还原成「只有当前页可见」的状态 */
+        private void restore() {
+            for (int i = 0; i < bodyViews.size(); i++) {
+                View bv = bodyViews.get(i);
+                bv.setTranslationX(0f);
+                bv.setAlpha(1f);
+                bv.setVisibility(i == curMain ? View.VISIBLE : View.GONE);
+            }
+        }
+
+        private void startDrag(int target, int dir) {
+            moving = true;
+            from = curMain; to = target;
+            w = Math.max(1, getWidth());
+            cur = bodyViews.get(from);
+            nxt = bodyViews.get(to);
+            cur.animate().cancel(); nxt.animate().cancel();
+            cur.setTranslationX(0f); cur.setAlpha(1f); cur.setVisibility(View.VISIBLE);
+            nxt.setAlpha(1f); nxt.setVisibility(View.VISIBLE);
+            nxt.setTranslationX(dir > 0 ? w : -w);
+        }
 
         @Override
         public boolean onInterceptTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    x0 = e.getX(); y0 = e.getY(); horiz = false;
+                    if (!moving) { x0 = e.getX(); y0 = e.getY(); horiz = false; }
                     break;
                 case MotionEvent.ACTION_MOVE: {
+                    if (horiz) return true;
                     float dx = e.getX() - x0, dy = e.getY() - y0;
-                    if (!horiz && Math.abs(dx) > dp(30) && Math.abs(dx) > Math.abs(dy) * 1.8f) {
-                        horiz = true;          /* 认下这一指横向滑动，后续事件交给下面 onTouchEvent */
-                        return true;
+                    if (Math.abs(dx) > dp(16) && Math.abs(dx) > Math.abs(dy) * 1.6f) {
+                        int dir = dx < 0 ? 1 : -1;            /* 手指向左 = 去右邻类别 */
+                        int idx = curMain + dir;
+                        if (idx < 0 || idx >= bodyViews.size()) return false;   /* 到头了，不接管 */
+                        if (blockWhenEditing()) return false;
+                        startDrag(idx, dir);
+                        horiz = true;
+                        return true;    /* 认下这一指横向滑动，后续事件交给下面 onTouchEvent */
                     }
                     break;
                 }
@@ -1699,22 +1740,47 @@ public class MainActivity extends Activity {
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            int dir = (to > from) ? 1 : -1;
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_UP: {
+                case MotionEvent.ACTION_MOVE: {
+                    if (!moving || cur == null) break;
                     float dx = e.getX() - x0;
-                    boolean want = horiz && Math.abs(dx) > dp(56);
-                    horiz = false;
-                    if (want && !blockWhenEditing()) {
-                        int idx = curMain + (dx < 0 ? 1 : -1);
-                        if (idx >= 0 && idx < 4) switchMain(idx, dx < 0 ? 1 : -1);
-                    }
+                    /* 到头再往回拉时给一点阻尼，避免整页飞出去 */
+                    cur.setTranslationX(dx);
+                    nxt.setTranslationX((dir > 0 ? w : -w) + dx);
+                    break;
+                }
+                case MotionEvent.ACTION_UP: {
+                    if (!moving || cur == null) { horiz = false; break; }
+                    float dx = e.getX() - x0;
+                    boolean commit = Math.abs(dx) > w * 0.22f;
+                    settle(commit);
                     break;
                 }
                 case MotionEvent.ACTION_CANCEL:
-                    horiz = false;
+                    if (moving) settle(false);
+                    else horiz = false;
                     break;
             }
             return true;
+        }
+
+        /** commit=true 滑到目标页；false 弹回原页。两者都是同一段缓动，不跳变 */
+        private void settle(final boolean commit) {
+            final int dir = (to > from) ? 1 : -1;
+            final float endCur = commit ? -dir * w : 0f;
+            final float endNxt = commit ? 0f : (dir > 0 ? w : -w);
+            final View c0 = cur, n0 = nxt;
+            moving = false; horiz = false;
+            c0.animate().translationX(endCur).setDuration(230).start();
+            n0.animate().translationX(endNxt).setDuration(230).withEndAction(new Runnable() {
+                public void run() {
+                    cur = null; nxt = null;
+                    c0.setTranslationX(0f); n0.setTranslationX(0f);
+                    if (commit) switchMain(to, 0, false);   /* 不做淡入，拖动已经把页带到位 */
+                    else restore();
+                }
+            }).start();
         }
     }
 
@@ -1723,10 +1789,13 @@ public class MainActivity extends Activity {
     private final TextView[] subBoxes = new TextView[8];
     private final List<View> bodyViews = new ArrayList<>();
 
-    private void switchMain(int idx) { switchMain(idx, 0); }
+    private void switchMain(int idx) { switchMain(idx, 0, true); }
 
-    /** slide：1=手指向左滑（切到右邻类别），-1=向右滑，0=点标题栏切换（不做位移） */
-    private void switchMain(int idx, int slide) {
+    private void switchMain(int idx, int slide) { switchMain(idx, slide, true); }
+
+    /** slide：1=手指向左滑（切到右邻类别），-1=向右滑，0=点标题栏切换（不做位移）
+     *  anim=false 时直接落位（滑动切换已经用拖动动画把页带到位，不能再叠一层淡入） */
+    private void switchMain(int idx, int slide, boolean anim) {
         curMain = idx;
         lastMainTab = idx;
         String[] mt = {"一键挂机", "资源查询", "资料查询", "运行日志"};
@@ -1742,9 +1811,15 @@ public class MainActivity extends Activity {
             boolean on = i == idx;
             bv.setVisibility(on ? View.VISIBLE : View.GONE);
             if (on) {
-                bv.setTranslationX(slide == 0 ? 0 : slide * dp(30));
-                bv.setAlpha(0f);
-                bv.animate().alpha(1f).translationX(0f).setDuration(190).start();
+                bv.animate().cancel();
+                if (!anim) {
+                    bv.setAlpha(1f);
+                    bv.setTranslationX(0f);
+                } else {
+                    bv.setTranslationX(slide == 0 ? 0 : slide * dp(30));
+                    bv.setAlpha(0f);
+                    bv.animate().alpha(1f).translationX(0f).setDuration(190).start();
+                }
             }
         }
         if (idx == 3) refreshLogText();
@@ -5792,7 +5867,7 @@ public class MainActivity extends Activity {
         sp.edit().putString("sword_list_seed", SEED_VER).apply();
     }
 
-    private static final String SEED_VER = "v0.409";
+    private static final String SEED_VER = "v0.410";
 
     private void readAssetList() {
         try {
