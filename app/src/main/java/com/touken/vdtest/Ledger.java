@@ -1154,21 +1154,21 @@ public class Ledger {
         dupY = firstMinY == Integer.MAX_VALUE ? -1 : firstMinY + 24;
 
         /* 认身份以后不再按「第几排＝第几项」套位置：先认这是哪一张，再挂它框右边的数字 */
-        int noMove = 0;
+        int noMove = 0, stuck = 0;
         boolean bottom = false;
         for (int t = 0; t < maxScrolls && seenCount(seen) < items.length; t++) {
             int was = seenCount(seen);
             Bitmap before = grab(core);
             boolean moved = false;
-            /* 一次滑不动就换手势重来：快滑 → 慢速长拖 → 连划两下 → 按住拖 → 小幅轻推；
-               全都不动才算真到列表底（单次滑动被系统吃掉是常事） */
-            for (int k = 0; k < 5 && !moved; k++) {
+            /* 六种手势依次试，但都只推进一截（不超过一行高），保证上一屏最下面那行还会在这屏最上面重见一次，
+               不然一次滑太远会把中间那一行整个跳过去（かすていら 就是这么被漏掉的） */
+            for (int k = 0; k < 6 && !moved; k++) {
                 swipeOnce(core, k);
-                sleep(k == 2 ? 1000 : 1200);
+                sleep(k == 3 ? 1000 : 1100);
                 Bitmap z2 = grab(core);
                 if (z2 == null) { incomplete[0] = true; log("✗ " + name + "页下滑后没拿到画面"); continue; }
                 float d = frameDiff(before, z2);
-                if (d < 6f) {
+                if (d < 4.5f) {
                     log("· 第 " + (t + 1) + " 轮第 " + (k + 1) + " 种手势：画面没动（差 "
                             + String.format(Locale.US, "%.1f", d) + "）→ 换手势再试");
                     z2.recycle();
@@ -1183,14 +1183,37 @@ public class Ledger {
             }
             if (before != null) before.recycle();
             if (!moved) {
-                noMove++;
-                log("· 连着 " + noMove + " 次怎么滑都不动");
-                if (noMove >= 2) { bottom = true; log("· 五种手势都滑不动 → 判定到列表底，这一页就这些"); break; }
+                /* 六个方向都推不动时，反着拖一下做试探：
+                   反方向能带动 → 说明往下确实到头了（这才是列表底）；
+                   反方向也带不动 → 是这一会儿的点击/滑动根本没生效，不能当列表底，更不能写「未持有」 */
+                Bitmap b2 = grab(core);
+                int cx = (int) Math.round(W_HALF * core.curWidth() / (double) BASE_W);
+                int h = core.curHeight();
+                core.swipeAt(cx, (int) Math.round(0.40 * h), cx, (int) Math.round(0.85 * h), 700);
+                sleep(1000);
+                Bitmap b3 = grab(core);
+                float pd = frameDiff(b2, b3);
+                if (b2 != null) b2.recycle();
+                if (b3 != null) b3.recycle();
+                if (pd >= 4.5f) {
+                    bottom = true;
+                    log("· 六种手势都推不动，反向一拖却拉动（差 " + String.format(Locale.US, "%.1f", pd)
+                            + "）→ 确认到列表底了，这一页就这些");
+                    break;
+                }
+                stuck++;
+                log("· 正反两个方向都滑不动（差 " + String.format(Locale.US, "%.1f", pd)
+                        + "）→ 更像滑动没生效，第 " + stuck + " 次");
+                if (stuck >= 2) {
+                    log("· 连着两次滑动都没生效 → 这轮先不下结论，保留旧值和时间");
+                    break;
+                }
+                sleep(1200);
             } else {
                 noMove = 0;
             }
             if (was == seenCount(seen) && moved && t > 0)
-                log("· 这一页没有八项里的东西（联动款行），继续往下滑");
+                log("· 这一屏没有八项里的东西（联动款行），继续往下滑");
         }
         /* 没真滑到列表底就不许判「未持有」：宁可这张卡保留旧时间和旧值，也不写错 */
         if (!bottom && seenCount(seen) < items.length) {
@@ -1217,24 +1240,21 @@ public class Ledger {
         return true;
     }
 
-    /** 滑动一页：0=普通快滑（原来的参数）、1=慢速长拖、2=连划两下（防一次滑动被吃掉） */
+    /** 滑动一截：六种手势，全部只推进一行以内，保证两屏之间有重叠、不会把中间某一行整行跳过 */
     static void swipeOnce(VdCore core, int kind) {
-        int cx = (int) Math.round(W_HALF * core.curWidth() / (double) BASE_W);
-        int h = core.curHeight();
-        if (kind == 0) {
-            core.swipeAt(cx, (int) Math.round(0.82 * h), cx, (int) Math.round(0.56 * h), 520);
-        } else if (kind == 1) {
-            core.swipeAt(cx, (int) Math.round(0.82 * h), cx, (int) Math.round(0.39 * h), 900);
-        } else if (kind == 2) {
-            core.swipeAt(cx, (int) Math.round(0.78 * h), cx, (int) Math.round(0.50 * h), 240);
-            sleep(260);
-            core.swipeAt(cx, (int) Math.round(0.78 * h), cx, (int) Math.round(0.50 * h), 240);
-        } else if (kind == 3) {
-            /* 按住再拖：有的列表对「一按下就划」不买账，只认真正拖拽 */
-            core.dragAt(cx, (int) Math.round(0.88 * h), cx, (int) Math.round(0.34 * h), 90, 10, 70);
-        } else {
-            /* 小幅轻推：最后一行被列表下沿切掉时，只差这一点距离 */
-            core.swipeAt(cx, (int) Math.round(0.86 * h), cx, (int) Math.round(0.72 * h), 700);
+        int w = core.curWidth(), h = core.curHeight();
+        int cx = (int) Math.round(W_HALF * w / (double) BASE_W);
+        switch (kind) {
+            case 0: core.swipeAt(cx, (int) Math.round(0.80 * h), cx, (int) Math.round(0.635 * h), 700); break;
+            case 1: core.swipeAt((int) Math.round(0.22 * w), (int) Math.round(0.86 * h),
+                    (int) Math.round(0.22 * w), (int) Math.round(0.66 * h), 620); break;
+            case 2: core.swipeAt((int) Math.round(0.47 * w), (int) Math.round(0.78 * h),
+                    (int) Math.round(0.47 * w), (int) Math.round(0.60 * h), 300); break;
+            case 3: core.dragAt((int) Math.round(0.22 * w), (int) Math.round(0.88 * h),
+                    (int) Math.round(0.22 * w), (int) Math.round(0.63 * h), 90, 8, 50); break;
+            case 4: core.swipeAt(cx, (int) Math.round(0.90 * h), cx, (int) Math.round(0.62 * h), 900); break;
+            default: core.swipeAt((int) Math.round(0.33 * w), (int) Math.round(0.70 * h),
+                    (int) Math.round(0.33 * w), (int) Math.round(0.50 * h), 500); break;
         }
     }
 
