@@ -430,7 +430,8 @@ public class Ledger {
                 else { bad++; log("✗ " + RES[i][1] + " 没读出，跳过、继续读后面的");
                 }
             }
-            if (okRes > 0) stamp(c, K_TS_RES);
+            /* 点検时间＝这张卡这一轮整张读全才更新，缺一项就保留旧时间 */
+            if (okRes == 4) stamp(c, K_TS_RES);
             log("資源卡 落点検 " + okRes + "/4：" + joined(c, RES));
 
             /* ② 貨幣卡：甲州金（小判稍后在所持道具页里读） */
@@ -502,7 +503,7 @@ public class Ledger {
                 if (koban != null) setVal(c, "koban", koban);
                 else { bad++; log("✗ 所持小判 连截 4 次都没读出，跳过、继续"); }
             }
-            if (!val(c, "koban").isEmpty() || koshukin != null) stamp(c, K_TS_CUR);
+            if (koban != null && koshukin != null) stamp(c, K_TS_CUR);
             log("貨幣卡 落点検：" + joined(c, CUR));
 
             /* ⑤ 札卡：在同一个「所持道具」面板里点「札」页，六项各读各的 */
@@ -545,7 +546,8 @@ public class Ledger {
                             if (lastOk < 2) log("· 下滑第 " + (t + 1) + " 次，依頼札/手伝い札 只读到 " + Math.max(0, lastOk) + "/2，再滑");
                         }
                         if (lastOk < 2) { bad += 1; log("✗ 依頼札/手伝い札 没读全，跳过"); }
-                        else stamp(c, K_TS_CARD);
+                        else if (okZ == 4) stamp(c, K_TS_CARD);
+                        else log("· 札卡这轮没读全（御札 " + okZ + "/4），点検时间保留上一次的");
                         log("札卡 落点検：" + joined(c, CARD));
                     }
                 }
@@ -580,6 +582,27 @@ public class Ledger {
      * 上下两条边线长度约 0.049 屏宽、间距 40~72px（基准 2772x1280）。
      * 找到框就用它定位数字窗口，屏幕换分辨率也不会跑偏。
      */
+    /** 一行里这段横向范围有没有「边」（框的浅灰描边 ~190，奶白底 ~245，按 215 划界） */
+    static boolean sideEdge(Bitmap f, int xs, int xe, int y) {
+        int w = f.getWidth();
+        if (y < 0 || y >= f.getHeight()) return false;
+        int a0 = Math.max(0, Math.min(xs, xe)), a1 = Math.min(w - 1, Math.max(xs, xe));
+        int[] px = new int[a1 - a0 + 1];
+        f.getPixels(px, 0, px.length, a0, y, px.length, 1);
+        for (int c : px) {
+            int g = (((c >> 16) & 0xFF) * 77 + ((c >> 8) & 0xFF) * 150 + (c & 0xFF) * 29) >> 8;
+            if (g < 215) return true;
+        }
+        return false;
+    }
+
+    static boolean isDark(Bitmap f, int x, int y) {
+        if (x < 0 || y < 0 || x >= f.getWidth() || y >= f.getHeight()) return false;
+        int c = f.getPixel(x, y);
+        int g = (((c >> 16) & 0xFF) * 77 + ((c >> 8) & 0xFF) * 150 + (c & 0xFF) * 29) >> 8;
+        return g < 120;
+    }
+
     static List<int[]> chips(Bitmap f) {
         int W = f.getWidth(), H = f.getHeight();
         int minLen = (int) (W * 0.040), maxLen = (int) (W * 0.060);
@@ -619,6 +642,14 @@ public class Ledger {
             for (int[] b : uniq) {
                 int dy = b[2] - a[2];
                 if (dy >= (int) (H * 0.030) && dy <= (int) (H * 0.058) && Math.abs(b[0] - a[0]) <= 10) {
+                    /* 真「所持」框左右两侧有一圈浅灰竖边（标题下划线没有），拿它把假框挡掉 */
+                    int leftHits = 0, rightHits = 0, rows = 0;
+                    for (int y = a[2] + 8; y <= b[2] - 8; y++) {
+                        rows++;
+                        if (sideEdge(f, a[0], a[0] + 7, y)) leftHits++;
+                        if (sideEdge(f, a[1] - 7, a[1] + 1, y)) rightHits++;
+                    }
+                    if (rows == 0 || leftHits < rows * 0.5 || rightHits < rows * 0.5) continue;
                     out.add(new int[]{a[0], a[1], a[2], b[2]});
                     break;
                 }
@@ -650,27 +681,69 @@ public class Ledger {
         return readDigits(f, new int[]{bx0, bx1, by0, by1}, false, label, true);
     }
 
-    /** 读当前屏里前 n 张卡（按行、行内从左到右） */
+    /** 把找到的框按「排」分组：同排左右两个框算一组，组按上下排、组内按左右排 */
+    static List<List<int[]>> chipRows(Bitmap f, List<int[]> cs) {
+        int tol = (int) (f.getHeight() * 0.05);
+        List<List<int[]>> rows = new ArrayList<>();
+        List<Integer> anchors = new ArrayList<>();
+        for (int[] ch : cs) {
+            int at = -1;
+            for (int i = 0; i < anchors.size(); i++)
+                if (Math.abs(anchors.get(i) - ch[2]) <= tol) { at = i; break; }
+            if (at < 0) { anchors.add(ch[2]); List<int[]> r = new ArrayList<>(); r.add(ch); rows.add(r); }
+            else rows.get(at).add(ch);
+        }
+        final List<Integer> keys = anchors;
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < keys.size(); i++) order.add(i);
+        java.util.Collections.sort(order, (i1, i2) -> keys.get(i1) - keys.get(i2));
+        List<List<int[]>> sorted = new ArrayList<>();
+        for (int i : order) {
+            List<int[]> r = rows.get(i);
+            java.util.Collections.sort(r, (p1, p2) -> p1[0] - p2[0]);
+            sorted.add(r);
+        }
+        return sorted;
+    }
+
+    static void logChips(List<int[]> cs) {
+        StringBuilder sb = new StringBuilder();
+        for (int[] ch : cs) sb.append("(").append(ch[0]).append(",").append(ch[2]).append("-").append(ch[3]).append(") ");
+        log("札页找到 " + cs.size() + " 个「所持」框：" + sb.toString().trim());
+    }
+
+    /** 读当前屏最上面两排（御札四张）。排数不够就整轮不读，避免按个数硬套错位 */
     static int readCardRows(Context c, Bitmap f, String[] keys) {
         List<int[]> cs = chips(f);
-        int n = Math.min(cs.size(), keys.length);
+        logChips(cs);
+        List<List<int[]>> rows = chipRows(f, cs);
+        if (rows.size() < 2 || rows.get(0).size() < 2 || rows.get(1).size() < 2) {
+            log("✗ 御札那两排没凑齐（找到 " + rows.size() + " 排）→ 这轮不读，免得错位");
+            return -1;
+        }
         int ok = 0;
-        for (int i = 0; i < n; i++) {
-            String v = chipValue(c, f, cs.get(i), keys[i], keys[i]);
+        for (int i = 0; i < 4; i++) {
+            int[] ch = rows.get(i / 2).get(i % 2);
+            String v = chipValue(c, f, ch, keys[i], keys[i]);
             if (v != null) { setVal(c, keys[i], v); ok++; }
             else log("✗ " + keys[i] + " 没读出，跳过、继续");
         }
-        return n < keys.length ? -1 : ok;
+        return ok;
     }
 
-    /** 只读屏幕最下面那一行（下滑后就是依頼札 / 手伝い札） */
+    /** 只读屏幕最下面那一排（下滑后就是依頼札 / 手伝い札） */
     static int readCardRowsLast(Context c, Bitmap f, String[] keys) {
         List<int[]> cs = chips(f);
-        if (cs.size() < keys.length) return -1;
+        logChips(cs);
+        List<List<int[]>> rows = chipRows(f, cs);
+        if (rows.isEmpty() || rows.get(rows.size() - 1).size() < keys.length) {
+            log("✗ 最下面那排「所持」框没凑齐（找到 " + rows.size() + " 排）");
+            return -1;
+        }
         int ok = 0;
+        List<int[]> last = rows.get(rows.size() - 1);
         for (int i = 0; i < keys.length; i++) {
-            int[] ch = cs.get(cs.size() - keys.length + i);
-            String v = chipValue(c, f, ch, keys[i], keys[i]);
+            String v = chipValue(c, f, last.get(i), keys[i], keys[i]);
             if (v != null) { setVal(c, keys[i], v); ok++; }
             else log("✗ " + keys[i] + " 没读出，跳过、继续");
         }
