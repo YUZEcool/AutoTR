@@ -77,8 +77,8 @@ public class Ledger {
     private static final int HOME_X = 2190, HOME_Y = 345;
     private static final int ITEMS_X = 2107, ITEMS_Y = 1136;
     private static final int CLOSE_X = 2470, CLOSE_Y = 62;
-    /** 所持道具面板顶部那一排页签里的「札」 */
-    private static final int TAB_CARD_X = 672, TAB_CARD_Y = 150;
+    /** 所持道具面板顶部那一排页签里的「札」（真机截图量的：催物 588-763、札 780-957、補給 965-1147…） */
+    private static final int TAB_CARD_X = 868, TAB_CARD_Y = 165;
     private static final int W_HALF = 1386;
 
     /* ---- 界面状态 ---- */
@@ -511,19 +511,51 @@ public class Ledger {
                 if (!menuOk) {
                     log("目録没点开，札卡这轮跳过");
                 } else {
-                    Bitmap z = null;
                     String[] four = {"fuji", "matsu", "take", "ume"};
                     int okZ = -1;
-                    for (int t = 0; t < 2; t++) {
-                        tapB(core, TAB_CARD_X, TAB_CARD_Y);
-                        sleep(1200);
-                        z = grab(core);
-                        if (z == null) { log("✗ 札页第 " + (t + 1) + " 次没拿到画面"); continue; }
-                        okZ = readCardRows(c, z, four);
-                        z.recycle();
-                        z = null;
-                        if (okZ >= 0) break;
-                        log("· 札页上没找到「所持」框，再点一次「札」页签");
+                    boolean tabOk = false;
+                    for (int t = 0; t < 3 && !tabOk; t++) {
+                        Bitmap pos = grab(core);
+                        if (pos == null) { log("✗ 找札页签第 " + (t + 1) + " 次没拿到画面"); continue; }
+                        int[] tab = findZakuTab(pos);
+                        pos.recycle();
+                        if (tab == null) {
+                            log("✗ 没认出顶部那排页签（第 " + (t + 1) + " 次）→ 先按老位置点一下试试");
+                            tapB(core, TAB_CARD_X, TAB_CARD_Y);
+                        } else {
+                            int cx = (tab[0] + tab[1]) / 2, cy = (tab[2] + tab[3]) / 2;
+                            log("找到「札」页签：" + tab[0] + "-" + tab[1] + " / " + tab[2] + "-" + tab[3]
+                                    + " → 点中心 (" + cx + "," + cy + ")");
+                            tapB(core, cx, cy);
+                        }
+                        sleep(900);
+                        Bitmap pg = grab(core);
+                        if (pg == null) { log("✗ 札页签第 " + (t + 1) + " 次没拿到画面"); continue; }
+                        int[] now = findZakuTab(pg);
+                        boolean sel = now != null && tabGrey(pg, (now[0] + now[1]) / 2, (now[2] + now[3]) / 2);
+                        pg.recycle();
+                        tabOk = sel;
+                        log("· 点「札」页签第 " + (t + 1) + " 次：" + (tabOk ? "已切到札（页签变灰）" : "没切过去（页签还是绿的），再点一次"));
+                    }
+                    if (!tabOk) {
+                        bad++;
+                        log("✗ 「札」页签点不过去，这轮不读札卡（免得读到「全て」里的别的东西）");
+                    } else {
+                        /* 切页签后列表可能还停在上一次的滚动位置，先拖回顶端 */
+                        for (int t = 0; t < 2; t++) {
+                            core.swipeAt((int) Math.round(W_HALF * core.curWidth() / (double) BASE_W),
+                                    (int) Math.round(700 * core.curHeight() / (double) BASE_H),
+                                    (int) Math.round(W_HALF * core.curWidth() / (double) BASE_W),
+                                    (int) Math.round(1150 * core.curHeight() / (double) BASE_H), 420);
+                            sleep(700);
+                        }
+                        Bitmap z = grab(core);
+                        if (z != null) {
+                            okZ = readCardRows(c, z, four);
+                            z.recycle();
+                        } else {
+                            log("✗ 回到列表顶端后没拿到画面");
+                        }
                     }
                     {
                         if (okZ < 0) { bad++; log("✗ 御札四张没认出来（没找到「所持」框），跳过"); }
@@ -594,6 +626,77 @@ public class Ledger {
             if (g < 215) return true;
         }
         return false;
+    }
+
+    /**
+     * 在所持道具面板顶部找那一排页签，返回第 2 个（「札」）的外框 {x0,x1,y0,y1}。
+     * 页签就两种颜色：没选中是深绿、选中变灰，宽度约 0.06 屏宽。
+     * 找 6 个并排、等宽、同高的块，按 x 排第 2 个就是「札」。
+     */
+    static int[] findZakuTab(Bitmap f) {
+        int W = f.getWidth(), H = f.getHeight();
+        int minW = (int) (W * 0.052), maxW = (int) (W * 0.075);
+        int bestY = -1;
+        List<int[]> best = null;
+        int[] px = new int[W];
+        for (int y = (int) (H * 0.095); y < (int) (H * 0.155); y++) {
+            f.getPixels(px, 0, W, 0, y, W, 1);
+            List<int[]> runs = new ArrayList<>();
+            int st = -1, gap = 0;
+            for (int x = (int) (W * 0.12); x < (int) (W * 0.75); x++) {
+                boolean tab = isTabColor(px[x]);
+                if (tab) {
+                    if (st < 0) st = x;
+                    gap = 0;
+                } else if (st >= 0) {
+                    gap++;
+                    if (gap > 2) {
+                        if (x - gap - st >= minW && x - gap - st <= maxW) runs.add(new int[]{st, x - gap});
+                        st = -1;
+                    }
+                }
+            }
+            if (st >= 0 && W - st >= minW) runs.add(new int[]{st, W - 1});
+            if (runs.size() >= 5 && (best == null || runs.size() > best.size())) {
+                best = runs;
+                bestY = y;
+            }
+        }
+        if (best == null || best.size() < 2 || bestY < 0) return null;
+        /* 按 x 排，第 2 个是「札」；再把它的上下边界量出来 */
+        java.util.Collections.sort(best, (p1, p2) -> p1[0] - p2[0]);
+        int[] tab = best.get(1);
+        int x0 = tab[0], x1 = tab[1];
+        int y0 = bestY, y1 = bestY;
+        int mid = (x0 + x1) / 2;
+        while (y0 > 0 && isTabColor(f.getPixel(mid, y0 - 1))) y0--;
+        while (y1 < H - 1 && isTabColor(f.getPixel(mid, y1 + 1))) y1++;
+        return new int[]{x0, x1, y0, y1};
+    }
+
+    static boolean isTabColor(int c) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        if ((mx - mn) < 16 && mx > 120 && mx < 225) return true;          /* 选中的灰 */
+        return g > r + 22 && g > b + 8 && g > 70 && g < 190;                 /* 没选中的深绿 */
+    }
+
+    /** 选中的页签变灰（RGB 三通道接近、亮度 150~215）；没选中是深绿 */
+    static boolean tabGrey(Bitmap f, int x, int y) {
+        if (x < 0 || y < 0 || x >= f.getWidth() || y >= f.getHeight()) return false;
+        int c = f.getPixel(x, y);
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        return (mx - mn) < 16 && mx > 120 && mx < 225;
+    }
+
+    static boolean tabSelected(Bitmap f, int bx, int by) {
+        int x = (int) ((long) bx * f.getWidth() / BASE_W), y = (int) ((long) by * f.getHeight() / BASE_H);
+        if (x < 0 || y < 0 || x >= f.getWidth() || y >= f.getHeight()) return false;
+        int c = f.getPixel(x, y);
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        int mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+        return (mx - mn) < 16 && mx > 120 && mx < 225;
     }
 
     static boolean isDark(Bitmap f, int x, int y) {
