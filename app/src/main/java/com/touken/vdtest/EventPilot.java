@@ -63,6 +63,8 @@ public class EventPilot {
 
     private static final double TH = 0.80;
     private static final long ROUND_LIMIT_MS = 20L * 60_000L;   /* 单轮上限 20 分钟 */
+    private static final int MAX_BATTLES = 10;                  /* 超難/乱 固定 10 場，多认的只点不计 */
+
 
     /* ===== 运行状态 ===== */
     static int ROUND_DONE = 0, BATTLE_DONE = 0;
@@ -92,6 +94,9 @@ public class EventPilot {
                 if (LOOP > 0 && ROUND_DONE >= LOOP) break;
                 int round = ROUND_DONE + 1;
                 VdService.notifySub(EV_NAME + " · 第 " + round + "/" + (LOOP <= 0 ? "-" : LOOP) + " 轮 · 归位准备出陣");
+                /* 新一轮开始：上一轮结束时卡片被折叠成「第 N 轮完成」，这里要先把它重新打开，
+                   不然第 2 轮已经在打，卡片还挂着「第 1 轮完成 · 累计 xx 戦」 */
+                VdService.cardReopen(CARD, "第 " + round + " 轮 · 等待出陣");
                 VdService.detail("===== " + EV_NAME + " 第 " + round + " 轮开始 =====");
 
                 /* ① 归位：不管在哪一屏 → 目録 → 出陣 */
@@ -500,7 +505,9 @@ public class EventPilot {
         long lastBottom = 0, lastTap = 0;
         String lastSig = null, tappedSig = null;
         String lastPg = null;                  /* 只用于后台日志：画面切换时记一行 */
-        int battleNo = 0;                      /* 本轮第几场：行动選択出现才 +1 */
+        int battleNo = 0;                      /* 本轮第几场：进一次行动選択屏算一场 */
+        boolean atAction = false;              /* 已经站在行动選択屏上（还没离开） */
+        long actPageSince = 0;                 /* 活动页连续出现的起点，用来二次确认 */
         while (Pilot.running && System.currentTimeMillis() - t0 < ROUND_LIMIT_MS) {
             Bitmap f = CORE.snapshot();
             if (f == null) { sleep(250); continue; }
@@ -521,9 +528,22 @@ public class EventPilot {
             }
             if ("活动页".equals(pg)) {
                 f.recycle();
-                VdService.detail("  ↳ 已回到活动页 → 这一轮打完（本轮共 " + battleNo + " 场）");
-                return true;
+                /* 单帧认成活动页不算数：战斗中闪一下就会被误判成「本轮打完」，
+                   要连续两次（间隔 ≥1.5 秒）都认到活动页才结束本轮 */
+                long nowA = System.currentTimeMillis();
+                if (actPageSince == 0) {
+                    actPageSince = nowA;
+                    sleep(300);
+                    continue;
+                }
+                if (nowA - actPageSince >= 1500) {
+                    VdService.detail("  ↳ 已回到活动页（连认两次）→ 这一轮打完（本轮共 " + battleNo + " 场）");
+                    return true;
+                }
+                sleep(300);
+                continue;
             }
+            actPageSince = 0;
             if ("出陣框".equals(pg) || "補充页".equals(pg) || "補充確認".equals(pg)) {
                 f.recycle();
                 VdService.detail("  ↳ 战斗阶段又冒出「" + pg + "」→ 等它自己收");
@@ -547,23 +567,33 @@ public class EventPilot {
                 return false;
             }
 
-            /* 行动選択出现 = 真正进入这一场战斗，这时候才把场次 +1（在活动页/行軍里不计数） */
+            /* 行動選択屏：只有「从别处重新进到这一屏」才算新的一场。
+               同一屏上残敵数的动漫噪点会让旧判据反复认成「又变了」，一轮就被多记好几场。 */
+            boolean actionUp = diamondsDark(f);
             String sig = enemySig(f);
-            if (sig != null && !sig.equals(lastSig) && !diamondsDark(f))
-                VdService.detail("  · 残敵数签名变了（墨点 " + sig.substring(0, sig.indexOf(':')) + "）→ 已经进到下一场画面");
-            if (diamondsDark(f) && sig != null && !sig.equals(tappedSig)
-                    && System.currentTimeMillis() - lastTap > 900) {
-                lastTap = System.currentTimeMillis();
-                tappedSig = sig;
-                lastSig = sig;
-                battleNo++;
-                BATTLE_DONE++;
-                if (battleNo > 12) VdService.detail("  ↳ 注意：本轮已数到第 " + battleNo + " 场（超过常见 10 场）");
-                VdService.cardLive(CARD, "第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦 · 累计 " + BATTLE_DONE + " 戦");
-                VdService.notifySub(EV_NAME + " · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦");
-                tapN(BATTLE_X, BATTLE_Y);
-                VdService.detail("  ↳ 行動選択 → 第 " + battleNo + " 戦 点「現部隊で戦闘」(" + X(BATTLE_X) + ","
-                        + Y(BATTLE_Y) + ")，累计 " + BATTLE_DONE + " 戦");
+            if (!actionUp) atAction = false;
+            if (actionUp && sig != null) {
+                long nowA = System.currentTimeMillis();
+                if (!atAction) {
+                    atAction = true;
+                    tappedSig = sig;
+                    if (battleNo < MAX_BATTLES) {
+                        battleNo++;
+                        BATTLE_DONE++;
+                        VdService.cardLive(CARD, "第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo
+                                + " 戦 · 累计 " + BATTLE_DONE + " 戦");
+                        VdService.notifySub(EV_NAME + " · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦");
+                        VdService.detail("  ↳ 行動選択 → 第 " + battleNo + " 戦 点「現部隊で戦闘」(" + X(BATTLE_X) + ","
+                                + Y(BATTLE_Y) + ")，累计 " + BATTLE_DONE + " 戦");
+                    } else {
+                        VdService.detail("  ↳ 本轮已到 " + MAX_BATTLES + " 場上限 → 这一屏只点，不再加场次");
+                    }
+                }
+                /* 这一屏还站着就再点一下：上一次点空了也不会一直卡在行动選択 */
+                if (nowA - lastTap > 1200) {
+                    lastTap = nowA;
+                    tapN(BATTLE_X, BATTLE_Y);
+                }
                 f.recycle();
                 sleep(300);
                 continue;
@@ -574,6 +604,10 @@ public class EventPilot {
                 tapN((int) (0.5 * 2772), (int) (0.95 * 1280));
             }
             sleep(180);
+        }
+        if (!Pilot.running) {
+            VdService.detail("  ↳ 收到停止 → 本轮中断（不是超时，不存超时图）");
+            return false;
         }
         VdService.detail("  ↳ 战斗阶段超时 " + (ROUND_LIMIT_MS / 60000) + " 分钟还没回到活动页 → 停手存图");
         saveShot("战斗超时");

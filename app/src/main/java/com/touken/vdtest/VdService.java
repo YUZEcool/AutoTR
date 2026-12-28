@@ -383,6 +383,19 @@ public class VdService extends Service {
         }
     }
 
+    /** 把已经折叠的卡重新展开（保留标题和已写下的行，只把「完成」状态收回） */
+    public static synchronized void cardReopen(String key, String live) {
+        for (TaskCard c : CARDS) {
+            if (!c.key.equals(key)) continue;
+            c.done = false;
+            c.status = null;
+            if (live != null) c.live = live;
+            CARDS_VER++;
+            scheduleNotify();
+            return;
+        }
+    }
+
     /** 关这张卡：折叠成两行（第一行任务名，第二行完成状态） */
     public static synchronized void cardDone(String key, String status) {
         for (TaskCard c : CARDS) {
