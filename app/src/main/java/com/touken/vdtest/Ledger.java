@@ -1790,7 +1790,9 @@ public class Ledger {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, sx(10), 0, sx(10));
+        /* 行高与台账行一致（96），整排按这一档居中，不再靠上下 padding 撑 */
+        row.setPadding(0, 0, 0, 0);
+        row.setLayoutParams(lp(LinearLayout.LayoutParams.MATCH_PARENT, sx(96)));
 
         TextView t = new TextView(a);
         String nm = sp(a).getString(K_NAME, "");
@@ -1804,19 +1806,23 @@ public class Ledger {
         sb.append(shown);
         sb.setSpan(new ForegroundColorSpan(nm.isEmpty() ? Theme.disabled : Theme.title),
                 n0, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), n0, sb.length(),
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         int l0 = sb.length();
         sb.append("  Lv ");
         sb.setSpan(new ForegroundColorSpan(Theme.primaryD), l0, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         int v0 = sb.length();
         sb.append(lv.isEmpty() ? "???" : lv);
         sb.setSpan(new ForegroundColorSpan(Theme.title), v0, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), v0, sb.length(),
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         t.setText(sb);
-        /* 和台账行名同号（44），这一排不再比正文更粗更大 */
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(44));
+        /* 比台账行名（44）再大一档，跟数值列（48 粗）同一视觉分量 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(52));
         row.addView(t);
 
         View eye = new EyeView(a);
-        LinearLayout.LayoutParams elp = lp(sx(56), sx(56));
+        LinearLayout.LayoutParams elp = lp(sx(64), sx(64));
         elp.leftMargin = sx(28);
         eye.setLayoutParams(elp);
         press(eye, () -> {
@@ -1827,7 +1833,7 @@ public class Ledger {
         row.addView(eye);
 
         TextView edit = chip(a, "修改", Theme.primaryD);
-        LinearLayout.LayoutParams xlp = lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(76));
+        LinearLayout.LayoutParams xlp = lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(84));
         xlp.leftMargin = sx(44);
         edit.setLayoutParams(xlp);
         press(edit, () -> askName(a));
@@ -1837,7 +1843,7 @@ public class Ledger {
         row.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
 
         TextView rf = chip(a, scanning ? "采集中…" : "刷新", Theme.primaryD);
-        rf.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(76)));
+        rf.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(84)));
         press(rf, () -> refresh(a));
         row.addView(rf);
         return row;
@@ -1987,11 +1993,11 @@ public class Ledger {
     static TextView chip(Activity a, String s, int color) {
         TextView t = new TextView(a);
         t.setText(s);
-        /* 按钮文字和台账行名同号（44），高度按它留出上下余量 */
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(44));
+        /* 按钮文字跟「審神者」这排同号（48），框高 84 留出上下余量 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(48));
         t.setTextColor(color);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(sx(32), 0, sx(32), 0);
+        t.setPadding(sx(36), 0, sx(36), 0);
         t.setBackground(round(Theme.card, sx(32), Math.max(1, sx(2)), color));
         return t;
     }
