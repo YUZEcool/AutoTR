@@ -530,6 +530,22 @@ public class EventPilot {
                 sleep(500);
                 continue;
             }
+            /* 出陣確認点下去后如果队伍里有刀没装刀装，游戏会弹出「出陣警告」弹窗。
+               这一屏按钮在中间（y≈912），底下 (0.5W, 0.95H) 那一下是点空的 ——
+               以前没接这一屏，就会一直点屏幕底部，直到战斗阶段超时才停手。 */
+            if ("警告_刀装".equals(pg)) {
+                f.recycle();
+                if (KASOU == 0) {
+                    tapN(KASOU_YES_X, KASOU_YES_Y);
+                    VdService.detail("  ↳ 刀装不全警告：按参数「照常出阵」点「はい」(" + X(KASOU_YES_X) + ","
+                            + Y(KASOU_YES_Y) + ")");
+                    sleep(1200);
+                    continue;
+                }
+                tapN(KASOU_NO_X, KASOU_NO_Y);
+                VdService.detail("  ↳ 刀装不全警告：按参数「取消并停手」点「いいえ」，本轮停机");
+                return false;
+            }
 
             /* 行动選択出现 = 真正进入这一场战斗，这时候才把场次 +1（在活动页/行軍里不计数） */
             String sig = enemySig(f);
