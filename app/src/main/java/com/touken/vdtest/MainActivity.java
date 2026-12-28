@@ -1598,7 +1598,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 本丸台账 / 2 资料查询 / 3 日志 */
         body.addView(pageHangup());
-        body.addView(pagePlaceholder("本丸台账", "这里以后放账号资源：小判、四种锻造材、依頼札，\n以及刀剑和刀装的一览。"));
+        body.addView(Ledger.page(this));
         body.addView(pageGuide());
         body.addView(pageLog());
         for (int i = 0; i < 4; i++) {

@@ -1,0 +1,834 @@
+package com.touken.vdtest;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.text.InputType;
+import android.text.Spannable;
+import android.text.SpannableStringBuilder;
+import android.text.style.ForegroundColorSpan;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.InputStream;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 本丸台账：页面本体 + 刷新流程 + 读数。
+ *
+ * 页面：審神者那排（名字 / Lv / 眼睛 / 修改 / 刷新）+ 三张卡（資源 / 貨幣 / 札）。
+ * 读数：不认文字只认字形。字库= assets/ledger/digits 下 0-9 十张 32x32（开发者随版本下发），
+ *       真机截图上切出来的字形归一化后逐字比形状，分数低于 0.55 一律算读不出（绝不猜）。
+ * 刷新：本丸截图 → 判本丸 → 读四项资源 + 甲州金 + Lv → 目録 → 所持道具 → 读所持小判 → ✕ → 回本丸。
+ *       任一步认不出就停手，不乱点。
+ */
+public class Ledger {
+
+    private static final int BASE_W = 2772, BASE_H = 1280;
+
+    /* ---- 分区与行 ---- */
+    static final String[][] RES = {
+            {"mokutan", "木炭"}, {"tamahagane", "玉鋼"}, {"reikyaku", "冷却材"}, {"toishi", "砥石"}};
+    static final String[][] CUR = {
+            {"koban", "小判"}, {"koshukin", "甲州金"}};
+    static final String[][] CARD = {
+            {"irai", "依頼札"}, {"teden", "手伝い札"}, {"fuji", "御札・富士"},
+            {"matsu", "御札・松"}, {"take", "御札・竹"}, {"ume", "御札・梅"}};
+
+    static final String K_TS_RES = "lg.ts.res", K_TS_CUR = "lg.ts.cur", K_TS_CARD = "lg.ts.card";
+    static final String K_NAME = "lg.name", K_LV = "lg.lv";
+
+    /* ---- 采样窗口（基准 2772x1280，均按真机截量取并实测读对） ---- */
+    private static final int[][] WIN_RES = {
+            {800, 1012, 30, 72},
+            {1120, 1342, 30, 72},
+            {1486, 1658, 30, 72},
+            {1806, 2078, 30, 72}};
+    private static final int[] WIN_KOSHUKIN = {2200, 2265, 28, 66};
+    /* Lv 那枚黑底牌面很小、周围是亮背景：窗口必须整个落在牌面里，
+       否则亮边会把整条并成一个簇读成乱码，所以按顺序多试几个窗口 */
+    private static final int[][] WIN_LV_TRY = {
+            {196, 266, 36, 70}, {198, 262, 38, 70}, {200, 264, 40, 72}, {194, 268, 34, 74}};
+    private static final int[] WIN_KOBAN = {1998, 2213, 74, 128};
+
+    /* ---- 点击点（基准坐标） ---- */
+    private static final int MENU_X = 2676, MENU_Y = 64;
+    private static final int HOME_X = 2190, HOME_Y = 345;
+    private static final int ITEMS_X = 2107, ITEMS_Y = 1136;
+    private static final int CLOSE_X = 2470, CLOSE_Y = 62;
+
+    /* ---- 界面状态 ---- */
+    private static Activity act;
+    private static LinearLayout host;
+    private static boolean showName = false;
+    private static boolean scanning = false;
+    private static volatile String hint = "";
+
+    static SharedPreferences sp(Context c) {
+        return c.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
+    }
+
+    static String val(Context c, String key) {
+        return sp(c).getString("lg.v." + key, "");
+    }
+
+    static void setVal(Context c, String key, String v) {
+        sp(c).edit().putString("lg.v." + key, v).apply();
+    }
+
+    static long ts(Context c, String key) {
+        return sp(c).getLong(key, 0L);
+    }
+
+    static String tsText(Context c, String key) {
+        long t = ts(c, key);
+        if (t <= 0) return "未采集";
+        return "点検 " + new SimpleDateFormat("MM-dd HH:mm", Locale.US).format(new Date(t));
+    }
+
+    /* =======================  字形读数  ======================= */
+
+    static final class Glyph {
+        static int[][] tpl;
+        static double[][] unit;
+        static char[] cls;
+
+        static void load(Context c) {
+            if (unit != null) return;
+            char[] order = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'};
+            List<double[]> out = new ArrayList<>();
+            for (char ch : order) {
+                try (InputStream in = c.getAssets().open("ledger/digits/" + ch + ".png")) {
+                    Bitmap b = BitmapFactory.decodeStream(in);
+                    int w = b.getWidth(), h = b.getHeight();
+                    int[] p = new int[w * h];
+                    b.getPixels(p, 0, w, 0, 0, w, h);
+                    int[] g = Matcher.gray(p, w, h);
+                    b.recycle();
+                    double[] v = vector(g, w, h);
+                    if (v != null) out.add(v);
+                } catch (Throwable ignored) {
+                }
+            }
+            unit = out.toArray(new double[0][]);
+            cls = order;
+        }
+
+        /** 32x32 灰度 → 去均值单位向量 */
+        static double[] vector(int[] g, int w, int h) {
+            double mn = 255, mx = 0;
+            for (int i = 0; i < w * h; i++) {
+                if (g[i] < mn) mn = g[i];
+                if (g[i] > mx) mx = g[i];
+            }
+            double[] c = new double[1024];
+            double nw = 32.0 / h;
+            for (int y = 0; y < 32; y++) {
+                int sy = (int) (y / nw);
+                if (sy >= h) sy = h - 1;
+                for (int x = 0; x < 32; x++) {
+                    int sx = (int) (x / nw);
+                    if (sx >= w) sx = w - 1;
+                    c[y * 32 + x] = (g[sy * w + sx] - mn) / (mx - mn + 1e-6);
+                }
+            }
+            return normalize(c);
+        }
+
+        static double[] normalize(double[] c) {
+            double mean = 0;
+            for (double v : c) mean += v;
+            mean /= c.length;
+            double sum = 0;
+            for (int i = 0; i < c.length; i++) {
+                c[i] -= mean;
+                sum += c[i] * c[i];
+            }
+            double n = Math.sqrt(sum);
+            if (n < 1e-6) return null;
+            for (int i = 0; i < c.length; i++) c[i] /= n;
+            return c;
+        }
+
+        static char match(double[] v) {
+            if (v == null || unit == null) return '?';
+            double best = -2;
+            int bi = -1;
+            for (int i = 0; i < unit.length; i++) {
+                double s = 0;
+                double[] t = unit[i];
+                for (int k = 0; k < 1024; k++) s += t[k] * v[k];
+                if (s > best) { best = s; bi = i; }
+            }
+            if (best < 0.55) return '?';
+            return cls[bi];
+        }
+    }
+
+    /** Otsu 阈值（32 档直方图） */
+    static int otsu(int[] g, int n) {
+        int[] hist = new int[32];
+        for (int i = 0; i < n; i++) hist[Math.min(31, g[i] / 8)]++;
+        double tot = n, best = -1;
+        int bt = 128;
+        double wb = 0, mb = 0;
+        for (int t = 0; t < 31; t++) {
+            wb += hist[t];
+            if (wb == 0) continue;
+            double wf = tot - wb;
+            if (wf == 0) break;
+            mb = (mb * (wb - hist[t]) + hist[t] * (t * 8 + 4)) / wb;
+            double mf = 0, cnt = 0;
+            for (int k = t + 1; k < 32; k++) { mf += hist[k] * (k * 8 + 4); cnt += hist[k]; }
+            mf = cnt == 0 ? 0 : mf / cnt;
+            double var = wb * wf * (mb - mf) * (mb - mf);
+            if (var > best) { best = var; bt = t * 8; }
+        }
+        return bt;
+    }
+
+    /** 把一窗灰度里的一串数字读成字符串；读不出就返回 null（不猜） */
+    static String readDigits(Bitmap f, int[] baseWin, boolean white, String tag) {
+        int fw = f.getWidth(), fh = f.getHeight();
+        int x0 = (int) ((long) baseWin[0] * fw / BASE_W), x1 = (int) ((long) baseWin[1] * fw / BASE_W);
+        int y0 = (int) ((long) baseWin[2] * fh / BASE_H), y1 = (int) ((long) baseWin[3] * fh / BASE_H);
+        if (x1 <= x0 || y1 <= y0) return null;
+        int w = x1 - x0, h = y1 - y0;
+        int[] g = new int[w * h];
+        int[] row = new int[w];
+        for (int y = 0; y < h; y++) {
+            f.getPixels(row, 0, w, x0, y0 + y, w, 1);
+            for (int x = 0; x < w; x++) {
+                int c = row[x];
+                int v = (((c >> 16) & 0xFF) * 77 + ((c >> 8) & 0xFF) * 150 + (c & 0xFF) * 29) >> 8;
+                g[y * w + x] = white ? 255 - v : v;
+            }
+        }
+        int t = otsu(g, w * h);
+        boolean[] ink = new boolean[w * h];
+        for (int i = 0; i < w * h; i++) ink[i] = g[i] < t;
+
+        /* 按列切块 */
+        List<int[]> clusters = new ArrayList<>();
+        int st = -1, prev = -1;
+        for (int x = 0; x < w; x++) {
+            boolean any = false;
+            for (int y = 0; y < h; y++) if (ink[y * w + x]) { any = true; break; }
+            if (any) {
+                if (st < 0) st = x;
+                else if (x - prev > 2) { clusters.add(new int[]{st, prev + 1}); st = x; }
+                prev = x;
+            }
+        }
+        if (st >= 0) clusters.add(new int[]{st, prev + 1});
+        if (clusters.isEmpty()) return null;
+
+        StringBuilder sb = new StringBuilder();
+        for (int[] cl : clusters) {
+            int cy0 = h, cy1 = 0;
+            for (int x = cl[0]; x < cl[1]; x++)
+                for (int y = 0; y < h; y++)
+                    if (ink[y * w + x]) { if (y < cy0) cy0 = y; if (y + 1 > cy1) cy1 = y + 1; }
+            int bh = cy1 - cy0, bw = cl[1] - cl[0];
+            if (bh < 12) continue;
+            if (bw > w * 0.9f && bh < h * 0.9f) {
+                log("窗口里有大块亮底，读数作废：" + tag);
+                return null;
+            }
+            int n = Math.max(1, (int) Math.round(bw / (bh * 0.60)));
+            if (n == 1) {
+                sb.append(oneGlyph(g, ink, w, h, cl[0], cl[1], cy0, cy1));
+            } else {
+                int[] cut = new int[n + 1];
+                cut[0] = cl[0];
+                cut[n] = cl[1];
+                for (int i = 1; i < n; i++) {
+                    int mid = cl[0] + bw * i / n;
+                    int lo = Math.max(cl[0] + 1, mid - (int) (bh * 0.22));
+                    int hi = Math.min(cl[1] - 1, mid + (int) (bh * 0.22));
+                    int bx = lo, bn = Integer.MAX_VALUE;
+                    for (int x = lo; x < hi; x++) {
+                        int c = 0;
+                        for (int y = cy0; y < cy1; y++) if (ink[y * w + x]) c++;
+                        if (c < bn) { bn = c; bx = x; }
+                    }
+                    cut[i] = bx;
+                }
+                for (int i = 0; i < n; i++) {
+                    int lx0 = cut[i], lx1 = cut[i + 1];
+                    if (lx1 <= lx0) continue;
+                    int ly0 = h, ly1 = 0;
+                    for (int x = lx0; x < lx1; x++)
+                        for (int y = cy0; y < cy1; y++)
+                            if (ink[y * w + x]) { if (y < ly0) ly0 = y; if (y + 1 > ly1) ly1 = y + 1; }
+                    if (ly1 - ly0 < 12) continue;
+                    sb.append(oneGlyph(g, ink, w, h, lx0, lx1, ly0, ly1));
+                }
+            }
+        }
+        String s = sb.toString();
+        if (s.isEmpty() || s.indexOf('?') >= 0) {
+            log("读数失败：" + tag + " → " + s);
+            return null;
+        }
+        log("读数：" + tag + " → " + s);
+        return s;
+    }
+
+    /** 同一处数字按几个候选窗口依次试，第一个读得出且没乱码的算数 */
+    static String readDigitsAny(Bitmap f, int[][] wins, boolean white, String tag) {
+        for (int[] w : wins) {
+            String v = readDigits(f, w, white, tag + " 窗口" + w[0] + "-" + w[1] + "/" + w[2] + "-" + w[3]);
+            if (v != null) return v;
+        }
+        return null;
+    }
+
+    /** 单字归一化 + 匹配 */
+    static char oneGlyph(int[] g, boolean[] ink, int w, int h, int x0, int x1, int y0, int y1) {
+        int gw = x1 - x0, gh = y1 - y0;
+        if (gw < 2 || gh < 12) return '?';
+        int nw = Math.max(1, Math.min(32, (int) Math.round(gw * 32.0 / gh)));
+        double[] c = new double[1024];
+        double mn = 255, mx = 0;
+        int[] crop = new int[gw * gh];
+        for (int y = 0; y < gh; y++)
+            for (int x = 0; x < gw; x++) {
+                int v = g[(y0 + y) * w + (x0 + x)];
+                crop[y * gw + x] = v;
+                if (v < mn) mn = v;
+                if (v > mx) mx = v;
+            }
+        int off = (32 - nw) / 2;
+        for (int y = 0; y < 32; y++) {
+            double sy = y * 1.0 / 32 * gh;
+            int iy = Math.min(gh - 1, (int) sy);
+            for (int x = 0; x < nw; x++) {
+                double sx = x * 1.0 / nw * gw;
+                int ix = Math.min(gw - 1, (int) sx);
+                c[y * 32 + off + x] = (crop[iy * gw + ix] - mn) / (mx - mn + 1e-6);
+            }
+        }
+        double[] v = Glyph.normalize(c);
+        return Glyph.match(v);
+    }
+
+    /* =======================  刷新流程  ======================= */
+
+    static void log(String s) {
+        try { VdService.detail("[台账] " + s); } catch (Throwable ignored) {}
+    }
+
+    static void sleep(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException ignored) { }
+    }
+
+    static void tapB(VdCore core, int bx, int by) {
+        core.tapAt((int) Math.round(bx * core.curWidth() / (double) BASE_W),
+                (int) Math.round(by * core.curHeight() / (double) BASE_H));
+    }
+
+    static void refresh(Activity a) {
+        final VdCore core = VdService.core;
+        if (core == null || core.getDisplayId() < 0) {
+            toast("还没有虚拟屏，先在首页看服务状态");
+            return;
+        }
+        if (scanning) return;
+        scanning = true;
+        populate();
+        Glyph.load(a);
+        new Thread(() -> {
+            boolean ok = scan(a, core);
+            scanning = false;
+            if (a != null) a.runOnUiThread(() -> {
+                populate();
+                toast(ok ? "台账已更新" : (hint.isEmpty() ? "这次没读全，已停手（详见运行日志）" : hint));
+            });
+        }, "ledger-scan").start();
+    }
+
+    /** 本丸一站：判本丸 → 按卡片顺序逐项读；单项读不出只记日志，绝不挡住后面的卡 */
+    static boolean scan(Activity a, VdCore core) {
+        Context c = a;
+        int bad = 0;
+        hint = "";
+        try {
+            Bitmap probe = core.snapshot();
+            if (probe == null) { log("拿不到画面 → 停手"); hint = "没拿到游戏画面，请先打开游戏"; return false; }
+            probe.recycle();
+            if (!atHome(core)) {
+                log("当前不在本丸 → 点目録再点本丸归位");
+                if (!tapAndChange(core, MENU_X, MENU_Y, "目録")) {
+                    log("目録点了两次画面都没动 → 停手");
+                    hint = "点目録没反应（可能点击偏了），请手动回到本丸再刷新";
+                    return false;
+                }
+                tapB(core, HOME_X, HOME_Y);
+                sleep(1400);
+                if (!atHome(core)) {
+                    log("归位后仍认不出本丸 → 停手");
+                    hint = "没认出本丸画面：请先把游戏打开并进到本丸，再点刷新";
+                    return false;
+                }
+            }
+            Bitmap f = core.snapshot();
+            if (f == null) { log("拿不到画面 → 停手"); hint = "没拿到游戏画面，请先打开游戏"; return false; }
+
+            /* ① 資源卡：四项各读各的，读出一个就立刻存一个并刷时间 */
+            int okRes = 0;
+            for (int i = 0; i < 4; i++) {
+                String v = readDigits(f, WIN_RES[i], false, RES[i][1]);
+                if (v != null) { setVal(c, RES[i][0], v); okRes++; }
+                else { bad++; log("✗ " + RES[i][1] + " 没读出，跳过、继续读后面的");
+                }
+            }
+            if (okRes > 0) stamp(c, K_TS_RES);
+            log("資源卡 落点検 " + okRes + "/4：" + joined(c, RES));
+
+            /* ② 貨幣卡：甲州金（小判稍后在所持道具页里读） */
+            String koshukin = readDigits(f, WIN_KOSHUKIN, true, "甲州金");
+            if (koshukin != null) setVal(c, "koshukin", koshukin);
+            else { bad++; log("✗ 甲州金 没读出，跳过、继续读后面的"); }
+
+            /* ③ 名字与等级：读不出只报错，不挡后面的卡 */
+            String lv = readDigitsAny(f, WIN_LV_TRY, true, "Lv");
+            if (lv != null) {
+                String oldLv = sp(c).getString(K_LV, "");
+                if (!lv.equals(oldLv)) {
+                    sp(c).edit().putString(K_LV, lv).apply();
+                    log("Lv " + (oldLv.isEmpty() ? "首次读到 " : (oldLv + " → ")) + lv);
+                } else {
+                    log("Lv 未变 " + lv);
+                }
+            } else {
+                bad++;
+                log("✗ Lv 没读出，先留 ???，不影响后面读数");
+            }
+            /* ④ 審神者名：只在还没有值时读一次，读到就存住；读不出留「未读」不猜 */
+            if (sp(c).getString(K_NAME, "").isEmpty()) {
+                String nm = NameReader.read(c, f);
+                if (nm != null) {
+                    sp(c).edit().putString(K_NAME, nm).apply();
+                    log("名字首次读到：" + nm);
+                } else {
+                    bad++;
+                    log("✗ 名字没读出（字库比对不够可信）→ 留「未读」，不猜");
+                }
+            }
+            f.recycle();
+
+            /* ④ 目録 → 所持道具 → 所持小判 */
+            if (!tapAndChange(core, MENU_X, MENU_Y, "目録")) {
+                bad++;
+                log("✗ 目録点不开（可能点击偏了）→ 跳过札与小判");
+                hint = "点目録没反应（可能点击偏了），请手动回到本丸再刷新";
+            }
+            tapB(core, ITEMS_X, ITEMS_Y);
+            sleep(1400);
+            log("点了「所持道具」，开始读所持小判");
+            /* 所持道具面板是滑出来的，落定前截会读到半截数字（46?? 这种），
+               所以同一个位置多截几次，读到一次就算过 */
+            String koban = null;
+            for (int t = 0; t < 4 && koban == null; t++) {
+                if (t > 0) sleep(400);
+                Bitmap g2 = core.snapshot();
+                if (g2 == null) { log("✗ 所持道具页第 " + (t + 1) + " 次没出画面"); continue; }
+                koban = readDigits(g2, WIN_KOBAN, false, "所持小判");
+                g2.recycle();
+                if (koban == null) log("· 所持小判 第 " + (t + 1) + " 次没读出，再截一次");
+            }
+            {
+                if (koban != null) setVal(c, "koban", koban);
+                else { bad++; log("✗ 所持小判 连截 4 次都没读出，跳过、继续"); }
+            }
+            if (!val(c, "koban").isEmpty() || koshukin != null) stamp(c, K_TS_CUR);
+            log("貨幣卡 落点検：" + joined(c, CUR));
+
+            /* ⑤ 关面板回本丸 */
+            tapB(core, CLOSE_X, CLOSE_Y);
+            sleep(800);
+            tapB(core, MENU_X, MENU_Y);
+            sleep(900);
+            tapB(core, HOME_X, HOME_Y);
+            sleep(900);
+            log("本轮结束：未读出的项 " + bad + " 个" + (bad == 0 ? "" : "，其余照常入账"));
+            return bad == 0;
+        } catch (Throwable e) {
+            log("异常：" + e);
+            return false;
+        }
+    }
+
+    static void stamp(Context c, String key) {
+        sp(c).edit().putLong(key, System.currentTimeMillis()).apply();
+    }
+
+    static String joined(Context c, String[][] items) {
+        StringBuilder sb = new StringBuilder();
+        for (String[] it : items) {
+            String v = val(c, it[0]);
+            sb.append(it[1]).append(' ').append(v.isEmpty() ? "未采集" : v).append("   ");
+        }
+        return sb.toString().trim();
+    }
+
+    /** 判本丸：拿内置模板比一次，够分就是本丸 */
+
+    /** 两帧有多不一样（粗采样，只用来判断"点了以后画面有没有动"） */
+    static float frameDiff(Bitmap a, Bitmap b) {
+        if (a == null || b == null) return 999f;
+        if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) return 999f;
+        int w = a.getWidth(), h = a.getHeight();
+        int sum = 0, n = 0;
+        for (int gy = 1; gy < 16; gy++) {
+            int y = h * gy / 16;
+            for (int gx = 1; gx < 36; gx++) {
+                int x = w * gx / 36;
+                int p1 = a.getPixel(x, y), p2 = b.getPixel(x, y);
+                sum += Math.abs(((p1 >> 16) & 0xff) - ((p2 >> 16) & 0xff))
+                        + Math.abs(((p1 >> 8) & 0xff) - ((p2 >> 8) & 0xff))
+                        + Math.abs((p1 & 0xff) - (p2 & 0xff));
+                n += 3;
+            }
+        }
+        return n == 0 ? 0f : sum / (float) n;
+    }
+
+    /** 点一下再看画面有没有变化；没变化就重点一次，两次都没动算点偏/没生效 */
+    static boolean tapAndChange(VdCore core, int bx, int by, String what) {
+        Bitmap before = core.snapshot();
+        for (int i = 0; i < 2; i++) {
+            tapB(core, bx, by);
+            sleep(i == 0 ? 1000 : 1200);
+            Bitmap after = core.snapshot();
+            float d = frameDiff(before, after);
+            if (before != null) before.recycle();
+            if (after != null) after.recycle();
+            log("点了「" + what + "」画面变化 " + String.format(Locale.US, "%.1f", d)
+                    + "（第 " + (i + 1) + " 次）");
+            if (d >= 4f) return true;
+        }
+        return false;
+    }
+
+    static boolean atHome(VdCore core) {
+        Bitmap f = core.snapshot();
+        if (f == null) return false;
+        try {
+            List<Matcher.Tpl> tpls = new ArrayList<>();
+            Context ctx = act;
+            for (Matcher.Tpl t : Matcher.loadAll(ctx, null)) if (t.name.startsWith("本丸")) tpls.add(t);
+            if (tpls.isEmpty()) { log("没有本丸模板"); return false; }
+            List<Matcher.Hit> hits = Matcher.all(f, tpls, 2);
+            for (Matcher.Hit h : hits) {
+                if (h.score >= 0.70) {
+                    log("认出本丸 " + String.format(Locale.US, "%.3f", h.score) + " @" + h.x + "," + h.y);
+                    return true;
+                }
+            }
+            log("本丸模板最好只 " + String.format(Locale.US, "%.3f", hits.isEmpty() ? 0 : hits.get(0).score));
+            return false;
+        } catch (Throwable e) {
+            log("判本丸异常 " + e);
+            return false;
+        } finally {
+            f.recycle();
+        }
+    }
+
+    /* =======================  页面  ======================= */
+
+    static float scale = 1f;
+
+    static int sx(float px1440) {
+        return (int) Math.round(px1440 * scale);
+    }
+
+    public static View page(Activity a) {
+        act = a;
+        scale = a.getResources().getDisplayMetrics().widthPixels / 1440f;
+        ScrollView sv = new ScrollView(a);
+        sv.setFillViewport(true);
+        sv.setClipToPadding(false);
+        host = new LinearLayout(a);
+        host.setOrientation(LinearLayout.VERTICAL);
+        host.setPadding(sx(30), sx(18), sx(30), sx(18));
+        sv.addView(host);
+        populate();
+        return sv;
+    }
+
+    static LinearLayout.LayoutParams lp(int w, int h) {
+        return new LinearLayout.LayoutParams(w, h);
+    }
+
+    static void populate() {
+        if (host == null) return;
+        Activity a = act;
+        host.removeAllViews();
+
+        LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(Theme.card, sx(18), 0, 0));
+        card.setPadding(sx(54), sx(20), sx(54), sx(20));
+        host.addView(card, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        card.addView(header(a));
+        card.addView(section(a, "資源", K_TS_RES, RES));
+        card.addView(section(a, "貨幣", K_TS_CUR, CUR));
+        card.addView(section(a, "札", K_TS_CARD, CARD));
+    }
+
+    static View header(Activity a) {
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, sx(10), 0, sx(10));
+
+        TextView t = new TextView(a);
+        String nm = sp(a).getString(K_NAME, "");
+        String lv = sp(a).getString(K_LV, "");
+        /* 名字：读到/手填过就按眼睛开关显示；一次都没有时写「未读」，别用 *** 冒充隐藏 */
+        String shown = nm.isEmpty() ? "未读" : (showName ? nm : "***");
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        sb.append("審神者 ");
+        sb.setSpan(new ForegroundColorSpan(Theme.primaryD), 0, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int n0 = sb.length();
+        sb.append(shown);
+        sb.setSpan(new ForegroundColorSpan(nm.isEmpty() ? Theme.disabled : Theme.title),
+                n0, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int l0 = sb.length();
+        sb.append("  Lv ");
+        sb.setSpan(new ForegroundColorSpan(Theme.primaryD), l0, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int v0 = sb.length();
+        sb.append(lv.isEmpty() ? "???" : lv);
+        sb.setSpan(new ForegroundColorSpan(Theme.title), v0, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        t.setText(sb);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(48));
+        row.addView(t);
+
+        View eye = new EyeView(a);
+        LinearLayout.LayoutParams elp = lp(sx(56), sx(56));
+        elp.leftMargin = sx(28);
+        eye.setLayoutParams(elp);
+        eye.setOnClickListener(v -> {
+            if (sp(a).getString(K_NAME, "").isEmpty()) { toast("名字还没读到，先点「修改」输入一次"); return; }
+            showName = !showName;
+            populate();
+        });
+        row.addView(eye);
+
+        TextView edit = chip(a, "修改", Theme.primaryD);
+        LinearLayout.LayoutParams xlp = lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(64));
+        xlp.leftMargin = sx(44);
+        edit.setLayoutParams(xlp);
+        edit.setOnClickListener(v -> askName(a));
+        row.addView(edit);
+
+        View sp0 = new View(a);
+        row.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView rf = chip(a, scanning ? "采集中…" : "刷新", Theme.primaryD);
+        rf.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(64)));
+        rf.setOnClickListener(v -> refresh(a));
+        row.addView(rf);
+        return row;
+    }
+
+    static View section(Activity a, String title, String tsKey, String[][] items) {
+        LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0, sx(12), 0, 0);
+
+        LinearLayout head = new LinearLayout(a);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, sx(6), 0, sx(10));
+
+        TextView t = new TextView(a);
+        t.setText(title);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(44));
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(Theme.title);
+        head.addView(t);
+        View sp0 = new View(a);
+        head.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView ts = new TextView(a);
+        ts.setText(tsText(a, tsKey));
+        ts.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(29));
+        ts.setTextColor(Theme.disabled);
+        head.addView(ts);
+        wrap.addView(head);
+
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(round(Theme.soft, sx(18), 0, 0));
+        for (int i = 0; i < items.length; i++) {
+            box.addView(row(a, items[i][0], items[i][1]));
+            if (i < items.length - 1) {
+                View d = new View(a);
+                d.setBackgroundColor(Theme.line);
+                box.addView(d, lp(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, sx(2))));
+            }
+        }
+        wrap.addView(box, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return wrap;
+    }
+
+    static View row(Activity a, String key, String name) {
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(sx(6), 0, sx(70), 0);
+
+        ImageView icon = new ImageView(a);
+        /* 三组图标原图比例差得多（资源是横的、札是竖条），按组给不同高度，
+           让每组看着差不多大，竖条札也不会显得缩水 */
+        int ih = 48;
+        for (String[] it : RES) if (it[0].equals(key)) ih = 48;
+        for (String[] it : CUR) if (it[0].equals(key)) ih = 56;
+        for (String[] it : CARD) if (it[0].equals(key)) ih = 66;
+        ih = sx(ih);
+        int iw = sx(52);
+        try (InputStream in = a.getAssets().open("ledger/icons/" + key + ".png")) {
+            Bitmap bmp = BitmapFactory.decodeStream(in);
+            icon.setImageBitmap(bmp);
+            if (bmp != null && bmp.getHeight() > 0) {
+                iw = Math.max(1, (int) Math.round(ih * bmp.getWidth() / (double) bmp.getHeight()));
+            }
+        } catch (Throwable ignored) {}
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setAdjustViewBounds(false);
+        /* 图标放进固定宽度的槽里居中，各行名称就能从同一条竖线开始 */
+        FrameLayout slot = new FrameLayout(a);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(iw, ih);
+        ilp.gravity = Gravity.CENTER;
+        slot.addView(icon, ilp);
+        r.addView(slot, new LinearLayout.LayoutParams(sx(88), sx(72)));
+
+        TextView nm = new TextView(a);
+        nm.setText(name);
+        nm.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(44));
+        nm.setTextColor(Theme.text);
+        LinearLayout.LayoutParams nlp = lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        nlp.leftMargin = sx(22);
+        nm.setLayoutParams(nlp);
+        r.addView(nm);
+
+        View sp0 = new View(a);
+        r.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView v = new TextView(a);
+        String value = val(a, key);
+        v.setText(value.isEmpty() ? "未采集" : value);
+        if (value.isEmpty()) {
+            v.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(32));
+            v.setTextColor(Theme.disabled);
+        } else {
+            v.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(48));
+            v.setTypeface(null, Typeface.BOLD);
+            v.setTextColor(Theme.title);
+        }
+        v.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        r.addView(v);
+        r.setLayoutParams(lp(LinearLayout.LayoutParams.MATCH_PARENT, sx(96)));
+
+        /* 竖直对齐交给行的 CENTER_VERTICAL，不再手动补位移：
+           之前按基线算墨迹中心会多减一截，整排图标都被顶到行上面去 */
+        return r;
+    }
+
+    static TextView chip(Activity a, String s, int color) {
+        TextView t = new TextView(a);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(36));
+        t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(sx(26), 0, sx(26), 0);
+        t.setBackground(round(Theme.card, sx(32), Math.max(1, sx(2)), color));
+        return t;
+    }
+
+    static android.graphics.drawable.GradientDrawable round(int color, int radius, int stroke, int strokeColor) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radius);
+        if (stroke > 0) g.setStroke(stroke, strokeColor);
+        return g;
+    }
+
+    static void askName(Activity a) {
+        EditText e = new EditText(a);
+        e.setSingleLine(true);
+        e.setInputType(InputType.TYPE_CLASS_TEXT);
+        e.setText(sp(a).getString(K_NAME, ""));
+        new AlertDialog.Builder(a)
+                .setTitle("審神者名")
+                .setView(e)
+                .setPositiveButton("保存", (d, w) -> {
+                    sp(a).edit().putString(K_NAME, e.getText().toString().trim()).apply();
+                    showName = true;
+                    populate();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    static void toast(String s) {
+        try { Toast.makeText(act, s, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+    }
+
+    /** 眼睛：睁眼＝显示名字，眯眼＝遮住 */
+    static class EyeView extends View {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Path path = new Path();
+
+        EyeView(Context c) { super(c); }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            p.setColor(Theme.sub);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(1f, h * 0.09f));
+            path.reset();
+            float cx = w / 2f, cy = h / 2f, rx = w * 0.42f, ry = h * 0.26f;
+            path.moveTo(cx - rx, cy);
+            path.quadTo(cx, cy - ry * 2, cx + rx, cy);
+            path.quadTo(cx, cy + ry * 2, cx - rx, cy);
+            c.drawPath(path, p);
+            if (!showName) {
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx, cy, h * 0.16f, p);
+                p.setStyle(Paint.Style.STROKE);
+                c.drawLine(cx - rx, cy + ry, cx + rx, cy - ry, p);
+            } else {
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx, cy, h * 0.16f, p);
+            }
+        }
+    }
+}
