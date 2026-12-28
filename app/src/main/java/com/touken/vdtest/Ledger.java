@@ -520,7 +520,7 @@ public class Ledger {
                 log("目録没点开，札卡和補給卡这轮都跳过");
             } else {
                 if (!readSection(core, c, 1, TAB_CARD_X, TAB_CARD_Y, "札", CARD, K_TS_CARD, 3)) bad++;
-                if (!readSection(core, c, 2, TAB_SUP_X, TAB_SUP_Y, "補給", SUP, K_TS_SUP, 5)) bad++;
+                if (!readSection(core, c, 2, TAB_SUP_X, TAB_SUP_Y, "補給", SUP, K_TS_SUP, 12)) bad++;
             }
 
             /* ⑤ 关面板回本丸 */
@@ -757,6 +757,8 @@ public class Ledger {
     /* ===============  认卡身份：随版本下发的小图标做多尺度归一化相关  =============== */
 
     static java.util.Map<String, float[][]> ICONS;
+    /** 图标的不透明掩码（1=参与比对）：透明边不参与，免得安卓预乘 alpha 把透明处变黑、把相关拉低 */
+    static java.util.Map<String, byte[][]> ICON_MASK;
 
     /** 图标读成灰度矩阵（越亮数值越大），只读一次后缓存 */
     static float[][] iconOf(Context c, String key) {
@@ -770,12 +772,16 @@ public class Ledger {
             int[] px = new int[w * h];
             b.getPixels(px, 0, w, 0, 0, w, h);
             g = new float[h][w];
+            byte[][] m = new byte[h][w];
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++) {
                     int v = px[y * w + x];
                     g[y][x] = (((v >> 16) & 0xFF) * 77 + ((v >> 8) & 0xFF) * 150 + (v & 0xFF) * 29) / 256f;
+                    m[y][x] = (byte) (((v >>> 24) >= 160) ? 1 : 0);
                 }
             ICONS.put(key, g);
+            if (ICON_MASK == null) ICON_MASK = new java.util.HashMap<>();
+            ICON_MASK.put(key, m);
             b.recycle();
             return g;
         } catch (Throwable e) {
@@ -785,7 +791,7 @@ public class Ledger {
     }
 
     /** 一块区域里的最佳归一化相关（stride 越大越粗） */
-    static float nccAt(float[] gray, int rw, int rh, float[][] tpl, int tw, int th, int ox, int oy, int stride) {
+    static float nccAt(float[] gray, int rw, int rh, float[][] tpl, byte[][] msk, int tw, int th, int ox, int oy, int stride) {
         double sa = 0, saa = 0, sb = 0, sbb = 0, sab = 0, n = 0;
         for (int y = 0; y < th; y += stride) {
             int gy = oy + y;
@@ -793,6 +799,7 @@ public class Ledger {
             float[] row = tpl[y];
             int base = gy * rw;
             for (int x = 0; x < tw; x += stride) {
+                if (msk != null && msk[y][x] == 0) continue;
                 int gx = ox + x;
                 if (gx < 0 || gx >= rw) continue;
                 double a = row[x], b = gray[base + gx];
@@ -841,11 +848,13 @@ public class Ledger {
         int bestIdx = -1;
         int bestOx = 0, bestOy = 0, bestTw = 0, bestTh = 0;
         float[][] bestTpl = null;
+        byte[][] bestMask = null;
 
         for (int ki = 0; ki < items.length; ki++) {
             String[] it = items[ki];
             float[][] t0 = iconOf(c, it[0]);
             if (t0 == null) continue;
+            byte[][] m0 = ICON_MASK == null ? null : ICON_MASK.get(it[0]);
             int h0 = t0.length, w0 = t0[0].length;
             for (float sc : ICON_SCALES) {
                 int tw = Math.max(8, Math.round(w0 * sc)), th = Math.max(8, Math.round(h0 * sc));
@@ -864,10 +873,22 @@ public class Ledger {
                         t[y][x] = (v00 * (1 - wx) + v01 * wx) * (1 - wy) + (v10 * (1 - wx) + v11 * wx) * wy;
                     }
                 }
+                /* 掩码按同一比例最近邻缩，保持「哪些像素算数」和灰度一致 */
+                byte[][] msk = null;
+                if (m0 != null) {
+                    msk = new byte[th][tw];
+                    for (int y = 0; y < th; y++) {
+                        int my = Math.min(h0 - 1, Math.round(y * (h0 - 1) / (float) Math.max(1, th - 1)));
+                        for (int x = 0; x < tw; x++) {
+                            int mx = Math.min(w0 - 1, Math.round(x * (w0 - 1) / (float) Math.max(1, tw - 1)));
+                            msk[y][x] = m0[my][mx];
+                        }
+                    }
+                }
                 int step = 8;
                 for (int oy = 0; oy + th <= rh; oy += step) {
                     for (int ox = 0; ox + tw <= rw; ox += step) {
-                        float s = nccAt(gray, rw, rh, t, tw, th, ox, oy, 2);
+                        float s = nccAt(gray, rw, rh, t, msk, tw, th, ox, oy, 2);
                         if (s > keyScore[ki]) {
                             keyScore[ki] = s;
                             /* 记下这一项「最像的位置」，后面要按它去读牌面上的字 */
@@ -878,7 +899,7 @@ public class Ledger {
                             ID_BOX[ki][4] = tw;
                             ID_BOX[ki][5] = th;
                             if (bestIdx < 0 || s > keyScore[bestIdx]) bestIdx = ki;
-                            if (bestIdx == ki) { bestOx = ox; bestOy = oy; bestTw = tw; bestTh = th; bestTpl = t; }
+                            if (bestIdx == ki) { bestOx = ox; bestOy = oy; bestTw = tw; bestTh = th; bestTpl = t; bestMask = msk; }
                         }
                     }
                 }
@@ -890,7 +911,7 @@ public class Ledger {
         float fine = -1f;
         for (int oy = Math.max(0, bestOy - 8); oy <= Math.min(rh - bestTh, bestOy + 8); oy++)
             for (int ox = Math.max(0, bestOx - 8); ox <= Math.min(rw - bestTw, bestOx + 8); ox++) {
-                float s = nccAt(gray, rw, rh, bestTpl, bestTw, bestTh, ox, oy, 1);
+                float s = nccAt(gray, rw, rh, bestTpl, bestMask, bestTw, bestTh, ox, oy, 1);
                 if (s > fine) fine = s;
             }
         float best = Math.max(fine, (float) keyScore[bestIdx]);
@@ -1103,7 +1124,7 @@ public class Ledger {
             return false;
         }
         /* 切页签后列表可能还停在上一次的滚动位置，往上多拖几下拖回顶端（页越长拖得越多） */
-        for (int t = 0; t < Math.max(2, maxScrolls); t++) {
+        for (int t = 0; t < Math.min(8, Math.max(3, maxScrolls)); t++) {
             core.swipeAt((int) Math.round(W_HALF * core.curWidth() / (double) BASE_W),
                     (int) Math.round(700 * core.curHeight() / (double) BASE_H),
                     (int) Math.round(W_HALF * core.curWidth() / (double) BASE_W),
@@ -1113,16 +1134,17 @@ public class Ledger {
         Bitmap z = grab(core);
         int firstMinY = Integer.MAX_VALUE;
         if (z != null) {
-            readCardScreen(c, z, items, seen, incomplete, Integer.MAX_VALUE);
+            readCardScreen(c, z, items, seen, incomplete, -1);
             firstMinY = MIN_CHIP_Y;
             z.recycle();
         } else {
             incomplete[0] = true;
             log("✗ 回到列表顶端后没拿到画面");
         }
-        dupY = firstMinY == Integer.MAX_VALUE ? Integer.MAX_VALUE : firstMinY + 24;
+        dupY = firstMinY == Integer.MAX_VALUE ? -1 : firstMinY + 24;
 
         /* 认身份以后不再按「第几排＝第几项」套位置：先认这是哪一张，再挂它框右边的数字 */
+        String lastSig = "";
         for (int t = 0; t < maxScrolls && seenCount(seen) < items.length; t++) {
             int was = seenCount(seen);
             int sx = W_HALF, sy = (int) (0.82 * BASE_H);
@@ -1133,13 +1155,16 @@ public class Ledger {
             sleep(1100);
             Bitmap z2 = grab(core);
             if (z2 == null) { incomplete[0] = true; log("✗ " + name + "页下滑后没拿到画面"); continue; }
+            String sig = screenSig(z2);
             readCardScreen(c, z2, items, seen, incomplete, dupY);
             z2.recycle();
             log("· 下滑第 " + (t + 1) + " 次，已认到 " + seenCount(seen) + "/" + items.length + " 项");
-            if (seenCount(seen) == was && t >= 1) {
-                log("· 连着两屏没有新项了 → 这一页就这些");
+            /* 没有新项、画面也一模一样 → 这才叫到列表底；只是碰上不含八项的行（联动款等）还要继续滑 */
+            if (seenCount(seen) == was && sig.equals(lastSig)) {
+                log("· 画面连着两下没动过（到列表底了）→ 这一页就这些");
                 break;
             }
+            lastSig = sig;
         }
         /* 前台只留一句结果，缺哪项、分数多少都写在后台日志里 */
         if (incomplete[0]) {
@@ -1161,6 +1186,19 @@ public class Ledger {
         return true;
     }
 
+    /** 一屏「所持」框的指纹（个数 + 最上/最下框的 y）：两屏指纹一样就是画面没再动 */
+    static String screenSig(Bitmap f) {
+        if (f == null) return "";
+        List<int[]> cs = chips(f);
+        if (cs.isEmpty()) return "0";
+        int minY = Integer.MAX_VALUE, maxY = -1;
+        for (int[] ch : cs) {
+            if (ch[2] < minY) minY = ch[2];
+            if (ch[2] > maxY) maxY = ch[2];
+        }
+        return cs.size() + "@" + minY + "-" + maxY;
+    }
+
     static int readCardScreen(Context c, Bitmap f, String[][] items, boolean[] seen,
                               boolean[] incomplete, int dupY) {
         List<int[]> cs = chips(f);
@@ -1175,7 +1213,7 @@ public class Ledger {
             float[] sc = idScores(c, f, ch, items);
             /* 往下滑以后，上面那几张会带着半截滚回来（图标顶到面板上沿），
                这种位置上的卡前面那屏已经读过，认不准也不该算「没读全」 */
-            boolean dupZone = ch[2] < dupY;
+            boolean dupZone = dupY > 0 && ch[2] < dupY;
             if (sc == null) {
                 if (dupZone) { log("· 框 (" + ch[0] + "," + ch[2] + ") 是刚才那屏滚上来的重影 → 跳过"); continue; }
                 incomplete[0] = true;
@@ -1189,6 +1227,10 @@ public class Ledger {
             }
             String key = items[i1][0];
             float lead = sc[i1] - (i2 >= 0 ? sc[i2] : 0f);
+            /* 補給页里混着别的道具（联动款等），这些不登记：分数低就按「不是这八项」跳过，
+               只有分数够高却分不清是哪一项时才算「没读准」。札页只有六张札，保持原判定 */
+            boolean allowOther = items == SUP;
+            float minSc = allowOther ? 0.55f : 0.45f, minLead = allowOther ? 0.12f : 0.10f;
             /* 依頼札 和 手伝い札 都是木牌、图形很像：图形不足以定案时，
                再读牌面上的首字（依 / 手）做第二重校验，两种识别都指向同一张才算认准 */
             boolean wooden = key.equals("irai") || key.equals("teden");
@@ -1196,7 +1238,7 @@ public class Ledger {
                再读卡片标题的末字（並 / 上 / 葉）做第二重，两边一致才算认准 */
             boolean nehei = key.equals("nehei_nami") || key.equals("nehei_jo") || key.equals("nehei_momiji");
             String textSay = "";
-            boolean ok = sc[i1] >= 0.45f && lead >= 0.10f;
+            boolean ok = sc[i1] >= minSc && lead >= minLead;
             if (!ok && wooden && sc[i1] >= 0.40f) {
                 int ai = idxOf("irai"), ti = idxOf("teden");
                 int wi = sc[ai] >= sc[ti] ? ai : ti;
@@ -1225,6 +1267,11 @@ public class Ledger {
                 } else {
                     log("  标题末字也分不出（" + textSay + "）→ 这张不认");
                 }
+            }
+            if (!ok && allowOther && sc[i1] < 0.42f) {
+                log("· 框 (" + ch[0] + "," + ch[2] + ") 不是这八项里的道具（最好 "
+                        + labelOf(key) + " " + fmt(sc[i1]) + "）→ 跳过不登记");
+                continue;
             }
             if (!ok) {
                 if (dupZone) {
