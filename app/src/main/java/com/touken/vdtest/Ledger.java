@@ -26,6 +26,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -486,16 +488,18 @@ public class Ledger {
             tapB(core, ITEMS_X, ITEMS_Y);
             sleep(1400);
             log("点了「所持道具」，开始读所持小判");
-            {
+            boolean panelOpen = false;
+            for (int t = 0; t < 3 && !panelOpen; t++) {
+                if (t > 0) sleep(500);
                 Bitmap pk = grab(core);
-                boolean opened = pk != null && hasInk(pk, WIN_KOBAN);
+                panelOpen = pk != null && hasInk(pk, WIN_KOBAN);
                 if (pk != null) pk.recycle();
-                if (!opened) {
-                    bad++;
-                    menuOk = false;
-                    log("✗ 点了「所持道具」但面板没出来（顶栏小判位是空的）→ 这轮跳过小判与札");
-                    hint = "点「所持道具」没打开面板（可能点击偏了），请手动确认目録能正常打开再刷新";
-                }
+                if (!panelOpen) log("· 所持道具面板第 " + (t + 1) + " 次看着还没出来");
+            }
+            if (!panelOpen) {
+                bad++;
+                log("✗ 点了「所持道具」但面板没出来（顶栏小判位是空的，连截 3 次都空）→ 这轮跳过小判与札");
+                hint = "点「所持道具」没打开面板（可能点击偏了），请手动确认目録能正常打开再刷新";
             }
             /* 所持道具面板是滑出来的，落定前截会读到半截数字（46?? 这种），
                所以同一个位置多截几次，读到一次就算过 */
@@ -511,13 +515,19 @@ public class Ledger {
             {
                 if (koban != null) setVal(c, "koban", koban);
                 else { bad++; log("✗ 所持小判 连截 4 次都没读出，跳过、继续"); }
+                /* 小判读出来了就说明面板其实是开的：刚才那次「面板没出来」只是截到旧画面 */
+                if (koban != null && !panelOpen) {
+                    panelOpen = true;
+                    log("· 小判读出来了 → 面板其实是开着的（先前那帧是旧的），继续读札和補給");
+                }
             }
             if (koban != null && koshukin != null) stamp(c, K_TS_CUR);
             log("貨幣卡 落点検：" + joined(c, CUR));
 
             /* ⑤ 札卡 / 補給卡：同一个「所持道具」面板里各自点页签，按图标认身份逐项读 */
+            if (!panelOpen) menuOk = false;
             if (!menuOk) {
-                log("目録没点开，札卡和補給卡这轮都跳过");
+                log("目録/所持道具面板没打开，札卡和補給卡这轮都跳过");
             } else {
                 if (!readSection(core, c, 1, TAB_CARD_X, TAB_CARD_Y, "札", CARD, K_TS_CARD, 3)) bad++;
                 if (!readSection(core, c, 2, TAB_SUP_X, TAB_SUP_Y, "補給", SUP, K_TS_SUP, 12)) bad++;
@@ -1150,10 +1160,11 @@ public class Ledger {
             int was = seenCount(seen);
             Bitmap before = grab(core);
             boolean moved = false;
-            /* 一次滑不动就换手势重来：普通快滑 → 慢速长拖 → 连划两下；三种都滑不动才算真到列表底 */
-            for (int k = 0; k < 3 && !moved; k++) {
+            /* 一次滑不动就换手势重来：快滑 → 慢速长拖 → 连划两下 → 按住拖 → 小幅轻推；
+               全都不动才算真到列表底（单次滑动被系统吃掉是常事） */
+            for (int k = 0; k < 5 && !moved; k++) {
                 swipeOnce(core, k);
-                sleep(k == 2 ? 900 : 1100);
+                sleep(k == 2 ? 1000 : 1200);
                 Bitmap z2 = grab(core);
                 if (z2 == null) { incomplete[0] = true; log("✗ " + name + "页下滑后没拿到画面"); continue; }
                 float d = frameDiff(before, z2);
@@ -1165,15 +1176,16 @@ public class Ledger {
                 }
                 moved = true;
                 readCardScreen(c, z2, items, seen, incomplete, dupY);
-                z2.recycle();
                 log("· 下滑第 " + (t + 1) + " 次（第 " + (k + 1) + " 种手势，画面变化 "
                         + String.format(Locale.US, "%.1f", d) + "），已认到 " + seenCount(seen) + "/" + items.length + " 项");
+                if (seenCount(seen) < items.length) shot(core, z2, tsKey, t + 1);
+                z2.recycle();
             }
             if (before != null) before.recycle();
             if (!moved) {
                 noMove++;
                 log("· 连着 " + noMove + " 次怎么滑都不动");
-                if (noMove >= 2) { bottom = true; log("· 三种手势都滑不动 → 判定到列表底，这一页就这些"); break; }
+                if (noMove >= 2) { bottom = true; log("· 五种手势都滑不动 → 判定到列表底，这一页就这些"); break; }
             } else {
                 noMove = 0;
             }
@@ -1213,10 +1225,35 @@ public class Ledger {
             core.swipeAt(cx, (int) Math.round(0.82 * h), cx, (int) Math.round(0.56 * h), 520);
         } else if (kind == 1) {
             core.swipeAt(cx, (int) Math.round(0.82 * h), cx, (int) Math.round(0.39 * h), 900);
-        } else {
+        } else if (kind == 2) {
             core.swipeAt(cx, (int) Math.round(0.78 * h), cx, (int) Math.round(0.50 * h), 240);
             sleep(260);
             core.swipeAt(cx, (int) Math.round(0.78 * h), cx, (int) Math.round(0.50 * h), 240);
+        } else if (kind == 3) {
+            /* 按住再拖：有的列表对「一按下就划」不买账，只认真正拖拽 */
+            core.dragAt(cx, (int) Math.round(0.88 * h), cx, (int) Math.round(0.34 * h), 90, 10, 70);
+        } else {
+            /* 小幅轻推：最后一行被列表下沿切掉时，只差这一点距离 */
+            core.swipeAt(cx, (int) Math.round(0.86 * h), cx, (int) Math.round(0.72 * h), 700);
+        }
+    }
+
+    /** 存一屏图到 AutoTR/ledger 下（带 .nomedia，不进相册），名字用英文，方便事后核对识别 */
+    static void shot(VdCore core, Bitmap b, String tsKey, int idx) {
+        if (b == null) return;
+        String nm = (K_TS_SUP.equals(tsKey) ? "sup" : "card") + "_" + idx + ".jpg";
+        try {
+            Context ctx = act;
+            File dir = ctx.getExternalFilesDir(null);
+            if (dir == null) dir = ctx.getFilesDir();
+            File tmp = new File(dir, nm);
+            FileOutputStream fo = new FileOutputStream(tmp);
+            b.compress(Bitmap.CompressFormat.JPEG, 70, fo);
+            fo.flush();
+            fo.close();
+            log("· 存图 " + nm + "：" + core.publish(tmp, "ledger", nm));
+        } catch (Throwable t) {
+            log("· 存图失败 " + nm + "：" + t);
         }
     }
 
@@ -1529,6 +1566,10 @@ public class Ledger {
      * ImageReader 里那帧会一直停在旧画面，这时候改用 screencap 现抓一帧。
      */
     static Bitmap grab(VdCore core) {
+        /* 一律先用 screencap 现抓一帧：ImageReader 里存的那帧可能已经是几秒前的旧画面，
+           两条取图路径混用会出现「面板开没开」「页签在不在」跟真正读数对不上的情况 */
+        Bitmap d = core.snapshotDirect();
+        if (d != null && !d.isRecycled() && d.getWidth() > 0) return d;
         int f0 = core.frameCount();
         Bitmap b = core.snapshot();
         long t0 = System.currentTimeMillis();
@@ -1538,9 +1579,8 @@ public class Ledger {
             return core.snapshot();
         }
         if (b != null) b.recycle();
-        Bitmap d = core.snapshotDirect();
-        log("· 画面没有再重绘（帧计数没动），改用 screencap 现抓一帧");
-        return d != null ? d : core.snapshot();
+        log("· screencap 没抓到、画面也没再重绘 → 这一下拿不到画面");
+        return null;
     }
 
     static boolean tapAndChange(VdCore core, int bx, int by, String what) {
