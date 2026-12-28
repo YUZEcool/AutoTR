@@ -55,8 +55,14 @@ public class Ledger {
     static final String[][] CARD = {
             {"irai", "依頼札"}, {"teden", "手伝い札"}, {"fuji", "御札・富士"},
             {"matsu", "御札・松"}, {"take", "御札・竹"}, {"ume", "御札・梅"}};
+    /* 補給：固定八行，只登记这八项，页面里其余道具（含联动款）不记 */
+    static final String[][] SUP = {
+            {"shonin", "仙人団子"}, {"hitokuchi", "一口団子"}, {"kasutera", "かすていら"},
+            {"makunouchi", "幕の内弁当"}, {"bar30", "気力+30バー"},
+            {"nehei_nami", "根兵糖・並"}, {"nehei_jo", "根兵糖・上"}, {"nehei_momiji", "根兵糖・紅葉"}};
 
-    static final String K_TS_RES = "lg.ts.res", K_TS_CUR = "lg.ts.cur", K_TS_CARD = "lg.ts.card";
+    static final String K_TS_RES = "lg.ts.res", K_TS_CUR = "lg.ts.cur", K_TS_CARD = "lg.ts.card",
+            K_TS_SUP = "lg.ts.sup";
     /** 页面上根本没有这一项时的显示口径（不是数字，不按数值样式排） */
     static final String NA = "未持有";
     static final String K_NAME = "lg.name", K_LV = "lg.lv";
@@ -80,7 +86,8 @@ public class Ledger {
     private static final int ITEMS_X = 2107, ITEMS_Y = 1136;
     private static final int CLOSE_X = 2470, CLOSE_Y = 62;
     /** 所持道具面板顶部那一排页签里的「札」（真机截图量的：催物 588-763、札 780-957、補給 965-1147…） */
-    private static final int TAB_CARD_X = 868, TAB_CARD_Y = 165;
+    private static final int TAB_CARD_X = 868, TAB_CARD_Y = 168;
+    private static final int TAB_SUP_X = 1060, TAB_SUP_Y = 178;
     private static final int W_HALF = 1386;
 
     /* ---- 界面状态 ---- */
@@ -508,104 +515,12 @@ public class Ledger {
             if (koban != null && koshukin != null) stamp(c, K_TS_CUR);
             log("貨幣卡 落点検：" + joined(c, CUR));
 
-            /* ⑤ 札卡：在同一个「所持道具」面板里点「札」页，六项各读各的 */
-            {
-                if (!menuOk) {
-                    log("目録没点开，札卡这轮跳过");
-                } else {
-                    boolean[] seen = new boolean[CARD.length];
-                    boolean[] incomplete = {false};
-                    boolean tabOk = false;
-                    int dupY = Integer.MAX_VALUE;   /* 比这个 y 更靠上的卡＝上一屏滚上来的重影 */
-                    for (int t = 0; t < 3 && !tabOk; t++) {
-                        Bitmap pos = grab(core);
-                        if (pos == null) { log("✗ 找札页签第 " + (t + 1) + " 次没拿到画面"); continue; }
-                        int[] tab = findZakuTab(pos);
-                        pos.recycle();
-                        if (tab == null) {
-                            log("✗ 没认出顶部那排页签（第 " + (t + 1) + " 次）→ 先按老位置点一下试试");
-                            tapB(core, TAB_CARD_X, TAB_CARD_Y);
-                        } else {
-                            int cx = (tab[0] + tab[1]) / 2, cy = (tab[2] + tab[3]) / 2;
-                            log("找到「札」页签：" + tab[0] + "-" + tab[1] + " / " + tab[2] + "-" + tab[3]
-                                    + " → 点中心 (" + cx + "," + cy + ")");
-                            tapB(core, cx, cy);
-                        }
-                        sleep(900);
-                        Bitmap pg = grab(core);
-                        if (pg == null) { log("✗ 札页签第 " + (t + 1) + " 次没拿到画面"); continue; }
-                        int[] now = findZakuTab(pg);
-                        boolean sel = now != null && tabGrey(pg, (now[0] + now[1]) / 2, (now[2] + now[3]) / 2);
-                        pg.recycle();
-                        tabOk = sel;
-                        log("· 点「札」页签第 " + (t + 1) + " 次：" + (tabOk ? "已切到札（页签变灰）" : "没切过去（页签还是绿的），再点一次"));
-                    }
-                    if (!tabOk) {
-                        bad++;
-                        log("✗ 「札」页签点不过去，这轮不读札卡（免得读到「全て」里的别的东西）");
-                    } else {
-                        /* 切页签后列表可能还停在上一次的滚动位置，先拖回顶端 */
-                        for (int t = 0; t < 2; t++) {
-                            core.swipeAt((int) Math.round(W_HALF * core.curWidth() / (double) BASE_W),
-                                    (int) Math.round(700 * core.curHeight() / (double) BASE_H),
-                                    (int) Math.round(W_HALF * core.curWidth() / (double) BASE_W),
-                                    (int) Math.round(1150 * core.curHeight() / (double) BASE_H), 420);
-                            sleep(700);
-                        }
-                        Bitmap z = grab(core);
-                        int firstMinY = Integer.MAX_VALUE;
-                        if (z != null) {
-                            readCardScreen(c, z, seen, incomplete, Integer.MAX_VALUE);
-                            firstMinY = MIN_CHIP_Y;
-                            z.recycle();
-                        } else {
-                            incomplete[0] = true;
-                            log("✗ 回到列表顶端后没拿到画面");
-                        }
-                        /* 往下滑以后上面那几张会带着半截滚回来，这些位置只当重影看，不参与判定 */
-                        dupY = firstMinY == Integer.MAX_VALUE ? Integer.MAX_VALUE : firstMinY + 24;
-                    }
-                    /* 认身份以后不再按「第几排＝第几项」套位置：
-                       先认这是哪一张，再把它「所持」框右边的数字挂到那一项上 */
-                    if (tabOk) {
-                        /* 依頼札/手伝い札 的「所持」行在下面，App 自己往上滑着读，直到不再出现新的一项 */
-                        for (int t = 0; t < 3 && seenCount(seen) < CARD.length; t++) {
-                            int was = seenCount(seen);
-                            int sx = W_HALF, sy = (int) (0.82 * BASE_H);
-                            core.swipeAt((int) Math.round(sx * core.curWidth() / (double) BASE_W),
-                                    (int) Math.round(sy * core.curHeight() / (double) BASE_H),
-                                    (int) Math.round(sx * core.curWidth() / (double) BASE_W),
-                                    (int) Math.round((0.56 * BASE_H) * core.curHeight() / (double) BASE_H), 520);
-                            sleep(1100);
-                            Bitmap z2 = grab(core);
-                            if (z2 == null) { incomplete[0] = true; log("✗ 札页下滑后没拿到画面"); continue; }
-                            readCardScreen(c, z2, seen, incomplete, dupY);
-                            z2.recycle();
-                            log("· 下滑第 " + (t + 1) + " 次，已认到 " + seenCount(seen) + "/" + CARD.length + " 项");
-                            if (seenCount(seen) == was && t >= 1) {
-                                log("· 连着两屏没有新的札了 → 这一页就这些");
-                                break;
-                            }
-                        }
-                    }
-                    {
-                        if (!tabOk) {
-                            /* 「札」页签没切过去的话上面已经记过一次 bad，这里只记日志 */
-                            log("札卡这轮没读：页签没切过去");
-                        } else if (incomplete[0]) {
-                            bad++;
-                            log("✗ 札卡这轮没读全（有卡片认不准身份、或数字没读出）→ 点検时间保留上一次的");
-                        } else {
-                            for (int i = 0; i < CARD.length; i++)
-                                if (!seen[i]) {
-                                    setVal(c, CARD[i][0], NA);
-                                    log("· " + CARD[i][1] + " 这一页里没有这张 → 未持有");
-                                }
-                            stamp(c, K_TS_CARD);
-                        }
-                        log("札卡 落点検：" + joined(c, CARD));
-                    }
-                }
+            /* ⑤ 札卡 / 補給卡：同一个「所持道具」面板里各自点页签，按图标认身份逐项读 */
+            if (!menuOk) {
+                log("目録没点开，札卡和補給卡这轮都跳过");
+            } else {
+                if (!readSection(core, c, 1, TAB_CARD_X, TAB_CARD_Y, "札", CARD, K_TS_CARD, 3)) bad++;
+                if (!readSection(core, c, 2, TAB_SUP_X, TAB_SUP_Y, "補給", SUP, K_TS_SUP, 5)) bad++;
             }
 
             /* ⑤ 关面板回本丸 */
@@ -656,7 +571,7 @@ public class Ledger {
      * 页签就两种颜色：没选中是深绿、选中变灰，宽度约 0.06 屏宽。
      * 找 6 个并排、等宽、同高的块，按 x 排第 2 个就是「札」。
      */
-    static int[] findZakuTab(Bitmap f) {
+    static int[] findTab(Bitmap f, int ord) {
         int W = f.getWidth(), H = f.getHeight();
         int minW = (int) (W * 0.052), maxW = (int) (W * 0.075);
         int bestY = -1;
@@ -686,9 +601,10 @@ public class Ledger {
             }
         }
         if (best == null || best.size() < 2 || bestY < 0) return null;
-        /* 按 x 排，第 2 个是「札」；再把它的上下边界量出来 */
+        /* 按 x 排：第 2 个是「札」、第 3 个是「補給」；再把它的上下边界量出来 */
         java.util.Collections.sort(best, (p1, p2) -> p1[0] - p2[0]);
-        int[] tab = best.get(1);
+        if (best.size() <= ord) return null;
+        int[] tab = best.get(ord);
         int x0 = tab[0], x1 = tab[1];
         int y0 = bestY, y1 = bestY;
         int mid = (x0 + x1) / 2;
@@ -835,7 +751,7 @@ public class Ledger {
     static void logChips(List<int[]> cs) {
         StringBuilder sb = new StringBuilder();
         for (int[] ch : cs) sb.append("(").append(ch[0]).append(",").append(ch[2]).append("-").append(ch[3]).append(") ");
-        log("札页找到 " + cs.size() + " 个「所持」框：" + sb.toString().trim());
+        log("找到 " + cs.size() + " 个「所持」框：" + sb.toString().trim());
     }
 
     /* ===============  认卡身份：随版本下发的小图标做多尺度归一化相关  =============== */
@@ -893,14 +809,14 @@ public class Ledger {
     /** 这一屏里最靠上的「所持」框 y（基准坐标），用来判「是不是上一屏滚上来的重影」 */
     static int MIN_CHIP_Y = Integer.MAX_VALUE;
     /** 六项各自「图标最像的那一处」：{区域原x, 区域原y, 偏移x, 偏移y, 模板宽, 模板高} */
-    static final int[][] ID_BOX = new int[CARD.length][6];
+    static final int[][] ID_BOX = new int[Math.max(CARD.length, SUP.length)][6];
 
     /**
      * 看「所持」框上方的道具图标，给出六张札各自的相似度（下标同 CARD）。
      * 只在这六项里比（依頼札/手伝い札/御札富士・松・竹・梅），不认识的画面拿不到高分，
      * 所以分数低就说明这不是札，绝不硬猜。
      */
-    static float[] idScores(Context c, Bitmap f, int[] chip) {
+    static float[] idScores(Context c, Bitmap f, int[] chip, String[][] items) {
         int fw = f.getWidth(), fh = f.getHeight();
         double sx = fw / (double) BASE_W, sy = fh / (double) BASE_H;
         /* 图标在框上方，位置随排略有出入，所以给一块宽一点的搜索区，靠相关自己找位置 */
@@ -920,14 +836,14 @@ public class Ledger {
         }
 
         /* 每一项（六张札）各自取全场最好分，最后取最高的一项、以及只差一点的第二名做判断 */
-        double[] keyScore = new double[CARD.length];
+        double[] keyScore = new double[items.length];
         for (int i = 0; i < keyScore.length; i++) keyScore[i] = -1;
         int bestIdx = -1;
         int bestOx = 0, bestOy = 0, bestTw = 0, bestTh = 0;
         float[][] bestTpl = null;
 
-        for (int ki = 0; ki < CARD.length; ki++) {
-            String[] it = CARD[ki];
+        for (int ki = 0; ki < items.length; ki++) {
+            String[] it = items[ki];
             float[][] t0 = iconOf(c, it[0]);
             if (t0 == null) continue;
             int h0 = t0.length, w0 = t0[0].length;
@@ -979,12 +895,17 @@ public class Ledger {
             }
         float best = Math.max(fine, (float) keyScore[bestIdx]);
         keyScore[bestIdx] = best;   /* 最好那一项换成细搜后的分数，其余保持粗搜分 */
-        return new float[]{(float) keyScore[0], (float) keyScore[1], (float) keyScore[2],
-                (float) keyScore[3], (float) keyScore[4], (float) keyScore[5]};
+        float[] out = new float[items.length];
+        for (int i = 0; i < items.length; i++) out[i] = (float) keyScore[i];
+        return out;
     }
 
     static int idxOf(String key) {
-        for (int i = 0; i < CARD.length; i++) if (CARD[i][0].equals(key)) return i;
+        return idxOf(key, CARD);
+    }
+
+    static int idxOf(String key, String[][] items) {
+        for (int i = 0; i < items.length; i++) if (items[i][0].equals(key)) return i;
         return -1;
     }
 
@@ -1130,6 +1051,7 @@ public class Ledger {
 
     static String labelOf(String key) {
         for (String[] it : CARD) if (it[0].equals(key)) return it[1];
+        for (String[] it : SUP) if (it[0].equals(key)) return it[1];
         return key;
     }
 
@@ -1143,7 +1065,104 @@ public class Ledger {
      * 读这一屏上的每张卡：先用图标认身份，再把「所持」框右边的数字挂到该项上。
      * 认不出身份、或数字读不出，都只记日志并把这一轮标成「没读全」，不硬猜、不套位置。
      */
-    static int readCardScreen(Context c, Bitmap f, boolean[] seen, boolean[] incomplete, int dupY) {
+    /**
+     * 读「所持道具」里的一个分区（札 或 補給）：点页签 → 拖回顶端 → 逐屏按图标认身份读数字。
+     * 全部条目都有结论才更新时间；有一项认不准或数字没读出，这张卡保留上一次的时间，不硬猜。
+     */
+    static boolean readSection(VdCore core, Context c, int ord, int fbX, int fbY, String name,
+                               String[][] items, String tsKey, int maxScrolls) {
+        boolean[] seen = new boolean[items.length];
+        boolean[] incomplete = {false};
+        boolean tabOk = false;
+        int dupY = Integer.MAX_VALUE;   /* 比这个 y 更靠上的卡＝上一屏滚上来的重影 */
+        for (int t = 0; t < 3 && !tabOk; t++) {
+            Bitmap pos = grab(core);
+            if (pos == null) { log("✗ 找" + name + "页签第 " + (t + 1) + " 次没拿到画面"); continue; }
+            int[] tab = findTab(pos, ord);
+            pos.recycle();
+            if (tab == null) {
+                log("✗ 没认出顶部那排页签（第 " + (t + 1) + " 次）→ 先按老位置点一下试试");
+                tapB(core, fbX, fbY);
+            } else {
+                int cx = (tab[0] + tab[1]) / 2, cy = (tab[2] + tab[3]) / 2;
+                log("找到「" + name + "」页签：" + tab[0] + "-" + tab[1] + " / " + tab[2] + "-" + tab[3]
+                        + " → 点中心 (" + cx + "," + cy + ")");
+                tapB(core, cx, cy);
+            }
+            sleep(900);
+            Bitmap pg = grab(core);
+            if (pg == null) { log("✗ " + name + "页签第 " + (t + 1) + " 次没拿到画面"); continue; }
+            int[] now = findTab(pg, ord);
+            boolean sel = now != null && tabGrey(pg, (now[0] + now[1]) / 2, (now[2] + now[3]) / 2);
+            pg.recycle();
+            tabOk = sel;
+            log("· 点「" + name + "」页签第 " + (t + 1) + " 次：" + (tabOk ? "已切过去（页签变灰）" : "没切过去（页签还是绿的），再点一次"));
+        }
+        if (!tabOk) {
+            log("✗ 「" + name + "」页签点不过去，这轮不读这张卡（免得读到别的页里的东西）");
+            return false;
+        }
+        /* 切页签后列表可能还停在上一次的滚动位置，往上多拖几下拖回顶端（页越长拖得越多） */
+        for (int t = 0; t < Math.max(2, maxScrolls); t++) {
+            core.swipeAt((int) Math.round(W_HALF * core.curWidth() / (double) BASE_W),
+                    (int) Math.round(700 * core.curHeight() / (double) BASE_H),
+                    (int) Math.round(W_HALF * core.curWidth() / (double) BASE_W),
+                    (int) Math.round(1150 * core.curHeight() / (double) BASE_H), 420);
+            sleep(700);
+        }
+        Bitmap z = grab(core);
+        int firstMinY = Integer.MAX_VALUE;
+        if (z != null) {
+            readCardScreen(c, z, items, seen, incomplete, Integer.MAX_VALUE);
+            firstMinY = MIN_CHIP_Y;
+            z.recycle();
+        } else {
+            incomplete[0] = true;
+            log("✗ 回到列表顶端后没拿到画面");
+        }
+        dupY = firstMinY == Integer.MAX_VALUE ? Integer.MAX_VALUE : firstMinY + 24;
+
+        /* 认身份以后不再按「第几排＝第几项」套位置：先认这是哪一张，再挂它框右边的数字 */
+        for (int t = 0; t < maxScrolls && seenCount(seen) < items.length; t++) {
+            int was = seenCount(seen);
+            int sx = W_HALF, sy = (int) (0.82 * BASE_H);
+            core.swipeAt((int) Math.round(sx * core.curWidth() / (double) BASE_W),
+                    (int) Math.round(sy * core.curHeight() / (double) BASE_H),
+                    (int) Math.round(sx * core.curWidth() / (double) BASE_W),
+                    (int) Math.round((0.56 * BASE_H) * core.curHeight() / (double) BASE_H), 520);
+            sleep(1100);
+            Bitmap z2 = grab(core);
+            if (z2 == null) { incomplete[0] = true; log("✗ " + name + "页下滑后没拿到画面"); continue; }
+            readCardScreen(c, z2, items, seen, incomplete, dupY);
+            z2.recycle();
+            log("· 下滑第 " + (t + 1) + " 次，已认到 " + seenCount(seen) + "/" + items.length + " 项");
+            if (seenCount(seen) == was && t >= 1) {
+                log("· 连着两屏没有新项了 → 这一页就这些");
+                break;
+            }
+        }
+        /* 前台只留一句结果，缺哪项、分数多少都写在后台日志里 */
+        if (incomplete[0]) {
+            StringBuilder miss = new StringBuilder();
+            for (int i = 0; i < items.length; i++)
+                if (!seen[i]) miss.append(miss.length() > 0 ? "、" : "").append(items[i][1]);
+            log("✗ " + name + "卡这轮没读全（缺的项：" + (miss.length() == 0 ? "已认到但数字/身份没读准" : miss)
+                    + "）→ 点検时间保留上一次的");
+            log(name + "卡 落点検：" + joined(c, items));
+            return false;
+        }
+        for (int i = 0; i < items.length; i++)
+            if (!seen[i]) {
+                setVal(c, items[i][0], NA);
+                log("· " + items[i][1] + " 这一页里没有这项 → 未持有");
+            }
+        stamp(c, tsKey);
+        log(name + "卡 落点検：" + joined(c, items));
+        return true;
+    }
+
+    static int readCardScreen(Context c, Bitmap f, String[][] items, boolean[] seen,
+                              boolean[] incomplete, int dupY) {
         List<int[]> cs = chips(f);
         logChips(cs);
         if (cs.isEmpty()) {
@@ -1153,7 +1172,7 @@ public class Ledger {
         MIN_CHIP_Y = Integer.MAX_VALUE;
         for (int[] ch : cs) if (ch[2] < MIN_CHIP_Y) MIN_CHIP_Y = ch[2];
         for (int[] ch : cs) {
-            float[] sc = idScores(c, f, ch);
+            float[] sc = idScores(c, f, ch, items);
             /* 往下滑以后，上面那几张会带着半截滚回来（图标顶到面板上沿），
                这种位置上的卡前面那屏已经读过，认不准也不该算「没读全」 */
             boolean dupZone = ch[2] < dupY;
@@ -1168,11 +1187,14 @@ public class Ledger {
                 if (i1 < 0 || sc[k] > sc[i1]) { i2 = i1; i1 = k; }
                 else if (i2 < 0 || sc[k] > sc[i2]) i2 = k;
             }
-            String key = CARD[i1][0];
+            String key = items[i1][0];
             float lead = sc[i1] - (i2 >= 0 ? sc[i2] : 0f);
             /* 依頼札 和 手伝い札 都是木牌、图形很像：图形不足以定案时，
                再读牌面上的首字（依 / 手）做第二重校验，两种识别都指向同一张才算认准 */
             boolean wooden = key.equals("irai") || key.equals("teden");
+            /* 三张根兵糖（並/上/紅葉）是同一族的糖箱、图形接近：图形定不了案时，
+               再读卡片标题的末字（並 / 上 / 葉）做第二重，两边一致才算认准 */
+            boolean nehei = key.equals("nehei_nami") || key.equals("nehei_jo") || key.equals("nehei_momiji");
             String textSay = "";
             boolean ok = sc[i1] >= 0.45f && lead >= 0.10f;
             if (!ok && wooden && sc[i1] >= 0.40f) {
@@ -1187,6 +1209,22 @@ public class Ledger {
                     if (key.equals("teden")) ok = true;
                     else log("  牌面字说「手」、图形说「依」→ 两边不一致，这张不认");
                 }
+            } else if (!ok && nehei && sc[i1] >= 0.40f) {
+                char[] cand = {'並', '上', '葉'};
+                String[] owner = {"nehei_nami", "nehei_jo", "nehei_momiji"};
+                float[] gv = titleTailScores(c, f, ch, cand);
+                textSay = "並 " + fmt(gv[0]) + " / 上 " + fmt(gv[1]) + " / 葉 " + fmt(gv[2]);
+                int w = -1;
+                for (int k = 0; k < gv.length; k++) if (w < 0 || gv[k] > gv[w]) w = k;
+                int s2 = -1;
+                for (int k = 0; k < gv.length; k++) if (k != w && (s2 < 0 || gv[k] > gv[s2])) s2 = k;
+                float wl = gv[w] - (s2 >= 0 ? gv[s2] : 0f);
+                if (gv[w] >= 0.10f && wl >= 0.05f) {
+                    if (owner[w].equals(key)) ok = true;
+                    else log("  标题末字说「" + cand[w] + "」、图形说「" + labelOf(key) + "」→ 两边不一致，这张不认");
+                } else {
+                    log("  标题末字也分不出（" + textSay + "）→ 这张不认");
+                }
             }
             if (!ok) {
                 if (dupZone) {
@@ -1195,23 +1233,22 @@ public class Ledger {
                 }
                 incomplete[0] = true;
                 log("? 「所持」框 (" + ch[0] + "," + ch[2] + ") 认不准是哪一张（最好 "
-                        + labelOf(key) + " " + String.format(Locale.US, "%.2f", sc[i1])
-                        + "，领先 " + String.format(Locale.US, "%.2f", lead)
-                        + (textSay.isEmpty() ? "" : "；牌面首字 " + textSay)
+                        + labelOf(key) + " " + fmt(sc[i1])
+                        + "，领先 " + fmt(lead)
+                        + (textSay.isEmpty() ? "" : "；文字 " + textSay)
                         + "）→ 这轮不落「未持有」");
                 continue;
             }
-            int idx = idxOf(key);
+            int idx = idxOf(key, items);
             if (idx < 0) continue;
             if (seen[idx] && wooden) {
                 /* 同一屏里依頼札/手伝い札只会各出现一次：认到的这张已经记过，就是另一张 */
                 String other = key.equals("irai") ? "teden" : "irai";
-                int oi = idxOf(other);
+                int oi = idxOf(other, items);
                 if (oi >= 0 && !seen[oi]) { key = other; idx = oi; }
             }
             log("· 框 (" + ch[0] + "," + ch[2] + ") → " + labelOf(key)
-                    + "（图标 " + String.format(Locale.US, "%.2f", sc[i1])
-                    + "，领先 " + String.format(Locale.US, "%.2f", lead) + "）");
+                    + "（图标 " + fmt(sc[i1]) + "，领先 " + fmt(lead) + "）");
             if (seen[idx]) continue;
             String v = chipValue(c, f, ch, key, labelOf(key));
             seen[idx] = true;
@@ -1222,6 +1259,105 @@ public class Ledger {
             }
         }
         return cs.size();
+    }
+
+    static String fmt(float v) {
+        return String.format(Locale.US, "%.2f", v);
+    }
+
+    /**
+     * 读卡片标题那一行最右边的一个字（根兵糖・並 → 並，根兵糖・上 → 上，根兵糖・紅葉 → 葉），
+     * 与字库里每个候选字的全部模板取最大相似度。标题是游戏里的毛笔/楷体风格，正好和字库对得上。
+     */
+    static float[] titleTailScores(Context c, Bitmap f, int[] chip, char[] cands) {
+        float[] out = new float[cands.length];
+        for (int i = 0; i < out.length; i++) out[i] = -1f;
+        int fw = f.getWidth(), fh = f.getHeight();
+        double kx = fw / (double) BASE_W, ky = fh / (double) BASE_H;
+        int x0 = Math.max(0, (int) Math.round((chip[0] - 10) * kx));
+        int x1 = Math.min(fw, (int) Math.round((chip[0] + 430) * kx));
+        int y0 = Math.max(0, (int) Math.round((chip[2] - 340) * ky));
+        int y1 = Math.min(fh, (int) Math.round((chip[2] - 140) * ky));
+        int w = x1 - x0, h = y1 - y0;
+        if (w < 120 || h < 60) return out;
+        int[] px = new int[w * h];
+        f.getPixels(px, 0, w, x0 + 0, y0 + 0, w, h);
+        float[] g = new float[w * h];
+        float mn = 255, mx = 0;
+        for (int i = 0; i < g.length; i++) {
+            int p = px[i];
+            g[i] = (((p >> 16) & 0xFF) * 77 + ((p >> 8) & 0xFF) * 150 + (p & 0xFF) * 29) / 256f;
+            if (g[i] < mn) mn = g[i];
+            if (g[i] > mx) mx = g[i];
+        }
+        float th = mn + 0.45f * (mx - mn);
+        boolean[] ink = new boolean[w * h];
+        for (int y = 0; y < h; y++) {
+            int cnt = 0, lo = -1, hi = -1;
+            for (int x = 0; x < w; x++) {
+                if (g[y * w + x] < th) { ink[y * w + x] = true; cnt++; if (lo < 0) lo = x; hi = x; }
+            }
+            /* 卡片边框、标题下划线那种长横线不算字 */
+            if (cnt > 0 && hi - lo > 0.75 * w) for (int x = 0; x < w; x++) ink[y * w + x] = false;
+        }
+        /* 找最上面那一条字行（标题在最上面，下面才是道具说明） */
+        int bs = -1, be = -1, rs = -1;
+        for (int y = 0; y < h; y++) {
+            int cnt = 0;
+            for (int x = 0; x < w; x++) if (ink[y * w + x]) cnt++;
+            boolean on = cnt >= 4;
+            if (on && rs < 0) rs = y;
+            if (!on && rs >= 0) {
+                if (y - rs >= 22 && y - rs <= 72) { bs = rs; be = y - 1; break; }
+                rs = -1;
+            }
+        }
+        if (bs < 0) return out;
+        /* 行内按横向空档切成一个个字，取最后一个字 */
+        int lastS = -1, lastE = -1, runS = -1;
+        for (int x = 0; x < w; x++) {
+            boolean on = false;
+            for (int y = bs; y <= be; y++) if (ink[y * w + x]) { on = true; break; }
+            if (on && runS < 0) runS = x;
+            if (!on && runS >= 0) {
+                if (x - runS >= 8) { lastS = runS; lastE = x - 1; }
+                runS = -1;
+            }
+        }
+        if (runS >= 0 && w - runS >= 8) { lastS = runS; lastE = w - 1; }
+        if (lastS < 0) return out;
+        int topY = -1, botY = -1;
+        for (int y = bs; y <= be; y++)
+            for (int x = lastS; x <= lastE; x++)
+                if (ink[y * w + x]) { if (topY < 0) topY = y; botY = y; break; }
+        if (topY < 0 || botY <= topY) return out;
+        float[] q = new float[1024];
+        for (int y = 0; y < 32; y++) {
+            int sy = topY + (int) ((botY - topY + 1) * y / 32.0);
+            for (int x = 0; x < 32; x++) {
+                int sx2 = lastS + (int) ((lastE - lastS + 1) * x / 32.0);
+                q[y * 32 + x] = ink[sy * w + Math.min(w - 1, sx2)] ? 255f : 0f;
+            }
+        }
+        float m = 0;
+        for (float v : q) m += v;
+        m /= 1024f;
+        float nrm = 0;
+        for (int i = 0; i < 1024; i++) { q[i] -= m; nrm += q[i] * q[i]; }
+        nrm = (float) Math.sqrt(nrm);
+        if (nrm < 1e-3f) return out;
+        for (int i = 0; i < 1024; i++) q[i] /= nrm;
+        for (int i = 0; i < cands.length; i++) {
+            java.util.List<float[]> tpls = charTemplates(c, cands[i]);
+            float bscr = -1f;
+            for (float[] t : tpls) {
+                float sco = 0;
+                for (int j = 0; j < 1024; j++) sco += q[j] * t[j];
+                if (sco > bscr) bscr = sco;
+            }
+            out[i] = bscr;
+        }
+        return out;
     }
 
     /** 某个窗口里有没有「墨」（数字/文字），用来判断这块画面是不是被面板盖住了 */
@@ -1413,6 +1549,7 @@ public class Ledger {
         card.addView(section(a, "資源", K_TS_RES, RES));
         card.addView(section(a, "貨幣", K_TS_CUR, CUR));
         card.addView(section(a, "札", K_TS_CARD, CARD));
+        card.addView(section(a, "補給", K_TS_SUP, SUP));
     }
 
     static View header(Activity a) {
@@ -1525,6 +1662,7 @@ public class Ledger {
         for (String[] it : RES) if (it[0].equals(key)) ih = 48;
         for (String[] it : CUR) if (it[0].equals(key)) ih = 56;
         for (String[] it : CARD) if (it[0].equals(key)) ih = 66;
+        for (String[] it : SUP) if (it[0].equals(key)) ih = 66;
         ih = sx(ih);
         int iw = sx(52);
         try (InputStream in = a.getAssets().open("ledger/icons/" + key + ".png")) {
