@@ -1144,27 +1144,46 @@ public class Ledger {
         dupY = firstMinY == Integer.MAX_VALUE ? -1 : firstMinY + 24;
 
         /* 认身份以后不再按「第几排＝第几项」套位置：先认这是哪一张，再挂它框右边的数字 */
-        String lastSig = "";
+        int noMove = 0;
+        boolean bottom = false;
         for (int t = 0; t < maxScrolls && seenCount(seen) < items.length; t++) {
             int was = seenCount(seen);
-            int sx = W_HALF, sy = (int) (0.82 * BASE_H);
-            core.swipeAt((int) Math.round(sx * core.curWidth() / (double) BASE_W),
-                    (int) Math.round(sy * core.curHeight() / (double) BASE_H),
-                    (int) Math.round(sx * core.curWidth() / (double) BASE_W),
-                    (int) Math.round((0.56 * BASE_H) * core.curHeight() / (double) BASE_H), 520);
-            sleep(1100);
-            Bitmap z2 = grab(core);
-            if (z2 == null) { incomplete[0] = true; log("✗ " + name + "页下滑后没拿到画面"); continue; }
-            String sig = screenSig(z2);
-            readCardScreen(c, z2, items, seen, incomplete, dupY);
-            z2.recycle();
-            log("· 下滑第 " + (t + 1) + " 次，已认到 " + seenCount(seen) + "/" + items.length + " 项");
-            /* 没有新项、画面也一模一样 → 这才叫到列表底；只是碰上不含八项的行（联动款等）还要继续滑 */
-            if (seenCount(seen) == was && sig.equals(lastSig)) {
-                log("· 画面连着两下没动过（到列表底了）→ 这一页就这些");
-                break;
+            Bitmap before = grab(core);
+            boolean moved = false;
+            /* 一次滑不动就换手势重来：普通快滑 → 慢速长拖 → 连划两下；三种都滑不动才算真到列表底 */
+            for (int k = 0; k < 3 && !moved; k++) {
+                swipeOnce(core, k);
+                sleep(k == 2 ? 900 : 1100);
+                Bitmap z2 = grab(core);
+                if (z2 == null) { incomplete[0] = true; log("✗ " + name + "页下滑后没拿到画面"); continue; }
+                float d = frameDiff(before, z2);
+                if (d < 6f) {
+                    log("· 第 " + (t + 1) + " 轮第 " + (k + 1) + " 种手势：画面没动（差 "
+                            + String.format(Locale.US, "%.1f", d) + "）→ 换手势再试");
+                    z2.recycle();
+                    continue;
+                }
+                moved = true;
+                readCardScreen(c, z2, items, seen, incomplete, dupY);
+                z2.recycle();
+                log("· 下滑第 " + (t + 1) + " 次（第 " + (k + 1) + " 种手势，画面变化 "
+                        + String.format(Locale.US, "%.1f", d) + "），已认到 " + seenCount(seen) + "/" + items.length + " 项");
             }
-            lastSig = sig;
+            if (before != null) before.recycle();
+            if (!moved) {
+                noMove++;
+                log("· 连着 " + noMove + " 次怎么滑都不动");
+                if (noMove >= 2) { bottom = true; log("· 三种手势都滑不动 → 判定到列表底，这一页就这些"); break; }
+            } else {
+                noMove = 0;
+            }
+            if (was == seenCount(seen) && moved && t > 0)
+                log("· 这一页没有八项里的东西（联动款行），继续往下滑");
+        }
+        /* 没真滑到列表底就不许判「未持有」：宁可这张卡保留旧时间和旧值，也不写错 */
+        if (!bottom && seenCount(seen) < items.length) {
+            incomplete[0] = true;
+            log("· 没滑到列表底就停下了（不敢把没见着的项判成未持有）");
         }
         /* 前台只留一句结果，缺哪项、分数多少都写在后台日志里 */
         if (incomplete[0]) {
@@ -1184,6 +1203,21 @@ public class Ledger {
         stamp(c, tsKey);
         log(name + "卡 落点検：" + joined(c, items));
         return true;
+    }
+
+    /** 滑动一页：0=普通快滑（原来的参数）、1=慢速长拖、2=连划两下（防一次滑动被吃掉） */
+    static void swipeOnce(VdCore core, int kind) {
+        int cx = (int) Math.round(W_HALF * core.curWidth() / (double) BASE_W);
+        int h = core.curHeight();
+        if (kind == 0) {
+            core.swipeAt(cx, (int) Math.round(0.82 * h), cx, (int) Math.round(0.56 * h), 520);
+        } else if (kind == 1) {
+            core.swipeAt(cx, (int) Math.round(0.82 * h), cx, (int) Math.round(0.39 * h), 900);
+        } else {
+            core.swipeAt(cx, (int) Math.round(0.78 * h), cx, (int) Math.round(0.50 * h), 240);
+            sleep(260);
+            core.swipeAt(cx, (int) Math.round(0.78 * h), cx, (int) Math.round(0.50 * h), 240);
+        }
     }
 
     /** 一屏「所持」框的指纹（个数 + 最上/最下框的 y）：两屏指纹一样就是画面没再动 */
