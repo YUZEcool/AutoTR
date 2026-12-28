@@ -425,28 +425,17 @@ public class VdCore {
         }
     }
 
-    /**
-     * 清空输出目录（对应界面「清除缓存」）：
-     *   log/、shot/ 整目录内容清空（递归，含子目录里的残留）
-     *   maps/ 这类别的临时目录一起删掉（以前只清 log/shot，所以冒出来的 maps 一直清不掉）
-     *   目录根下散着的文件也删（日志、截图、临时文件），只留「流程.txt」
-     *   保留：模板/、模板底图/、流程.txt
-     * 清完把「还剩下什么」原样带回日志，用户能直接看出哪些是保留下来的。
-     */
-    /** 手动「清除缓存」：日志、截图、maps/ 和根下散文件全清（模板与流程.txt 保留） */
+    /** 手动「清除缓存」：整个缓存目录清空，只留一个 .nomedia（挡住相册，0 字节，不算内容） */
     public String cleanOutput() {
         return cleanOutput(false);
     }
 
     /**
      * 清空输出目录：
-     *   log/、shot/ 整目录内容清空（递归，含子目录里的残留）
-     *   目录根下散着的文件也删（日志、截图、临时文件），只留「流程.txt」
-     *   keepMaps=true（每 7 天自动清理）：只清 log/、shot/，maps/、guide/ 课表一律不动
-     *   keepMaps=false（设置页手动清除）：maps/、guide/ 一起清，缓存目录清空
-     *   刀帐名单和卡图全在安装包里，不占缓存目录
-     * 保留：模板/、模板底图/、流程.txt
-     * 清完把「还剩下什么」原样带回日志，用户能直接看出哪些是保留下来的。
+     *   keepMaps=true（每 7 天自动清理）：只清 log/、shot/
+     *   keepMaps=false（设置页手动清除）：目录下所有东西全删（log、shot、maps、guide 课表、旧版留下的
+     *   模板/、模板底图/、流程.txt 一并清），只留 .nomedia 标记 —— 缓存目录里不放任何需要长期保留的东西
+     *   需要长期用的资源一律随 APK 下发（assets/tpl、assets/swordbook），配置在 SharedPreferences
      */
     public String cleanOutput(boolean keepMaps) {
         if (!shizukuReady()) return "自动清理跳过：Shizuku 未授权";
@@ -457,8 +446,8 @@ public class VdCore {
                     + "m=$(find \"$D/shot\" -type f 2>/dev/null | wc -l); "
                     + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
                     + "rm -rf \"$D/log\"/* \"$D/shot\"/* 2>/dev/null; "
-                    + (keepMaps ? "" : "rm -rf \"$D/maps\" \"$D/guide\" 2>/dev/null; ")
-                    + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' ! -name '.nomedia' -delete 2>/dev/null; "
+                    + (keepMaps ? "" : "find \"$D\" -mindepth 1 -maxdepth 1 ! -name '.nomedia' -exec rm -rf {} + 2>/dev/null; "
+                        + "mkdir -p \"$D\" \"$D/log\" \"$D/shot\"; touch \"$D/.nomedia\"; ")
                     + "left=$(ls -1A \"$D\" 2>/dev/null | tr '\\n' '|'); "
                     + "echo \"CLEANED:$n:$m:$sz:$left\"";
             String r = sh(cmd);
@@ -469,9 +458,13 @@ public class VdCore {
             int n = parseInt(v.length > 0 ? v[0] : "0");
             int m = parseInt(v.length > 1 ? v[1] : "0");
             int kb = parseInt(v.length > 2 ? v[2] : "0");
-            String left = v.length > 3 ? v[3].replace("|", "、").trim() : "";
+            String left = v.length > 3 ? v[3].replace("|", "、").replace(".nomedia、", "")
+                    .replace("、.nomedia", "").replace(".nomedia", "").trim() : "";
             String keep = left.isEmpty() ? "" : "；目录里剩下的：" + left;
             String mapsNote = keepMaps ? "（maps/ 里的标定图保留）" : "";
+            if (!keepMaps) {
+                return "清除完成：整个缓存目录已清空，原占用 " + kb + " KB" + keep;
+            }
             if (n == 0 && m == 0) return "自动清理：log/ 和 shot/ 本来就是空的" + mapsNote + keep;
             return "自动清理完成：日志 " + n + " 个、截图 " + m + " 张，原占用 " + kb + " KB"
                     + mapsNote + keep;
@@ -480,24 +473,14 @@ public class VdCore {
         }
     }
 
-    /**
-     * 设置页显示用：缓存里（log/、shot/、maps/ 和目录根下散着的文件）有几个文件、几张贴图、共多大。
-     * 模板/、模板底图/ 是资源不算缓存，流程.txt 是配置，都不计入 —— 否则清完缓存还显示一堆文件和 png，
-     * 看着像没清干净。跳过节流的 .nomedia。
-     */
+    /** 设置页显示用：缓存目录下所有文件（.nomedia 那个标记不算）有几个、几张贴图、共多大 */
     public String cacheStat() {
         if (!shizukuReady()) return "Shizuku 未连接";
         try {
-            /* 只数「缓存」：log/、shot/、maps/ 里的文件，加上目录根下散着的文件（流程.txt 是配置，不算）。
-               模板/、模板底图/ 是资源，压根不进这几个目录，所以自然不会被算进来。 */
             String cmd = "D='" + OUT_DIR + "'; "
-                    + "n=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" \"$D/guide\" -type f 2>/dev/null; "
-                    + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' 2>/dev/null; } | wc -l); "
-                    + "m=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" -type f -name '*.png' 2>/dev/null; "
-                    + "find \"$D\" -maxdepth 1 -type f -name '*.png' 2>/dev/null; } | wc -l); "
-                    + "sz=$({ du -sk \"$D/log\" \"$D/shot\" \"$D/maps\" \"$D/guide\" 2>/dev/null; "
-                    + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' -exec du -sk {} + 2>/dev/null; } "
-                    + "| awk '{a+=$1} END{print a+0}'); "
+                    + "n=$(find \"$D\" -type f ! -name '.nomedia' 2>/dev/null | wc -l); "
+                    + "m=$(find \"$D\" -type f -name '*.png' 2>/dev/null | wc -l); "
+                    + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
                     + "echo \"STAT:$n:$m:$sz\"";
             String r = sh(cmd);
             if (r == null) return "读取失败";

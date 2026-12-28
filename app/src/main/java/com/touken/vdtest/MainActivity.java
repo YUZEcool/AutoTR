@@ -4256,10 +4256,11 @@ public class MainActivity extends Activity {
         try { stat = core == null ? "读取中…" : core.cacheStat(); } catch (Throwable ignored) {}
         new AlertDialog.Builder(this)
                 .setTitle("清除缓存？")
-                .setMessage("会清空整个缓存目录：log/ 运行日志、shot/ 截图、\n"
-                        + "maps/ 地图标定、guide/ 课表图，以及其它临时文件。\n"
+                .setMessage("会把整个缓存目录清空：log/ 运行日志、shot/ 截图、\n"
+                        + "maps/ 地图标定、guide/ 课表图、旧版留下的模板目录，全部删掉。\n"
+                        + "只留 AutoTR 这个目录本身和挡住相册的隐藏标记。\n"
                         + "清完 7 天自动清理的倒计时会重新开始算。\n\n当前：" + stat
-                        + "\n\n模板、流程配置和 AutoTR 目录本身都会保留。")
+                        + "\n\n识图模板随安装包走、设置存在 App 里，都不在这个目录，清缓存不影响。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确认清除", (d, w) -> {
                     runBg(() -> {
@@ -4299,7 +4300,7 @@ public class MainActivity extends Activity {
                         + "\n\n会自动在里面建好 AutoTR 文件夹，日志和截图都存进去。"
                         + "\n\n同时会删掉旧目录：\n" + old
                         + "\n里面的全部日志和截图（缓存文件）。"
-                        + "\n\n模板、配置、识别资源、流程文件都不在旧目录里，不受影响。")
+                        + "\n\n识图模板、刀帐资料随安装包走，设置存在 App 里，都不在旧目录里，不受影响。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确认更改", (d, w) -> applyOutDir(root, why, old))
                 .show();
@@ -4672,8 +4673,8 @@ public class MainActivity extends Activity {
         card1.addView(dirRow);
 
         TextView dirNote = new TextView(this);
-        dirNote.setText("这个目录放运行日志和出错截图；点下面的「清除缓存」会把这里的日志、截图、"
-                + "多出来的临时目录一起删掉，模板和配置不受影响。");
+        dirNote.setText("这个目录就是缓存目录：运行日志、出错截图、地图标定、课表图都放这里。"
+                + "点「清除缓存」会把整个目录清空，识图模板和设置不放这里、不受影响。");
         dirNote.setTextSize(11);
         dirNote.setTextColor(C_SUB);
         dirNote.setLineSpacing(dp(3), 1f);
