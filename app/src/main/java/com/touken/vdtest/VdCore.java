@@ -442,8 +442,9 @@ public class VdCore {
      * 清空输出目录：
      *   log/、shot/ 整目录内容清空（递归，含子目录里的残留）
      *   目录根下散着的文件也删（日志、截图、临时文件），只留「流程.txt」
-     *   keepMaps=true（每 7 天自动清理）：只清 log/、shot/，maps/、swordbook/ 刀帐缓存、guide/ 课表一律不动
-     *   keepMaps=false（设置页手动清除）：maps/、swordbook/、guide/ 一起清，缓存目录清空
+     *   keepMaps=true（每 7 天自动清理）：只清 log/、shot/，maps/、guide/ 课表一律不动
+     *   keepMaps=false（设置页手动清除）：maps/、guide/ 一起清，缓存目录清空
+     *   刀帐名单和卡图全在安装包里，不占缓存目录
      * 保留：模板/、模板底图/、流程.txt
      * 清完把「还剩下什么」原样带回日志，用户能直接看出哪些是保留下来的。
      */
@@ -456,7 +457,7 @@ public class VdCore {
                     + "m=$(find \"$D/shot\" -type f 2>/dev/null | wc -l); "
                     + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
                     + "rm -rf \"$D/log\"/* \"$D/shot\"/* 2>/dev/null; "
-                    + (keepMaps ? "" : "rm -rf \"$D/maps\" \"$D/swordbook\" \"$D/guide\" 2>/dev/null; ")
+                    + (keepMaps ? "" : "rm -rf \"$D/maps\" \"$D/guide\" 2>/dev/null; ")
                     + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' -delete 2>/dev/null; "
                     + "left=$(ls -1A \"$D\" 2>/dev/null | tr '\\n' '|'); "
                     + "echo \"CLEANED:$n:$m:$sz:$left\"";
@@ -490,11 +491,11 @@ public class VdCore {
             /* 只数「缓存」：log/、shot/、maps/ 里的文件，加上目录根下散着的文件（流程.txt 是配置，不算）。
                模板/、模板底图/ 是资源，压根不进这几个目录，所以自然不会被算进来。 */
             String cmd = "D='" + OUT_DIR + "'; "
-                    + "n=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" \"$D/swordbook\" \"$D/guide\" -type f 2>/dev/null; "
+                    + "n=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" \"$D/guide\" -type f 2>/dev/null; "
                     + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' 2>/dev/null; } | wc -l); "
-                    + "m=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" \"$D/swordbook\" -type f -name '*.png' 2>/dev/null; "
+                    + "m=$( { find \"$D/log\" \"$D/shot\" \"$D/maps\" -type f -name '*.png' 2>/dev/null; "
                     + "find \"$D\" -maxdepth 1 -type f -name '*.png' 2>/dev/null; } | wc -l); "
-                    + "sz=$({ du -sk \"$D/log\" \"$D/shot\" \"$D/maps\" \"$D/swordbook\" \"$D/guide\" 2>/dev/null; "
+                    + "sz=$({ du -sk \"$D/log\" \"$D/shot\" \"$D/maps\" \"$D/guide\" 2>/dev/null; "
                     + "find \"$D\" -maxdepth 1 -type f ! -name '流程.txt' -exec du -sk {} + 2>/dev/null; } "
                     + "| awk '{a+=$1} END{print a+0}'); "
                     + "echo \"STAT:$n:$m:$sz\"";

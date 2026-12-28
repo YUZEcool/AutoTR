@@ -292,6 +292,7 @@ public class MainActivity extends Activity {
 
         VdService.logS("界面已连接常驻服务");
         try { hideImagesFromGallery(); } catch (Throwable ignored) {}
+        try { purgeCachedSwordImgs(); } catch (Throwable ignored) {}   /* 旧版本留的刀帐副本，开机就清掉 */
         try { ensureKeihyoDaily(); } catch (Throwable ignored) {}
         VdService.logS("机型 " + Build.MANUFACTURER + " " + Build.MODEL + " ｜ Android " + Build.VERSION.RELEASE);
         VdService.logS("缓存目录 " + VdCore.OUT_DIR);
@@ -4254,7 +4255,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("清除缓存？")
                 .setMessage("会清空整个缓存目录：log/ 运行日志、shot/ 截图、\n"
-                        + "maps/ 地图标定、swordbook/ 刀帐缓存（含立绘卡）、guide/ 课表图，以及其它临时文件。\n"
+                        + "maps/ 地图标定、guide/ 课表图，以及其它临时文件。\n"
                         + "清完 7 天自动清理的倒计时会重新开始算。\n\n当前：" + stat
                         + "\n\n模板、流程配置和 AutoTR 目录本身都会保留。")
                 .setNegativeButton("取消", null)
@@ -5521,12 +5522,7 @@ public class MainActivity extends Activity {
     private static final String SW_KINDS = "短刀,胁差,打刀,太刀,大太刀,枪,薙刀,剑";
 
     private File swordDir() { return new File(VdCore.OUT_DIR, "swordbook"); }
-    private File swordImgDir() { return new File(swordDir(), "img"); }
-    private File swordListFile() { return new File(swordDir(), "list.txt"); }
-    private File swordThumb(int no) { return swordThumb(no, false); }
-    private File swordThumb(int no, boolean kiwa) {
-        return new File(swordImgDir(), String.format("%03d", no % 10000) + (kiwa ? "_k" : "") + ".jpg");
-    }
+    /* 名单和卡图都只在安装包里，输出目录下不再有 swordbook/，这里只留删除旧目录用的路径 */
 
     /** App 里所有的图（内置卡图、缓存图、截图、地图预设）都不该出现在相册 */
     private void hideImagesFromGallery() {
@@ -5535,11 +5531,6 @@ public class MainActivity extends Activity {
         File nmRoot = new File(root, ".nomedia");
         boolean fresh = !nmRoot.exists();
         if (fresh) { try { new java.io.FileOutputStream(nmRoot).close(); } catch (Throwable ignored) {} }
-        /* 刀帐 img 子目录再放一份，防有些相册按子目录索引 */
-        File imgDir = swordImgDir();
-        try { if (!imgDir.exists()) imgDir.mkdirs(); } catch (Throwable ignored) {}
-        File nmImg = new File(imgDir, ".nomedia");
-        if (!nmImg.exists()) { try { new java.io.FileOutputStream(nmImg).close(); } catch (Throwable ignored) {} }
         if (!fresh) return;         /* 标记补过一次就不再重扫，平时不打扰扫描器 */
         try {
             java.util.List<String> paths = new java.util.ArrayList<>();
@@ -5580,9 +5571,8 @@ public class MainActivity extends Activity {
         guideOverlay.setVisibility(View.VISIBLE);
         if (navBarView != null) navBarView.setVisibility(View.GONE);
         guideForceDark(WebSettings.FORCE_DARK_OFF);     /* 自己的页面不吃网页夜间化 */
-        seedAssetListOnce();          /* 本版内置名单优先，装新版自动换成本版这份 */
         swordEntries.clear();
-        loadSwordCache();
+        loadSwordCache();          /* 名单只读安装包，装新版天然生效 */
         showSwordHtml();
         hideImagesFromGallery();
         purgeCachedSwordImgs();
@@ -5625,7 +5615,7 @@ public class MainActivity extends Activity {
             String noTxt = swordNoText(e[0]);
             String fname = imgFileName(e);
             String imgName = "img/" + fname;
-            boolean has = swordAssetHas(fname) || new File(swordImgDir(), fname).exists();
+            boolean has = swordAssetHas(fname);
             cs.append("<div class='cd' data-no='").append(noTxt)
               .append("' data-nm='").append(esc(e[1]).toLowerCase())
               .append("' data-k='").append(esc(e[2]))
@@ -5720,54 +5710,12 @@ public class MainActivity extends Activity {
                 .replace("'", "&#39;").replace("\"", "&quot;");
     }
 
-    /* ---------------- 名单：读缓存 / 抓取 / 解析 ---------------- */
+    /* ---------------- 名单：只读安装包 ---------------- */
 
+    /** 名单全在安装包里：每次直接读 assets/swordbook/list.txt，不落盘、不读本地副本 */
     private void loadSwordCache() {
         swordEntries.clear();
-        File f = swordListFile();
-        if (!f.exists()) {
-            readAssetList();      /* 内置名单兜底：第一次进就按这份显示 */
-            return;
-        }
-        try {
-            java.io.BufferedReader r = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
-            String line;
-            while ((line = r.readLine()) != null) {
-                if (line.trim().isEmpty()) continue;
-                String[] p = line.split("\t", -1);
-                if (p.length < 5) continue;
-                swordEntries.add(new String[]{p[0], p[1], p[2], p[3], p[4],
-                        p.length > 5 ? p[5] : "0", p.length > 6 ? p[6] : ""});
-            }
-            r.close();
-            java.util.Collections.sort(swordEntries, (a, b) -> swordNoVal(a[0]) - swordNoVal(b[0]));
-        } catch (Throwable t) {
-            VdService.logS("刀帐：缓存读失败 " + t);
-        }
-    }
-
-    private void saveSwordCache() {
-        try {
-            File d = swordDir();
-            if (!d.exists()) d.mkdirs();
-            StringBuilder sb = new StringBuilder();
-            for (String[] e : swordEntries) {
-                sb.append(e[0]).append('\t').append(e[1]).append('\t').append(e[2])
-                        .append('\t').append(e[3]).append('\t').append(e[4])
-                        .append('\t').append(e.length > 5 ? e[5] : "0")
-                        .append('\t').append(e.length > 6 ? e[6] : "").append('\n');
-            }
-            File tmp = new File(d, "list.tmp");
-            java.io.FileOutputStream w = new java.io.FileOutputStream(tmp);
-            w.write(sb.toString().getBytes("UTF-8"));
-            w.close();
-            File f = swordListFile();
-            if (f.exists()) f.delete();
-            tmp.renameTo(f);
-        } catch (Throwable t) {
-            VdService.logS("刀帐：缓存写失败 " + t);
-        }
+        readAssetList();
     }
 
     /** 静默比对：打开刀帐页时先问服务器「有没有变」，没变就什么都不做 */
@@ -5860,15 +5808,6 @@ public class MainActivity extends Activity {
         return base + ".jpg";
     }
 
-    private void seedAssetListOnce() {
-        android.content.SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
-        if (SEED_VER.equals(sp.getString("sword_list_seed", ""))) return;
-        readAssetList();
-        sp.edit().putString("sword_list_seed", SEED_VER).apply();
-    }
-
-    private static final String SEED_VER = "v0.410";
-
     private void readAssetList() {
         try {
             java.io.InputStream in = getAssets().open("swordbook/list.txt");
@@ -5883,37 +5822,45 @@ public class MainActivity extends Activity {
             }
             r.close();
             java.util.Collections.sort(swordEntries, (a, b) -> swordNoVal(a[0]) - swordNoVal(b[0]));
-            saveSwordCache();
             VdService.logS("刀帐：内置名单已载入 " + swordEntries.size() + " 条");
         } catch (Throwable t) {
             VdService.logS("刀帐：内置名单读失败 " + t);
         }
     }
 
-    /** 卡图全在安装包里，缓存目录不留副本：与内置同名的旧副本清掉，省空间也不进相册 */
+    /** 刀帐名单和卡图全在安装包里：旧版本留在 AutoTR/swordbook/ 的名单副本和图片整目录删掉，之后不再创建 */
     private void purgeCachedSwordImgs() {
         new Thread(() -> {
-            File d = swordImgDir();
-            File[] fs = d.listFiles();
-            if (fs == null || fs.length == 0) return;
+            File d = swordDir();
+            if (!d.exists()) return;
             int n = 0;
             long bytes = 0;
-            for (File f : fs) {
-                if (!f.isFile()) continue;
-                String nm = f.getName();
-                if (nm.startsWith(".fail_")) { f.delete(); continue; }
-                if (!nm.toLowerCase(Locale.US).endsWith(".jpg")) continue;
-                if (!swordAssetHas(nm)) continue;      /* 只清与内置同名的副本，别的文件不动 */
-                bytes += f.length();
-                if (f.delete()) n++;
-            }
-            if (n > 0) VdService.logS("刀帐：清掉缓存目录里的内置图副本 "
-                    + n + " 张，" + (bytes / 1024) + " KB");
-            ui.post(() -> {
-                try { if (guideWeb != null) guideWeb.evaluateJavascript("swRefresh()", null); }
-                catch (Throwable ignored) {}
-            });
+            try {
+                java.io.File[] fs = d.listFiles();
+                if (fs != null) for (File f : fs) { bytes += sizeOf(f); n += countOf(f); }
+                deleteTree(d);
+            } catch (Throwable ignored) {}
+            if (n > 0) VdService.logS("刀帐：删掉旧版本留下的缓存副本 " + n + " 个文件，"
+                    + (bytes / 1024) + " KB");
         }).start();
+    }
+
+    private static long sizeOf(File f) {
+        if (f == null) return 0;
+        if (f.isFile()) return f.length();
+        File[] fs = f.listFiles();
+        long s = 0;
+        if (fs != null) for (File c : fs) s += sizeOf(c);
+        return s;
+    }
+
+    private static int countOf(File f) {
+        if (f == null) return 0;
+        if (f.isFile()) return 1;
+        File[] fs = f.listFiles();
+        int n = 0;
+        if (fs != null) for (File c : fs) n += countOf(c);
+        return n;
     }
 
     /**
@@ -6223,11 +6170,7 @@ public class MainActivity extends Activity {
                     String fname = p.substring(5);
                     if (fname.indexOf('/') >= 0 || fname.contains("..") || fname.isEmpty()) return null;
                     java.io.InputStream in = null;
-                    File own = new File(swordImgDir(), fname);
-                    if (own.exists() && own.length() > 0) in = new java.io.FileInputStream(own);  /* 手工补图优先 */
-                    if (in == null) {
-                        try { in = getAssets().open("swordbook/img/" + fname); } catch (Throwable ignored) {}
-                    }
+                    try { in = getAssets().open("swordbook/img/" + fname); } catch (Throwable ignored) {}
                     if (in == null) return new android.webkit.WebResourceResponse(
                             "image/jpeg", "UTF-8", new java.io.ByteArrayInputStream(new byte[0]));
                     return new android.webkit.WebResourceResponse("image/jpeg", "UTF-8", in);
