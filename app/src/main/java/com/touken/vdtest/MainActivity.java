@@ -14,11 +14,9 @@ import android.widget.PopupMenu;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
@@ -47,7 +45,6 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -62,7 +59,7 @@ import java.util.List;
  * AutoTR 控制台。虚拟屏活在 VdService 里，界面退到后台、锁屏都不影响。
  *
  * 三页：首页（状态与权限）/ 任务（挂机 + 日志）/ 设置（存储与清理）
- * 主分页：一键挂机 / 本丸台账 / 资料查询 / 日志
+ * 主分页：一键挂机 / 资源查询 / 资料查询 / 日志
  * 左列副分页：唤醒 / 日课 / 刷图 / 活动 / 刷花 / 搓糖
  */
 public class MainActivity extends Activity {
@@ -1558,7 +1555,7 @@ public class MainActivity extends Activity {
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setPadding(0, dp(12), 0, dp(6));
-        String[] mt = {"一键挂机", "本丸台账", "资料查询", "运行日志"};
+        String[] mt = {"一键挂机", "资源查询", "资料查询", "运行日志"};
         for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout col = new LinearLayout(this);
@@ -1597,9 +1594,9 @@ public class MainActivity extends Activity {
         SwipeBody body = new SwipeBody(this);
         body.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 本丸台账 / 2 资料查询 / 3 日志 */
+        /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 资源查询 / 2 资料查询 / 3 日志 */
         body.addView(pageHangup());
-        body.addView(pageLedger());
+        body.addView(pagePlaceholder("资源查询", "这里以后放账号资源：小判、四种锻造材、依頼札，\n以及刀剑和刀装的一览。"));
         body.addView(pageGuide());
         body.addView(pageLog());
         for (int i = 0; i < 4; i++) {
@@ -1802,7 +1799,7 @@ public class MainActivity extends Activity {
     private void switchMain(int idx, int slide, boolean anim) {
         curMain = idx;
         lastMainTab = idx;
-        String[] mt = {"一键挂机", "本丸台账", "资料查询", "运行日志"};
+        String[] mt = {"一键挂机", "资源查询", "资料查询", "运行日志"};
         for (int i = 0; i < 4; i++) {
             boolean on = i == idx;
             mainTabs[i].setText(mt[i]);
@@ -6303,315 +6300,6 @@ public class MainActivity extends Activity {
         String t = sp.getString("last_guide_title", "");
         lastGuideTv.setText(t.isEmpty() ? "还没打开过资料，点上面任意一项开始" : t);
         lastGuideTv.setTextColor(t.isEmpty() ? C_SUB : C_TEXT);
-    }
-
-    /* ======================= 本丸台账 ======================= */
-
-    private static final String[] LEDGER_CATS = {"all", "resource", "ticket", "currency", "sortie", "item"};
-    private static final String[] LEDGER_CAT_NAMES = {"全部", "資源", "札券", "貨幣", "出陣", "道具"};
-
-    private static class LedgerRow {
-        String id, jp, cn, cat, src;
-    }
-
-    private List<LedgerRow> ledgerRows;
-    private LinearLayout ledgerList;
-    private TextView ledgerFoot;
-    private TextView ledgerScan;
-    private String ledgerCat = "all";
-    private final TextView[] ledgerChips = new TextView[6];
-
-    /** 条目库只读 assets/items/list.txt，格式：id|日服原名|中文注|分类|数量来源 */
-    private void loadLedgerRows() {
-        List<LedgerRow> out = new ArrayList<>();
-        try (InputStream in = getAssets().open("items/list.txt")) {
-            BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"));
-            String line;
-            while ((line = br.readLine()) != null) {
-                line = line.trim();
-                if (line.isEmpty() || line.startsWith("#")) continue;
-                String[] p = line.split("\\|");
-                if (p.length < 4) continue;
-                LedgerRow r = new LedgerRow();
-                r.id = p[0].trim();
-                r.jp = p[1].trim();
-                r.cn = p[2].trim();
-                r.cat = p[3].trim();
-                r.src = p.length > 4 ? p[4].trim() : "";
-                out.add(r);
-            }
-            br.close();
-        } catch (Throwable t) {
-            VdService.logS("台账库读取失败：" + t);
-        }
-        ledgerRows = out;
-    }
-
-    private View pageLedger() {
-        if (ledgerRows == null) loadLedgerRows();
-
-        ScrollView sc = new ScrollView(this);
-        sc.setVerticalScrollBarEnabled(false);
-        sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setLayoutParams(new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
-
-        /* 标题 + 最近扫描 + 刷新 */
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable hg = new GradientDrawable();
-        hg.setColor(C_CARD);
-        hg.setCornerRadius(dp(14));
-        head.setBackground(hg);
-        head.setPadding(dp(14), dp(12), dp(14), dp(12));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        hlp.setMargins(0, 0, 0, dp(10));
-        head.setLayoutParams(hlp);
-
-        LinearLayout trow = new LinearLayout(this);
-        trow.setOrientation(LinearLayout.HORIZONTAL);
-        trow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("本丸台账");
-        title.setTextSize(18);
-        title.setTypeface(null, Typeface.BOLD);
-        title.setTextColor(C_TITLE);
-        trow.addView(title);
-        TextView en = new TextView(this);
-        en.setText("HONMARU LEDGER");
-        en.setTextSize(10);
-        en.setTextColor(C_SUB);
-        en.setPadding(dp(8), dp(2), 0, 0);
-        trow.addView(en);
-        View sp = new View(this);
-        trow.addView(sp, new LinearLayout.LayoutParams(0, dp(1), 1f));
-        TextView btnRefresh = new TextView(this);
-        btnRefresh.setText("刷新");
-        btnRefresh.setTextSize(12);
-        btnRefresh.setTextColor(C_MAIN);
-        btnRefresh.setPadding(dp(14), dp(5), dp(14), dp(5));
-        GradientDrawable rb = new GradientDrawable();
-        rb.setColor(0x00000000);
-        rb.setCornerRadius(dp(14));
-        rb.setStroke(dp(1), C_MAIN);
-        btnRefresh.setBackground(rb);
-        btnRefresh.setOnClickListener(v -> toast("台账还没接入扫描，等截图标定好再刷新"));
-        trow.addView(btnRefresh);
-        head.addView(trow);
-
-        LinearLayout mrow = new LinearLayout(this);
-        mrow.setOrientation(LinearLayout.HORIZONTAL);
-        mrow.setGravity(Gravity.CENTER_VERTICAL);
-        mrow.setPadding(0, dp(8), 0, 0);
-        View dot = new View(this);
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(6), dp(6));
-        dlp.setMargins(0, 0, dp(6), 0);
-        dot.setLayoutParams(dlp);
-        GradientDrawable dg = new GradientDrawable();
-        dg.setColor(C_WARN);
-        dg.setCornerRadius(dp(3));
-        dot.setBackground(dg);
-        mrow.addView(dot);
-        ledgerScan = new TextView(this);
-        ledgerScan.setText("最近扫描 未扫描");
-        ledgerScan.setTextSize(12);
-        ledgerScan.setTextColor(C_SUB);
-        mrow.addView(ledgerScan);
-        head.addView(mrow);
-        root.addView(head);
-
-        /* 分类栏 */
-        HorizontalScrollView hs = new HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        LinearLayout chips = new LinearLayout(this);
-        chips.setOrientation(LinearLayout.HORIZONTAL);
-        chips.setPadding(0, 0, 0, dp(8));
-        for (int i = 0; i < LEDGER_CATS.length; i++) {
-            final String cat = LEDGER_CATS[i];
-            TextView chip = new TextView(this);
-            chip.setText(LEDGER_CAT_NAMES[i]);
-            chip.setTextSize(12);
-            chip.setPadding(dp(12), dp(5), dp(12), dp(5));
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            clp.setMargins(0, 0, dp(6), 0);
-            chip.setLayoutParams(clp);
-            chip.setOnClickListener(v -> {
-                ledgerCat = cat;
-                paintLedgerChips();
-                renderLedger();
-            });
-            ledgerChips[i] = chip;
-            chips.addView(chip);
-        }
-        hs.addView(chips);
-        root.addView(hs);
-
-        /* 表头 */
-        LinearLayout th = new LinearLayout(this);
-        th.setOrientation(LinearLayout.HORIZONTAL);
-        th.setPadding(dp(14), 0, dp(14), dp(6));
-        TextView h1 = new TextView(this);
-        h1.setText("名称");
-        h1.setTextSize(11);
-        h1.setTextColor(C_SUB);
-        h1.setLayoutParams(new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        th.addView(h1);
-        TextView h2 = new TextView(this);
-        h2.setText("数量");
-        h2.setTextSize(11);
-        h2.setTextColor(C_SUB);
-        h2.setGravity(Gravity.END);
-        h2.setLayoutParams(new LinearLayout.LayoutParams(dp(92),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        th.addView(h2);
-        TextView h3 = new TextView(this);
-        h3.setText("状态");
-        h3.setTextSize(11);
-        h3.setTextColor(C_SUB);
-        h3.setGravity(Gravity.END);
-        h3.setLayoutParams(new LinearLayout.LayoutParams(dp(52),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        th.addView(h3);
-        root.addView(th);
-
-        ledgerList = new LinearLayout(this);
-        ledgerList.setOrientation(LinearLayout.VERTICAL);
-        root.addView(ledgerList);
-
-        ledgerFoot = new TextView(this);
-        ledgerFoot.setTextSize(11);
-        ledgerFoot.setTextColor(C_SUB);
-        ledgerFoot.setGravity(Gravity.CENTER);
-        ledgerFoot.setPadding(0, dp(4), 0, dp(10));
-        root.addView(ledgerFoot);
-
-        sc.addView(root);
-
-        paintLedgerChips();
-        renderLedger();
-        return sc;
-    }
-
-    private void paintLedgerChips() {
-        for (int i = 0; i < LEDGER_CATS.length; i++) {
-            TextView chip = ledgerChips[i];
-            if (chip == null) continue;
-            boolean on = LEDGER_CATS[i].equals(ledgerCat);
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(12));
-            g.setColor(on ? C_MAIN : C_SOFT);
-            chip.setBackground(g);
-            chip.setTextColor(on ? Theme.onPrimary() : C_SUB);
-        }
-    }
-
-    private void renderLedger() {
-        if (ledgerList == null) return;
-        ledgerList.removeAllViews();
-        int shown = 0, read = 0, unknown = 0;
-        for (LedgerRow r : ledgerRows) {
-            if (!"all".equals(ledgerCat) && !r.cat.equals(ledgerCat)) continue;
-            shown++;
-            ledgerList.addView(ledgerRowView(r));
-        }
-        if (shown == 0) ledgerList.addView(subNote("该分类暂无条目"));
-        if (ledgerFoot != null) {
-            ledgerFoot.setText("共 " + shown + " 项 · 已读 " + read + " · 待读 " + (shown - read - unknown)
-                    + " · 未识别 " + unknown);
-        }
-    }
-
-    private View ledgerRowView(LedgerRow r) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(C_CARD);
-        g.setCornerRadius(dp(12));
-        row.setBackground(g);
-        row.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, 0, 0, dp(8));
-        row.setLayoutParams(lp);
-
-        /* 图标：有 assets/items/img/<id>.png 就用，没有先放问号，不画假图标 */
-        FrameLayout box = new FrameLayout(this);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(38), dp(38));
-        blp.setMargins(0, 0, dp(12), 0);
-        box.setLayoutParams(blp);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(C_SOFT);
-        bg.setCornerRadius(dp(9));
-        box.setBackground(bg);
-        boolean hasIcon = false;
-        try {
-            getAssets().open("items/img/" + r.id + ".png").close();
-            hasIcon = true;
-        } catch (Throwable ignore) { }
-        if (hasIcon) {
-            ImageView iv = new ImageView(this);
-            iv.setScaleType(ImageView.ScaleType.FIT_XY);
-            try {
-                InputStream in = getAssets().open("items/img/" + r.id + ".png");
-                iv.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in));
-                in.close();
-            } catch (Throwable ignore) { }
-            box.addView(iv, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        } else {
-            TextView q = new TextView(this);
-            q.setText("?");
-            q.setTextSize(15);
-            q.setTextColor(C_SUB);
-            q.setGravity(Gravity.CENTER);
-            box.addView(q, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        }
-        row.addView(box);
-
-        LinearLayout nm = new LinearLayout(this);
-        nm.setOrientation(LinearLayout.VERTICAL);
-        nm.setLayoutParams(new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView jp = new TextView(this);
-        jp.setText(r.jp);
-        jp.setTextSize(14);
-        jp.setTextColor(C_TITLE);
-        nm.addView(jp);
-        TextView cn = new TextView(this);
-        cn.setText(r.cn);
-        cn.setTextSize(11);
-        cn.setTextColor(C_SUB);
-        cn.setPadding(0, dp(2), 0, 0);
-        nm.addView(cn);
-        row.addView(nm);
-
-        TextView num = new TextView(this);
-        num.setText("未采集");
-        num.setTextSize(12);
-        num.setTextColor(C_WARN);
-        num.setGravity(Gravity.END);
-        num.setLayoutParams(new LinearLayout.LayoutParams(dp(92),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        row.addView(num);
-
-        TextView st = new TextView(this);
-        st.setText("待读");
-        st.setTextSize(11);
-        st.setTextColor(C_SUB);
-        st.setGravity(Gravity.END);
-        st.setLayoutParams(new LinearLayout.LayoutParams(dp(52),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        row.addView(st);
-        return row;
     }
 
     private View pagePlaceholder(String title, String note) {
