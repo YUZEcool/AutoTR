@@ -812,7 +812,7 @@ public class Ledger {
         return (float) (num / den);
     }
 
-    static final float[] ICON_SCALES = {0.9f, 1.05f, 1.2f};
+    static final float[] ICON_SCALES = {0.95f, 1.0f, 1.05f, 1.12f, 1.2f};
     /** 这一屏里最靠上的「所持」框 y（基准坐标），用来判「是不是上一屏滚上来的重影」 */
     static int MIN_CHIP_Y = Integer.MAX_VALUE;
     /** 六项各自「图标最像的那一处」：{区域原x, 区域原y, 偏移x, 偏移y, 模板宽, 模板高} */
