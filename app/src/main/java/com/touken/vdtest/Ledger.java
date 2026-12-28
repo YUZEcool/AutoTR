@@ -478,6 +478,20 @@ public class Ledger {
             f.recycle();
 
             /* ④ 目録 → 所持道具 → 所持小判 */
+            {
+                Bitmap chk = grab(core);
+                boolean cleanNow = cleanHome(core, chk);
+                if (chk != null) chk.recycle();
+                if (!cleanNow) {
+                    log("⚠ 点目録之前发现本丸还被面板盖着 → 先收面板（不然这一下会点到面板里的「設定」）");
+                    if (!closePanels(core)) {
+                        bad++;
+                        hint = "屏幕上压着面板没关掉，这轮先不动，请手动回到本丸再刷新";
+                        log("✗ 收不掉面板 → 这轮不点目録，免得点到設定");
+                        return false;
+                    }
+                }
+            }
             boolean menuOk = tapAndChange(core, MENU_X, MENU_Y, "目録");
             if (!menuOk) {
                 bad++;
@@ -1196,10 +1210,38 @@ public class Ledger {
                 if (b2 != null) b2.recycle();
                 if (b3 != null) b3.recycle();
                 if (pd >= 4.5f) {
-                    bottom = true;
                     log("· 六种手势都推不动，反向一拖却拉动（差 " + String.format(Locale.US, "%.1f", pd)
-                            + "）→ 确认到列表底了，这一页就这些");
-                    break;
+                            + "）→ 输入是通的，再从上方往前推两次确认");
+                    boolean fwd = false;
+                    for (int k = 0; k < 2 && !fwd; k++) {
+                        Bitmap b4 = grab(core);
+                        int wx = (int) Math.round(0.47 * core.curWidth());
+                        int y1 = (int) Math.round((k == 0 ? 0.55 : 0.45) * h);
+                        int y2 = (int) Math.round((k == 0 ? 0.25 : 0.16) * h);
+                        core.swipeAt(wx, y1, wx, y2, 600);
+                        sleep(1000);
+                        Bitmap b5 = grab(core);
+                        float fd = frameDiff(b4, b5);
+                        if (b4 != null) b4.recycle();
+                        if (b5 != null) b5.recycle();
+                        log("· 从上方往前推第 " + (k + 1) + " 次：画面变化 " + String.format(Locale.US, "%.1f", fd));
+                        if (fd >= 4.5f) fwd = true;
+                    }
+                    if (!fwd) {
+                        bottom = true;
+                        log("· 输入是通的（反向能拖），往前怎么推都不动 → 这确实是列表底");
+                        break;
+                    }
+                    Bitmap b6 = grab(core);
+                    if (b6 != null) {
+                        readCardScreen(c, b6, items, seen, incomplete, dupY);
+                        log("· 反向试探后又往前推动了 → 还没到底，继续（已认到 "
+                                + seenCount(seen) + "/" + items.length + " 项）");
+                        if (seenCount(seen) < items.length) shot(core, b6, tsKey, t + 1);
+                        b6.recycle();
+                    }
+                    noMove = 0;
+                    continue;
                 }
                 stuck++;
                 log("· 正反两个方向都滑不动（差 " + String.format(Locale.US, "%.1f", pd)
@@ -1524,7 +1566,31 @@ public class Ledger {
      */
     static boolean cleanHome(VdCore core, Bitmap f) {
         if (f == null) return false;
+        /* 面板一压上来，资源位就是一片亮白（日志里那种「大块亮底」）；先看这个，再看有没有数字的墨 */
+        for (int i = 0; i < 4; i++) if (covered(f, WIN_RES[i])) return false;
         return hasInk(f, WIN_RES[0]) || hasInk(f, WIN_RES[1]) || hasInk(f, WIN_RES[3]);
+    }
+
+    /** 这个窗口是不是被亮白底盖住了（取平均亮度，>205 就当盖住了） */
+    static boolean covered(Bitmap f, int[] baseWin) {
+        int fw = f.getWidth(), fh = f.getHeight();
+        int x0 = (int) ((long) baseWin[0] * fw / BASE_W), x1 = (int) ((long) baseWin[1] * fw / BASE_W);
+        int y0 = (int) ((long) baseWin[2] * fh / BASE_H), y1 = (int) ((long) baseWin[3] * fh / BASE_H);
+        if (x1 <= x0 || y1 <= y0) return false;
+        int w = x1 - x0, h = y1 - y0;
+        if (w > 4000) return false;
+        int[] px = new int[w];
+        long sum = 0;
+        int n = 0;
+        for (int y = 0; y < h; y += 2) {
+            f.getPixels(px, 0, w, x0, y0 + y, w, 1);
+            for (int x = 0; x < w; x += 2) {
+                int c = px[x];
+                sum += (((c >> 16) & 0xFF) * 77 + ((c >> 8) & 0xFF) * 150 + (c & 0xFF) * 29) >> 8;
+                n++;
+            }
+        }
+        return n > 0 && sum / n > 205;
     }
 
     /** 关掉挡在屏幕上的面板：反复点右上角 ✕，直到顶栏资源位重新露出来 */
