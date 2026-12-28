@@ -516,6 +516,7 @@ public class Ledger {
                     boolean[] seen = new boolean[CARD.length];
                     boolean[] incomplete = {false};
                     boolean tabOk = false;
+                    int dupY = Integer.MAX_VALUE;   /* 比这个 y 更靠上的卡＝上一屏滚上来的重影 */
                     for (int t = 0; t < 3 && !tabOk; t++) {
                         Bitmap pos = grab(core);
                         if (pos == null) { log("✗ 找札页签第 " + (t + 1) + " 次没拿到画面"); continue; }
@@ -552,13 +553,17 @@ public class Ledger {
                             sleep(700);
                         }
                         Bitmap z = grab(core);
+                        int firstMinY = Integer.MAX_VALUE;
                         if (z != null) {
-                            readCardScreen(c, z, seen, incomplete);
+                            readCardScreen(c, z, seen, incomplete, Integer.MAX_VALUE);
+                            firstMinY = MIN_CHIP_Y;
                             z.recycle();
                         } else {
                             incomplete[0] = true;
                             log("✗ 回到列表顶端后没拿到画面");
                         }
+                        /* 往下滑以后上面那几张会带着半截滚回来，这些位置只当重影看，不参与判定 */
+                        dupY = firstMinY == Integer.MAX_VALUE ? Integer.MAX_VALUE : firstMinY + 24;
                     }
                     /* 认身份以后不再按「第几排＝第几项」套位置：
                        先认这是哪一张，再把它「所持」框右边的数字挂到那一项上 */
@@ -574,7 +579,7 @@ public class Ledger {
                             sleep(1100);
                             Bitmap z2 = grab(core);
                             if (z2 == null) { incomplete[0] = true; log("✗ 札页下滑后没拿到画面"); continue; }
-                            readCardScreen(c, z2, seen, incomplete);
+                            readCardScreen(c, z2, seen, incomplete, dupY);
                             z2.recycle();
                             log("· 下滑第 " + (t + 1) + " 次，已认到 " + seenCount(seen) + "/" + CARD.length + " 项");
                             if (seenCount(seen) == was && t >= 1) {
@@ -885,6 +890,8 @@ public class Ledger {
     }
 
     static final float[] ICON_SCALES = {0.9f, 1.05f, 1.2f};
+    /** 这一屏里最靠上的「所持」框 y（基准坐标），用来判「是不是上一屏滚上来的重影」 */
+    static int MIN_CHIP_Y = Integer.MAX_VALUE;
     /** 六项各自「图标最像的那一处」：{区域原x, 区域原y, 偏移x, 偏移y, 模板宽, 模板高} */
     static final int[][] ID_BOX = new int[CARD.length][6];
 
@@ -1136,16 +1143,22 @@ public class Ledger {
      * 读这一屏上的每张卡：先用图标认身份，再把「所持」框右边的数字挂到该项上。
      * 认不出身份、或数字读不出，都只记日志并把这一轮标成「没读全」，不硬猜、不套位置。
      */
-    static int readCardScreen(Context c, Bitmap f, boolean[] seen, boolean[] incomplete) {
+    static int readCardScreen(Context c, Bitmap f, boolean[] seen, boolean[] incomplete, int dupY) {
         List<int[]> cs = chips(f);
         logChips(cs);
         if (cs.isEmpty()) {
             log("✗ 这一屏没找到「所持」框");
             return 0;
         }
+        MIN_CHIP_Y = Integer.MAX_VALUE;
+        for (int[] ch : cs) if (ch[2] < MIN_CHIP_Y) MIN_CHIP_Y = ch[2];
         for (int[] ch : cs) {
             float[] sc = idScores(c, f, ch);
+            /* 往下滑以后，上面那几张会带着半截滚回来（图标顶到面板上沿），
+               这种位置上的卡前面那屏已经读过，认不准也不该算「没读全」 */
+            boolean dupZone = ch[2] < dupY;
             if (sc == null) {
+                if (dupZone) { log("· 框 (" + ch[0] + "," + ch[2] + ") 是刚才那屏滚上来的重影 → 跳过"); continue; }
                 incomplete[0] = true;
                 log("? 「所持」框 (" + ch[0] + "," + ch[2] + ") 上方认不出图标 → 这轮不落「未持有」");
                 continue;
@@ -1176,6 +1189,10 @@ public class Ledger {
                 }
             }
             if (!ok) {
+                if (dupZone) {
+                    log("· 框 (" + ch[0] + "," + ch[2] + ") 是刚才那屏滚上来的重影，认不准也不影响 → 跳过");
+                    continue;
+                }
                 incomplete[0] = true;
                 log("? 「所持」框 (" + ch[0] + "," + ch[2] + ") 认不准是哪一张（最好 "
                         + labelOf(key) + " " + String.format(Locale.US, "%.2f", sc[i1])
