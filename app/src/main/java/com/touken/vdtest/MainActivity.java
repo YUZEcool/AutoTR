@@ -59,7 +59,7 @@ import java.util.List;
  * AutoTR 控制台。虚拟屏活在 VdService 里，界面退到后台、锁屏都不影响。
  *
  * 三页：首页（状态与权限）/ 任务（挂机 + 日志）/ 设置（存储与清理）
- * 主分页：一键挂机 / 资源查询 / 资料查询 / 日志
+ * 主分页：一键挂机 / 本丸台账 / 资料查询 / 日志
  * 左列副分页：唤醒 / 日课 / 刷图 / 活动 / 刷花 / 搓糖
  */
 public class MainActivity extends Activity {
@@ -1555,7 +1555,7 @@ public class MainActivity extends Activity {
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setPadding(0, dp(12), 0, dp(6));
-        String[] mt = {"一键挂机", "资源查询", "资料查询", "运行日志"};
+        String[] mt = {"一键挂机", "本丸台账", "资料查询", "运行日志"};
         for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout col = new LinearLayout(this);
@@ -1594,9 +1594,9 @@ public class MainActivity extends Activity {
         SwipeBody body = new SwipeBody(this);
         body.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 资源查询 / 2 资料查询 / 3 日志 */
+        /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 本丸台账 / 2 资料查询 / 3 日志 */
         body.addView(pageHangup());
-        body.addView(pagePlaceholder("资源查询", "这里以后放账号资源：小判、四种锻造材、依頼札，\n以及刀剑和刀装的一览。"));
+        body.addView(pagePlaceholder("本丸台账", "这里以后放账号资源：小判、四种锻造材、依頼札，\n以及刀剑和刀装的一览。"));
         body.addView(pageGuide());
         body.addView(pageLog());
         for (int i = 0; i < 4; i++) {
@@ -1799,7 +1799,7 @@ public class MainActivity extends Activity {
     private void switchMain(int idx, int slide, boolean anim) {
         curMain = idx;
         lastMainTab = idx;
-        String[] mt = {"一键挂机", "资源查询", "资料查询", "运行日志"};
+        String[] mt = {"一键挂机", "本丸台账", "资料查询", "运行日志"};
         for (int i = 0; i < 4; i++) {
             boolean on = i == idx;
             mainTabs[i].setText(mt[i]);
