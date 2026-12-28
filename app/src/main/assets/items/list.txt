@@ -1,0 +1,9 @@
+# id|日服原名|中文注|分类|数量来源
+resource01|木炭|炭 · 鍛刀材|resource|本丸顶部第 1 格
+resource02|玉鋼|玉钢 · 鍛刀材|resource|本丸顶部第 2 格
+resource03|冷却材|冷却材 · 鍛刀材|resource|本丸顶部第 3 格
+resource04|砥石|砥石 · 鍛刀材|resource|本丸顶部第 4 格
+sortie01|通行手形|活动门票 · 上限 99|sortie|活动出阵框
+ticket01|依頼札|锻刀券 · 鍛刀页右上|ticket|鍛刀页右上
+ticket02|手伝い札|加速券 · 锻刀 / 手入|ticket|鍛刀页或手入页
+currency01|小判|游戏货币 · 景趣与轻装|currency|万屋→所持道具右上
