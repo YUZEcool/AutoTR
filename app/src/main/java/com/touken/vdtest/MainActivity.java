@@ -5255,28 +5255,29 @@ public class MainActivity extends Activity {
      * 只读页面里公开的图片地址，不碰跑图流程、不改任何跑图参数。
      */
 
-    /* 课表图放应用私有目录：系统媒体库压根扫不到，相册里永远不会出现 */
+    /* 课表图放缓存目录（跟着缓存一起清、月份更新就地覆盖）；靠 .nomedia 挡住相册 */
     private File keihyoDir() {
-        File d = new File(getFilesDir(), "guide");
+        File d = new File(VdCore.OUT_DIR, "guide");
         if (!d.exists()) d.mkdirs();
         return d;
     }
 
-    /** 旧版本把课表图放在 /storage/emulated/0/AutoTR/guide/ 里，会被相册收录；启动时挪走并让媒体库忘掉它 */
+    /** 确认缓存目录根上有 .nomedia：写图前先补，避免这一下把图漏进相册 */
+    private void ensureNoMedia() {
+        try {
+            File root = new File(VdCore.OUT_DIR);
+            if (!root.exists()) root.mkdirs();
+            File nm = new File(root, ".nomedia");
+            if (!nm.exists()) new java.io.FileOutputStream(nm).close();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 0.413 那一版把课表图挪进过应用私有目录，这里清掉那份残留，免得占空间 */
     private void purgeLegacyKeihyo() {
-        String[] olds = {VdCore.OUT_DIR + "/guide/keihyo.jpg", VdCore.OUT_DIR + "/guide/keihyo.tmp"};
+        String[] olds = {new File(new File(getFilesDir(), "guide"), "keihyo.jpg").getAbsolutePath(),
+                new File(new File(getFilesDir(), "guide"), "keihyo.tmp").getAbsolutePath()};
         for (String p : olds) {
-            try {
-                File f = new File(p);
-                if (!f.exists()) continue;
-                boolean gone = f.delete();
-                if (!gone && core != null) {
-                    core.sh("rm -f '" + p + "'");
-                }
-                /* 文件已经没了，再扫一次这块路径，媒体库里那条记录会被清掉 */
-                android.media.MediaScannerConnection.scanFile(
-                        getApplicationContext(), new String[]{p}, null, null);
-            } catch (Throwable ignored) {}
+            try { new File(p).delete(); } catch (Throwable ignored) {}
         }
     }
 
@@ -5357,6 +5358,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             boolean ok = false;
             String ym = "";
+            ensureNoMedia();      /* 落图之前先把相册开关按住 */
             try {
                 String html = httpGetText(GUIDE_SCHEDULE_PAGE);
                 String[] hit = parseLatestSchedule(html);
@@ -5508,7 +5510,8 @@ public class MainActivity extends Activity {
         refreshKeihyoRow();
         guideOverlay.setVisibility(View.VISIBLE);
         if (navBarView != null) navBarView.setVisibility(View.GONE);
-        /* 纯看图：整页只有这一张图，左右贴边、上下自由滑动、可双指放大；底色跟着主题。图走虚拟地址，由拦截器直接从私有目录读 */
+        /* 纯看图：整页只有这一张图，左右贴边、上下自由滑动、可双指放大；底色跟着主题 */
+        String dir = f.getParentFile() == null ? VdCore.OUT_DIR : f.getParentFile().getAbsolutePath();
         int viewerBg = Theme.dark ? 0xFF0B0A0B : 0xFFE9E6E7;
         String bgHex = String.format("#%06X", 0xFFFFFF & viewerBg);
         String html = "<html><head><meta name='viewport' content='width=device-width, "
@@ -5517,7 +5520,7 @@ public class MainActivity extends Activity {
                 + "img{display:block;width:100%;height:auto}"
                 + ".tip{color:" + (Theme.dark ? "#A2969B" : "#8A8386")
                 + ";font:14px/1.6 sans-serif;padding:24px 16px}</style></head>"
-                + "<body><img src='tr-keihyo.jpg' onerror=\"this.style.display='none';"
+                + "<body><img src='keihyo.jpg' onerror=\"this.style.display='none';"
                 + "document.getElementById('t').style.display='block';\">"
                 + "<div id='t' class='tip' style='display:none'>课表图没读出来，点右上「刷新」重新下载</div>"
                 + "</body></html>";
@@ -5529,7 +5532,7 @@ public class MainActivity extends Activity {
             guideWeb.getSettings().setAllowFileAccess(true);
             guideWeb.setBackgroundColor(viewerBg);
         } catch (Throwable ignored) {}
-        guideWeb.loadDataWithBaseURL(SW_BASE, html, "text/html", "UTF-8", null);   /* keihyo.jpg 走拦截器，不暴露 file 路径 */
+        guideWeb.loadDataWithBaseURL("file://" + dir + "/", html, "text/html", "UTF-8", null);
     }
 
     /* ======================= 刀帐一览：自有页面（全部读安装包内置资源，不联网） ======================= */
@@ -6203,17 +6206,6 @@ public class MainActivity extends Activity {
                     android.net.Uri u = req == null ? null : req.getUrl();
                     if (u == null || !"swordbook.local".equals(u.getHost())) return null;
                     String p = u.getPath();
-                    /* 最新课表：图在应用私有目录里，媒体库扫不到，这里直接读给 WebView */
-                    if (p != null && "/tr-keihyo.jpg".equals(p)) {
-                        java.io.File kf = new java.io.File(new java.io.File(getFilesDir(), "guide"),
-                                "keihyo.jpg");
-                        java.io.InputStream kin = null;
-                        try { if (kf.exists()) kin = new java.io.BufferedInputStream(
-                                new java.io.FileInputStream(kf)); } catch (Throwable ignored) {}
-                        if (kin == null) return new android.webkit.WebResourceResponse(
-                                "image/jpeg", "UTF-8", new java.io.ByteArrayInputStream(new byte[0]));
-                        return new android.webkit.WebResourceResponse("image/jpeg", "UTF-8", kin);
-                    }
                     if (p == null || !p.startsWith("/img/")) return null;
                     String fname = p.substring(5);
                     if (fname.indexOf('/') >= 0 || fname.contains("..") || fname.isEmpty()) return null;
