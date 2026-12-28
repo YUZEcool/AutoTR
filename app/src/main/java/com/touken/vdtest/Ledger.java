@@ -885,6 +885,8 @@ public class Ledger {
     }
 
     static final float[] ICON_SCALES = {0.9f, 1.05f, 1.2f};
+    /** 六项各自「图标最像的那一处」：{区域原x, 区域原y, 偏移x, 偏移y, 模板宽, 模板高} */
+    static final int[][] ID_BOX = new int[CARD.length][6];
 
     /**
      * 看「所持」框上方的道具图标，给出六张札各自的相似度（下标同 CARD）。
@@ -945,6 +947,13 @@ public class Ledger {
                         float s = nccAt(gray, rw, rh, t, tw, th, ox, oy, 2);
                         if (s > keyScore[ki]) {
                             keyScore[ki] = s;
+                            /* 记下这一项「最像的位置」，后面要按它去读牌面上的字 */
+                            ID_BOX[ki][0] = bx0;
+                            ID_BOX[ki][1] = by0;
+                            ID_BOX[ki][2] = ox;
+                            ID_BOX[ki][3] = oy;
+                            ID_BOX[ki][4] = tw;
+                            ID_BOX[ki][5] = th;
                             if (bestIdx < 0 || s > keyScore[bestIdx]) bestIdx = ki;
                             if (bestIdx == ki) { bestOx = ox; bestOy = oy; bestTw = tw; bestTh = th; bestTpl = t; }
                         }
@@ -970,6 +979,146 @@ public class Ledger {
     static int idxOf(String key) {
         for (int i = 0; i < CARD.length; i++) if (CARD[i][0].equals(key)) return i;
         return -1;
+    }
+
+    /* ============  第二重识别：读牌面上的字（依 还是 手）  ============ */
+
+    static String[] BANK_LABELS;
+    static final java.util.Map<Integer, Bitmap> BANK_ATLAS = new java.util.HashMap<>();
+    static final java.util.Map<Character, java.util.List<float[]>> CHAR_TPL = new java.util.HashMap<>();
+
+    static void loadBankLabels(Context c) {
+        if (BANK_LABELS != null) return;
+        try (InputStream in = c.getAssets().open("ledger/name/labels.txt")) {
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, "UTF-8"));
+            List<String> ls = new ArrayList<>();
+            String line;
+            while ((line = r.readLine()) != null) if (!line.isEmpty()) ls.add(line);
+            BANK_LABELS = ls.toArray(new String[0]);
+        } catch (Throwable e) {
+            log("读字库名表失败 " + e);
+            BANK_LABELS = new String[0];
+        }
+    }
+
+    /** 取一个字在字库里的全部模板（32x32，零均值单位化），只挑需要的字，不扫全库 */
+    static java.util.List<float[]> charTemplates(Context c, char ch) {
+        java.util.List<float[]> has = CHAR_TPL.get(ch);
+        if (has != null) return has;
+        loadBankLabels(c);
+        has = new ArrayList<>();
+        for (int i = 0; i < BANK_LABELS.length; i++) {
+            if (BANK_LABELS[i].charAt(0) != ch) continue;
+            int a = i / 1024, k = i % 1024;
+            Bitmap bmp = BANK_ATLAS.get(a);
+            try {
+                if (bmp == null) {
+                    try (InputStream in = c.getAssets().open("ledger/name/bank" + a + ".png")) {
+                        bmp = BitmapFactory.decodeStream(in);
+                    }
+                    if (bmp == null) continue;
+                    BANK_ATLAS.put(a, bmp);
+                }
+                int ox = (k % 32) * 32, oy = (k / 32) * 32;
+                float[] t = new float[1024];
+                int[] row = new int[32];
+                float m = 0;
+                for (int y = 0; y < 32; y++) {
+                    bmp.getPixels(row, 0, 32, ox, oy + y, 32, 1);
+                    for (int x = 0; x < 32; x++) {
+                        int p = row[x];
+                        t[y * 32 + x] = 0.299f * ((p >> 16) & 0xff) + 0.587f * ((p >> 8) & 0xff) + 0.114f * (p & 0xff);
+                        m += t[y * 32 + x];
+                    }
+                }
+                m /= 1024f;
+                float nrm = 0;
+                for (int j = 0; j < 1024; j++) { t[j] -= m; nrm += t[j] * t[j]; }
+                nrm = (float) Math.sqrt(nrm);
+                if (nrm < 1e-3f) continue;
+                for (int j = 0; j < 1024; j++) t[j] /= nrm;
+                has.add(t);
+            } catch (Throwable ignored) {
+            }
+        }
+        CHAR_TPL.put(ch, has);
+        return has;
+    }
+
+    /**
+     * 读「所持」框上方那块牌子上的第一枚字，给出候选字各自的分数。
+     * 木牌（依頼札 / 手伝い札）图形很像，这一步是第二重校验：依頼札首字是「依」、手伝い札是「手」。
+     */
+    static float[] firstGlyphScores(Context c, Bitmap f, int[] box, char[] cands) {
+        float[] out = new float[cands.length];
+        for (int i = 0; i < out.length; i++) out[i] = -1f;
+        if (box == null || box[4] <= 0 || box[5] <= 0) return out;
+        int fw = f.getWidth(), fh = f.getHeight();
+        double kx = fw / (double) BASE_W, ky = fh / (double) BASE_H;
+        /* 牌面上字的竖列：取图标范围的中上部 */
+        int gx0 = (int) Math.round((box[0] + box[2] + 0.26 * box[4]) * 1.0);
+        int gx1 = (int) Math.round((box[0] + box[2] + 0.72 * box[4]) * 1.0);
+        int gy0 = (int) Math.round((box[1] + box[3] + 0.05 * box[5]) * 1.0);
+        int gy1 = (int) Math.round((box[1] + box[3] + 0.34 * box[5]) * 1.0);
+        if (gx1 - gx0 < 10 || gy1 - gy0 < 10) return out;
+        int w = gx1 - gx0, h = gy1 - gy0;
+        int[] px = new int[w * h];
+        f.getPixels(px, 0, w, gx0, gy0, w, h);
+        float[] g = new float[w * h];
+        float mn = 255, mx = 0;
+        for (int i = 0; i < g.length; i++) {
+            int p = px[i];
+            g[i] = 0.299f * ((p >> 16) & 0xff) + 0.587f * ((p >> 8) & 0xff) + 0.114f * (p & 0xff);
+            if (g[i] < mn) mn = g[i];
+            if (g[i] > mx) mx = g[i];
+        }
+        float th = mn + 0.45f * (mx - mn);
+        /* 找最上面那一枚字（竖排逐字往下） */
+        int bestS = -1, bestE = -1, runS = -1;
+        for (int y = 0; y < h; y++) {
+            int cnt = 0;
+            for (int x = 0; x < w; x++) if (g[y * w + x] < th) cnt++;
+            boolean on = cnt >= 2;
+            if (on && runS < 0) runS = y;
+            if (!on && runS >= 0) {
+                if (y - runS >= 8) { bestS = runS; bestE = y; break; }
+                runS = -1;
+            }
+        }
+        if (bestS < 0) return out;
+        int cx0 = w, cx1 = 0;
+        for (int y = bestS; y < bestE; y++)
+            for (int x = 0; x < w; x++)
+                if (g[y * w + x] < th) { if (x < cx0) cx0 = x; if (x > cx1) cx1 = x; }
+        if (cx1 <= cx0) return out;
+        /* 裁紧后缩到 32x32 做单位向量 */
+        float[] q = new float[1024];
+        for (int y = 0; y < 32; y++) {
+            int sy = bestS + (int) ((bestE - bestS) * y / 32.0);
+            for (int x = 0; x < 32; x++) {
+                int sx2 = cx0 + (int) ((cx1 - cx0 + 1) * x / 32.0);
+                q[y * 32 + x] = 255f - g[sy * w + Math.min(w - 1, sx2)];
+            }
+        }
+        float m = 0;
+        for (float v : q) m += v;
+        m /= 1024f;
+        float nrm = 0;
+        for (int i = 0; i < 1024; i++) { q[i] -= m; nrm += q[i] * q[i]; }
+        nrm = (float) Math.sqrt(nrm);
+        if (nrm < 1e-3f) return out;
+        for (int i = 0; i < 1024; i++) q[i] /= nrm;
+        for (int i = 0; i < cands.length; i++) {
+            java.util.List<float[]> tpls = charTemplates(c, cands[i]);
+            float bs = -1f;
+            for (float[] t : tpls) {
+                float s = 0;
+                for (int j = 0; j < 1024; j++) s += q[j] * t[j];
+                if (s > bs) bs = s;
+            }
+            out[i] = bs;
+        }
+        return out;
     }
 
     static String labelOf(String key) {
@@ -1008,16 +1157,31 @@ public class Ledger {
             }
             String key = CARD[i1][0];
             float lead = sc[i1] - (i2 >= 0 ? sc[i2] : 0f);
-            /* 依頼札 和 手伝い札 都是木牌、图形很像，门槛放宽一点点，
-               再靠「同一屏里这两项互斥」把剩下的那张补上 */
+            /* 依頼札 和 手伝い札 都是木牌、图形很像：图形不足以定案时，
+               再读牌面上的首字（依 / 手）做第二重校验，两种识别都指向同一张才算认准 */
             boolean wooden = key.equals("irai") || key.equals("teden");
-            boolean ok = sc[i1] >= 0.45f && lead >= 0.06f;
-            if (!ok && wooden && sc[i1] >= 0.42f && lead >= 0.03f) ok = true;
+            String textSay = "";
+            boolean ok = sc[i1] >= 0.45f && lead >= 0.10f;
+            if (!ok && wooden && sc[i1] >= 0.40f) {
+                int ai = idxOf("irai"), ti = idxOf("teden");
+                int wi = sc[ai] >= sc[ti] ? ai : ti;
+                float[] gv = firstGlyphScores(c, f, ID_BOX[wi], new char[]{'依', '手'});
+                textSay = "依 " + String.format(Locale.US, "%.2f", gv[0]) + " / 手 " + String.format(Locale.US, "%.2f", gv[1]);
+                if (gv[0] >= 0.10f && gv[0] - gv[1] >= 0.05f) {
+                    if (key.equals("irai")) ok = true;
+                    else log("  牌面字说「依」、图形说「手」→ 两边不一致，这张不认");
+                } else if (gv[1] >= 0.10f && gv[1] - gv[0] >= 0.05f) {
+                    if (key.equals("teden")) ok = true;
+                    else log("  牌面字说「手」、图形说「依」→ 两边不一致，这张不认");
+                }
+            }
             if (!ok) {
                 incomplete[0] = true;
                 log("? 「所持」框 (" + ch[0] + "," + ch[2] + ") 认不准是哪一张（最好 "
                         + labelOf(key) + " " + String.format(Locale.US, "%.2f", sc[i1])
-                        + "，领先 " + String.format(Locale.US, "%.2f", lead) + "）→ 这轮不落「未持有」");
+                        + "，领先 " + String.format(Locale.US, "%.2f", lead)
+                        + (textSay.isEmpty() ? "" : "；牌面首字 " + textSay)
+                        + "）→ 这轮不落「未持有」");
                 continue;
             }
             int idx = idxOf(key);
