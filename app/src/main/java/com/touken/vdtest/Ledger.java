@@ -407,7 +407,7 @@ public class Ledger {
                     return false;
                 }
             }
-            Bitmap f = core.snapshot();
+            Bitmap f = grab(core);
             if (f == null) { log("拿不到画面 → 停手"); hint = "没拿到游戏画面，请先打开游戏"; return false; }
 
             /* ⓪ 屏幕上要是还挂着目録/所持道具的面板，先收干净：不然点目録会打到「設定」上 */
@@ -418,7 +418,7 @@ public class Ledger {
                     hint = "屏幕上还挂着面板（点 ✕ 没收掉），请手动回到「本丸」主界面再点刷新";
                     return false;
                 }
-                f = core.snapshot();
+                f = grab(core);
                 if (f == null) { log("拿不到画面 → 停手"); hint = "没拿到游戏画面，请先打开游戏"; return false; }
             }
 
@@ -469,14 +469,15 @@ public class Ledger {
             boolean menuOk = tapAndChange(core, MENU_X, MENU_Y, "目録");
             if (!menuOk) {
                 bad++;
-                log("✗ 目録点不开（可能点击偏了）→ 跳过札与小判");
-                hint = "点目録没反应（可能点击偏了），请手动回到本丸再刷新";
+                log("✗ 目録点两次画面都没动 → 不乱点，本轮到此为止");
+                hint = "点目録没反应：请确认游戏画面没被冻结（点一下屏幕让它重绘），再点刷新";
+                return false;
             }
             tapB(core, ITEMS_X, ITEMS_Y);
             sleep(1400);
             log("点了「所持道具」，开始读所持小判");
             {
-                Bitmap pk = core.snapshot();
+                Bitmap pk = grab(core);
                 boolean opened = pk != null && hasInk(pk, WIN_KOBAN);
                 if (pk != null) pk.recycle();
                 if (!opened) {
@@ -491,7 +492,7 @@ public class Ledger {
             String koban = null;
             for (int t = 0; t < 4 && koban == null; t++) {
                 if (t > 0) sleep(400);
-                Bitmap g2 = core.snapshot();
+                Bitmap g2 = grab(core);
                 if (g2 == null) { log("✗ 所持道具页第 " + (t + 1) + " 次没出画面"); continue; }
                 koban = readDigits(g2, WIN_KOBAN, false, "所持小判");
                 g2.recycle();
@@ -515,7 +516,7 @@ public class Ledger {
                     for (int t = 0; t < 2; t++) {
                         tapB(core, TAB_CARD_X, TAB_CARD_Y);
                         sleep(1200);
-                        z = core.snapshot();
+                        z = grab(core);
                         if (z == null) { log("✗ 札页第 " + (t + 1) + " 次没拿到画面"); continue; }
                         okZ = readCardRows(c, z, four);
                         z.recycle();
@@ -536,7 +537,7 @@ public class Ledger {
                                     (int) Math.round(sx * core.curWidth() / (double) BASE_W),
                                     (int) Math.round((0.56 * BASE_H) * core.curHeight() / (double) BASE_H), 520);
                             sleep(1100);
-                            Bitmap z2 = core.snapshot();
+                            Bitmap z2 = grab(core);
                             if (z2 == null) { log("✗ 札页下滑后没拿到画面"); continue; }
                             String[] two = {"irai", "teden"};
                             lastOk = readCardRowsLast(c, z2, two);
@@ -759,20 +760,43 @@ public class Ledger {
     }
 
     /** 点一下再看画面有没有变化；没变化就重点一次，两次都没动算点偏/没生效 */
-    static boolean tapAndChange(VdCore core, int bx, int by, String what) {
-        Bitmap before = core.snapshot();
-        for (int i = 0; i < 2; i++) {
-            tapB(core, bx, by);
-            sleep(i == 0 ? 1000 : 1200);
-            Bitmap after = core.snapshot();
-            float d = frameDiff(before, after);
-            if (before != null) before.recycle();
-            if (after != null) after.recycle();
-            log("点了「" + what + "」画面变化 " + String.format(Locale.US, "%.1f", d)
-                    + "（第 " + (i + 1) + " 次）");
-            if (d >= 4f) return true;
+    /**
+     * 拿一张「当前」的画面：先等虚拟屏吐新帧；画面静止不重绘时（比如本丸放着不动），
+     * ImageReader 里那帧会一直停在旧画面，这时候改用 screencap 现抓一帧。
+     */
+    static Bitmap grab(VdCore core) {
+        int f0 = core.frameCount();
+        Bitmap b = core.snapshot();
+        long t0 = System.currentTimeMillis();
+        while (System.currentTimeMillis() - t0 < 900 && core.frameCount() == f0) sleep(70);
+        if (core.frameCount() != f0) {
+            if (b != null) b.recycle();
+            return core.snapshot();
         }
-        return false;
+        if (b != null) b.recycle();
+        Bitmap d = core.snapshotDirect();
+        log("· 画面没有再重绘（帧计数没动），改用 screencap 现抓一帧");
+        return d != null ? d : core.snapshot();
+    }
+
+    static boolean tapAndChange(VdCore core, int bx, int by, String what) {
+        Bitmap before = grab(core);
+        try {
+            for (int i = 0; i < 2; i++) {
+                tapB(core, bx, by);
+                sleep(i == 0 ? 1000 : 1200);
+                Bitmap after = grab(core);
+                float d = frameDiff(before, after);
+                if (after != null) after.recycle();
+                log("点了「" + what + "」画面变化 " + String.format(Locale.US, "%.1f", d)
+                        + "（第 " + (i + 1) + " 次）");
+                if (d >= 4f) return true;
+                if (i == 0) log("  ↳ 画面没动，可能那一下没点准，再点一次");
+            }
+            return false;
+        } finally {
+            if (before != null) before.recycle();
+        }
     }
 
     static boolean atHome(VdCore core) {

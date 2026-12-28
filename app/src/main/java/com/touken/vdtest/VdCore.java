@@ -3,6 +3,7 @@ package com.touken.vdtest;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -588,6 +589,35 @@ public class VdCore {
     public int getDisplayId() { return displayId; }
 
     public int frameCount() { return frameCount; }
+
+    /**
+     * 现抓一帧（走 shell screencap）。
+     * 画面静止时这块虚拟屏不一定还吐帧，ImageReader 里那张 lastFrame 就会停在旧画面上；
+     * 需要「点完立刻看结果」的地方用它来兜底。
+     */
+    public Bitmap snapshotDirect() {
+        if (displayId < 0 || act == null) return snapshot();
+        File f = null;
+        try {
+            File dir = act.getExternalFilesDir(null);
+            if (dir == null) dir = act.getFilesDir();
+            f = new File(dir, "cap_now.png");
+            String r = sh("screencap -d " + displayId + " " + f.getAbsolutePath());
+            if (!r.startsWith("[0]") || !f.exists() || f.length() < 1024) return snapshot();
+            Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
+            if (b == null) return snapshot();
+            if (b.getWidth() != curW || b.getHeight() != curH) {
+                Bitmap sc = Bitmap.createScaledBitmap(b, curW, curH, true);
+                if (sc != b) b.recycle();
+                b = sc;
+            }
+            return b;
+        } catch (Throwable t) {
+            return snapshot();
+        } finally {
+            if (f != null && f.exists()) f.delete();
+        }
+    }
 
     public int curWidth() { return curW; }
 
