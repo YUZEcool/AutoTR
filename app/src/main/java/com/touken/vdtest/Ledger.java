@@ -1811,13 +1811,15 @@ public class Ledger {
         sb.append(lv.isEmpty() ? "???" : lv);
         sb.setSpan(new ForegroundColorSpan(Theme.title), v0, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         t.setText(sb);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(48));
+        /* 和台账行名同号（44），这一排不再比正文更粗更大 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(44));
         row.addView(t);
 
         View eye = new EyeView(a);
         LinearLayout.LayoutParams elp = lp(sx(56), sx(56));
         elp.leftMargin = sx(28);
         eye.setLayoutParams(elp);
+        press(eye);
         eye.setOnClickListener(v -> {
             if (sp(a).getString(K_NAME, "").isEmpty()) { toast("名字还没读到，先点「修改」输入一次"); return; }
             showName = !showName;
@@ -1826,9 +1828,10 @@ public class Ledger {
         row.addView(eye);
 
         TextView edit = chip(a, "修改", Theme.primaryD);
-        LinearLayout.LayoutParams xlp = lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(64));
+        LinearLayout.LayoutParams xlp = lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(76));
         xlp.leftMargin = sx(44);
         edit.setLayoutParams(xlp);
+        press(edit);
         edit.setOnClickListener(v -> askName(a));
         row.addView(edit);
 
@@ -1836,7 +1839,8 @@ public class Ledger {
         row.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
 
         TextView rf = chip(a, scanning ? "采集中…" : "刷新", Theme.primaryD);
-        rf.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(64)));
+        rf.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(76)));
+        press(rf);
         rf.setOnClickListener(v -> refresh(a));
         row.addView(rf);
         return row;
@@ -1948,13 +1952,41 @@ public class Ledger {
         return r;
     }
 
+    /**
+     * 按键反馈：按下 45ms 缩到 0.88、压暗到 0.85，松手 110ms 弹回 1.0，不做光环、不回弹过冲。
+     * 与「快捷选项」里那些按钮的反馈一致；只做视觉，不拦点击（返回 false 让 click 照常触发）。
+     */
+    static void press(final View v) {
+        v.setOnTouchListener((view, e) -> {
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    view.animate().cancel();
+                    view.setPivotX(view.getWidth() / 2f);
+                    view.setPivotY(view.getHeight() / 2f);
+                    view.animate().scaleX(0.88f).scaleY(0.88f).alpha(0.85f)
+                            .setDuration(45).start();
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    view.animate().cancel();
+                    view.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                            .setDuration(110)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                            .start();
+                    break;
+            }
+            return false;
+        });
+    }
+
     static TextView chip(Activity a, String s, int color) {
         TextView t = new TextView(a);
         t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(36));
+        /* 按钮文字和台账行名同号（44），高度按它留出上下余量 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(44));
         t.setTextColor(color);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(sx(26), 0, sx(26), 0);
+        t.setPadding(sx(32), 0, sx(32), 0);
         t.setBackground(round(Theme.card, sx(32), Math.max(1, sx(2)), color));
         return t;
     }
