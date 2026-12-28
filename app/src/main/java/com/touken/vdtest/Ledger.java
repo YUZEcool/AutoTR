@@ -1819,8 +1819,7 @@ public class Ledger {
         LinearLayout.LayoutParams elp = lp(sx(56), sx(56));
         elp.leftMargin = sx(28);
         eye.setLayoutParams(elp);
-        press(eye);
-        eye.setOnClickListener(v -> {
+        press(eye, () -> {
             if (sp(a).getString(K_NAME, "").isEmpty()) { toast("名字还没读到，先点「修改」输入一次"); return; }
             showName = !showName;
             populate();
@@ -1831,8 +1830,7 @@ public class Ledger {
         LinearLayout.LayoutParams xlp = lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(76));
         xlp.leftMargin = sx(44);
         edit.setLayoutParams(xlp);
-        press(edit);
-        edit.setOnClickListener(v -> askName(a));
+        press(edit, () -> askName(a));
         row.addView(edit);
 
         View sp0 = new View(a);
@@ -1840,8 +1838,7 @@ public class Ledger {
 
         TextView rf = chip(a, scanning ? "采集中…" : "刷新", Theme.primaryD);
         rf.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(76)));
-        press(rf);
-        rf.setOnClickListener(v -> refresh(a));
+        press(rf, () -> refresh(a));
         row.addView(rf);
         return row;
     }
@@ -1956,26 +1953,34 @@ public class Ledger {
      * 按键反馈：按下 45ms 缩到 0.88、压暗到 0.85，松手 110ms 弹回 1.0，不做光环、不回弹过冲。
      * 与「快捷选项」里那些按钮的反馈一致；只做视觉，不拦点击（返回 false 让 click 照常触发）。
      */
-    static void press(final View v) {
+    static void press(final View v, final Runnable act) {
         v.setOnTouchListener((view, e) -> {
             switch (e.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
                     view.animate().cancel();
                     view.setPivotX(view.getWidth() / 2f);
                     view.setPivotY(view.getHeight() / 2f);
-                    view.animate().scaleX(0.88f).scaleY(0.88f).alpha(0.85f)
-                            .setDuration(45).start();
+                    view.animate().scaleX(0.86f).scaleY(0.86f).alpha(0.78f)
+                            .setDuration(40).start();
                     break;
                 case android.view.MotionEvent.ACTION_UP:
                 case android.view.MotionEvent.ACTION_CANCEL:
                     view.animate().cancel();
                     view.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                            .setDuration(110)
+                            .setDuration(120)
                             .setInterpolator(new android.view.animation.DecelerateInterpolator())
                             .start();
                     break;
             }
             return false;
+        });
+        if (act == null) return;
+        /* 动作延后 130ms 再执行：以前一点就立刻弹窗/立刻换文案，按钮在动画演完之前就被盖住，
+           看着「按下去没反应」。先把压缩-回弹这一段演出来，再执行功能。 */
+        final Runnable fire = act::run;
+        v.setOnClickListener(view -> {
+            view.removeCallbacks(fire);
+            view.postDelayed(fire, 130);
         });
     }
 
