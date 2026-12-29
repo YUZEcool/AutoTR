@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -96,6 +97,15 @@ public class VdCore {
     private volatile Bitmap lastFrame;
     private long lastFrameAt = 0;
     private int frameCount = 0;
+
+    /* 取帧：上限 12fps（80ms 一帧）。之前是 5fps（200ms），预览一卡一卡，
+       判定拿到的帧最老可能 200ms —— 结算/过场/切页那一下就会按旧画面判。
+       两块缓冲轮换复用，避免每帧新建一张 14MB 位图（12fps 下等于 170MB/s 的分配）。
+       这里只改「多久取一帧、怎么复用」，判定的阈值、坐标、分支一律不动。 */
+    private static final int FRAME_MS = 80;
+    private final Object frameLock = new Object();
+    private Bitmap fbA, fbB;
+    private long capN = 0, capCostSum = 0, capCostMax = 0, capGapMax = 0, capStartAt = 0;
     private int curW = BASE_W, curH = BASE_H;
     private int curDpi = BASE_DPI;
 
@@ -289,31 +299,88 @@ public class VdCore {
         }
     }
 
-    /** 虚拟屏来了一帧：限速解码、缩放后交给界面预览 */
+    /** 虚拟屏来了一帧：限速解码（12fps 上限）、复用缓冲、缩放后交给界面预览 */
     private void onFrame(ImageReader r) {
         Image img = null;
         try {
             img = r.acquireLatestImage();
             if (img == null) return;
             long now = System.currentTimeMillis();
-            if (now - lastFrameAt < 200) { return; }   /* 5 fps 足够看 */
+            long gap = now - lastFrameAt;
+            if (gap < FRAME_MS) { return; }            /* 上限 12 fps */
             lastFrameAt = now;
-            Bitmap full = toBitmap(img);
-            if (full == null) return;
+            if (capStartAt == 0) capStartAt = now;
+
+            long t0 = System.nanoTime();
+            Bitmap target = nextTarget();
+            if (target == null) return;
+            if (!fill(target, img)) return;
             frameCount++;
 
-            /* 预览用 1/3 尺寸，省内存；截图仍用原始帧 */
+            long cost = (System.nanoTime() - t0) / 1000000L;
+            capN++;
+            capCostSum += cost;
+            if (cost > capCostMax) capCostMax = cost;
+            if (gap > capGapMax) capGapMax = gap;
+
+            /* 预览用 1/3 尺寸，省内存；截图与判定仍用原始帧 */
             int div = previewDiv;
             int pw = Math.max(1, curW / div), ph = Math.max(1, curH / div);
-            Bitmap small = Bitmap.createScaledBitmap(full, pw, ph, true);
-            if (lastFrame != null && !lastFrame.isRecycled() && lastFrame != full) lastFrame.recycle();
-            lastFrame = full;
+            Bitmap small = Bitmap.createScaledBitmap(target, pw, ph, true);
             if (preview != null) preview.frame(small);
             else small.recycle();
         } catch (Throwable ignored) {
         } finally {
             if (img != null) try { img.close(); } catch (Throwable ignored) {}
         }
+    }
+
+    /** 轮换取哪块缓冲：刚发布的那块不动，写另一块，消费者拿到的帧 80ms 内不会被覆盖 */
+    private Bitmap nextTarget() {
+        synchronized (frameLock) {
+            if (fbA == null || fbA.getWidth() != curW || fbA.getHeight() != curH) {
+                if (fbA != null) { fbA.recycle(); fbA = null; }
+                if (fbB != null) { fbB.recycle(); fbB = null; }
+                lastFrame = null;
+                fbA = Bitmap.createBitmap(curW, curH, Bitmap.Config.ARGB_8888);
+                fbB = Bitmap.createBitmap(curW, curH, Bitmap.Config.ARGB_8888);
+            }
+            return (lastFrame == fbA) ? fbB : fbA;
+        }
+    }
+
+    /** 把这一帧的像素灌进复用缓冲（写完整帧后才发布，外面看不到半张图） */
+    private boolean fill(Bitmap target, Image img) {
+        try {
+            Image.Plane plane = img.getPlanes()[0];
+            ByteBuffer buf = plane.getBuffer();
+            buf.rewind();
+            int pixelStride = plane.getPixelStride();
+            int rowStride = plane.getRowStride();
+            int rowPad = rowStride - pixelStride * curW;
+            if (rowPad == 0) {
+                target.copyPixelsFromBuffer(buf);
+            } else {
+                Bitmap full = toBitmap(img);
+                if (full == null) return false;
+                new Canvas(target).drawBitmap(full, 0, 0, null);
+                full.recycle();
+            }
+            synchronized (frameLock) { lastFrame = target; }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 取帧统计（给心跳日志看真实帧率，别靠感觉猜） */
+    public String frameStats() {
+        long n = capN;
+        if (n == 0 || capStartAt == 0) return "取帧：还没开始";
+        long span = Math.max(1, System.currentTimeMillis() - capStartAt);
+        String fps = String.format(java.util.Locale.US, "%.1f", n * 1000.0 / span);
+        long avg = capCostSum / n;
+        return "取帧 " + fps + "/s，转图均 " + avg + "ms 峰 " + capCostMax + "ms，帧间隔峰 " + capGapMax + "ms";
     }
 
     private Bitmap toBitmap(Image img) {
@@ -773,9 +840,11 @@ public class VdCore {
 
     /** 拿一份当前帧的副本（给 /shot 用） */
     public Bitmap snapshot() {
-        Bitmap b = lastFrame;
-        if (b == null || b.isRecycled()) return null;
-        try { return b.copy(Bitmap.Config.ARGB_8888, false); } catch (Throwable t) { return null; }
+        synchronized (frameLock) {
+            Bitmap b = lastFrame;
+            if (b == null || b.isRecycled()) return null;
+            try { return b.copy(Bitmap.Config.ARGB_8888, false); } catch (Throwable t) { return null; }
+        }
     }
 
     /** 真机主屏上是不是正弹着输入法（= 用户在打字）。有就一律不注入，免得把他的输入框顶掉 */

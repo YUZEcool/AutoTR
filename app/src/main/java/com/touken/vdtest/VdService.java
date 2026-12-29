@@ -1059,6 +1059,7 @@ public class VdService extends Service {
             int prev = -1, stall = 0;
             boolean bgSkipLogged = false;
             long lastDiag = 0, lastRevive = 0, lastFocusLog = 0, lastLightWake = 0, lastFocusCheck = 0;
+            long lastFrameStat = 0;
             int noFocus = 0;
             while (running) {
                 try { Thread.sleep(5000); } catch (Throwable ignored) {}
@@ -1076,6 +1077,11 @@ public class VdService extends Service {
                 else if (delta == 0) { state += "（5 秒无新帧！）"; stall++; }
                 else { state += "（+" + delta + "）"; stall = 0; STALLED = false; }
                 log("心跳 " + state);
+                /* 每 30 秒补一行取帧统计：真实帧率、转图耗时、帧间隔峰值（判断有没有被拖慢） */
+                if (System.currentTimeMillis() - lastFrameStat > 30000) {
+                    lastFrameStat = System.currentTimeMillis();
+                    log("   " + core.frameStats());
+                }
 
                 /* 轻唤醒：只唤醒虚拟屏，不等 30 秒的大补救。虚拟屏如果真有了自己的电源组，
                    主屏熄屏/锁屏时它会单独睡过去，帧就断在这里；这条保证它每次都能自己起来。 */
