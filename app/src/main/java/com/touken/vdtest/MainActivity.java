@@ -3224,6 +3224,60 @@ public class MainActivity extends Activity {
         p.addView(subNote("左侧「开始唤醒」的勾选是总开关：勾上=开始任务时由本 App 去碰游戏；"
                 + "不勾=游戏由你自己开好，App 只按当前画面接着干。"));
 
+        /* 卡片零：区服（暂时只做显示，不允许更改；默认日服） */
+        LinearLayout c0 = subCard();
+        c0.addView(cardTitle("区服"));
+        String[] srvName = {"日服", "国服"};
+        for (int i = 0; i < 2; i++) {
+            boolean on = (i == 0);           /* 默认选中日服，现在不允许改 */
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(2), dp(11), dp(2), dp(11));
+
+            WakeDot dot = new WakeDot();
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(21), dp(21));
+            dlp.gravity = Gravity.CENTER_VERTICAL;
+            dot.setLayoutParams(dlp);
+            dot.setClickable(false);
+            dot.setOn(on);
+
+            TextView name = new TextView(this);
+            name.setText(srvName[i]);
+            name.setTextSize(13);
+            name.setIncludeFontPadding(false);
+            name.setTextColor(on ? C_MAIN_D : Theme.c(0xFF6B666A));
+            name.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            nlp.setMargins(dp(9), 0, 0, 0);
+            name.setLayoutParams(nlp);
+
+            row.addView(dot);
+            row.addView(name);
+            if (!on) {
+                TextView tag = new TextView(this);
+                tag.setText("未开放");
+                tag.setTextSize(11);
+                tag.setTextColor(C_SUB);
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                tlp.setMargins(dp(8), 0, 0, 0);
+                tag.setLayoutParams(tlp);
+                row.addView(tag);
+            }
+            c0.addView(row);                  /* 不给点击事件：现在不允许切换 */
+        }
+
+        TextView srvHelp = new TextView(this);
+        srvHelp.setText("目前只能匹配日服，国服暂未开发。");
+        srvHelp.setTextSize(11);
+        srvHelp.setTextColor(C_SUB);
+        srvHelp.setLineSpacing(dp(4), 1f);
+        srvHelp.setPadding(0, dp(8), 0, 0);
+        c0.addView(srvHelp);
+        p.addView(c0);
+
         /* 卡片一：唤醒方式（二选一） */
         LinearLayout c1 = subCard();
         c1.addView(cardTitle("唤醒方式"));
