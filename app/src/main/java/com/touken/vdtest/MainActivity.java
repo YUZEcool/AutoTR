@@ -3257,7 +3257,7 @@ public class MainActivity extends Activity {
             row.addView(name);
             if (!on) {
                 TextView tag = new TextView(this);
-                tag.setText("未开放");
+                tag.setText("未开发");
                 tag.setTextSize(11);
                 tag.setTextColor(C_SUB);
                 LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
