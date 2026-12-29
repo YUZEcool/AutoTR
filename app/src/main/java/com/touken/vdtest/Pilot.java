@@ -29,7 +29,7 @@ public class Pilot {
     public static volatile boolean running = false;
     private static final int S = 4;
     private static final double TH = 0.80;
-    /** 勾选页：下标 1~7 对应「开始唤醒 / 部队出阵 / 限时活动 / 战场演练 / 远征内番 / 奖励领取 / 实时状态」 */
+    /** 勾选页：下标 1~7 对应「开始唤醒 / 部队出阵 / 限时活动 / 战场演练 / 远征内番 / 报酬领取 / 实时状态」 */
     public static final boolean[] CHK = new boolean[8];
     /** 时代选择页的页面名（用右下「決定」按钮认）。到这一页要先校正「合戦場/催物」和「過去/異去」两个开关 */
     public static final String ERA_PAGE = "決定";
@@ -426,7 +426,7 @@ public class Pilot {
         battleSeen = 0;
         ptNodes.setLength(0);
         ROUND_DONE = 0;
-        String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "奖励领取", "实时状态", "本丸资产"};
+        String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "报酬领取", "实时状态", "本丸资产"};
         StringBuilder ck = new StringBuilder();
         for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
         dt(cb, "勾选页：" + (ck.length() == 0 ? "一个都没勾" : ck.toString())

@@ -2423,7 +2423,7 @@ public class MainActivity extends Activity {
             subBoxes[i] = null;
         }
         String[] names = {"开始唤醒", "部队出阵", "限时活动", "战场演练",
-                "远征内番", "奖励领取", "实时状态", "本丸资产"};
+                "远征内番", "报酬领取", "实时状态", "本丸资产"};
         java.util.List<Integer> pages = cfgPages();
         for (int k = 0; k < pages.size(); k++) {
             final int idx = pages.get(k);
@@ -2555,7 +2555,7 @@ public class MainActivity extends Activity {
 
     /** 任务页各分页的名字，顺序即分页序号 0~7 */
     private static final String[] PAGE_NAMES = {"开始唤醒", "部队出阵", "限时活动", "战场演练",
-            "远征内番", "奖励领取", "实时状态", "本丸资产"};
+            "远征内番", "报酬领取", "实时状态", "本丸资产"};
 
     private static final String CFG_SEP = "\u0001";
     private static final String CFG_ALL_KEYS = "wake_on=1;mode=0;era=0;map=0;team=0;form=0";
@@ -3061,8 +3061,9 @@ public class MainActivity extends Activity {
             case 4: p.addView(subTitle("远征内番"));
                     p.addView(subNote("派遣远征、安排内番、到点收回与再派。参数（队伍、目的地、时长）等你定。"));
                     break;
-            case 5: p.addView(subTitle("奖励领取"));
-                    p.addView(subNote("任務报酬、日课奖励、远征与内番结算的领取。参数（领哪些、多久领一次）等你定。"));
+            case 5: p.addView(subTitle("报酬领取"));
+                    p.addView(subNote("本丸「受取」里攒着的任務報酬、日課報酬，以及遠征/内番跑完的结算领取。"
+                            + "领取开关、领哪些、隔多久领一次，等看清游戏内页面后按你的口径定。"));
                     break;
             case 6: p.addView(subTitle("实时状态"));
                     p.addView(subNote("这里以后显示实时状态：当前在跑哪一步、识别到的页面与匹配度、循环进度、剩余次数。"));
