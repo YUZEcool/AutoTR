@@ -13,9 +13,9 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_v2"
         android:label="AutoTR"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@mipmap/ic_launcher_round_v2"
         android:requestLegacyExternalStorage="true"
         android:theme="@style/AppTheme">
 
