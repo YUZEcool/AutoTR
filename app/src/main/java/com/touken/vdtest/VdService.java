@@ -1058,7 +1058,8 @@ public class VdService extends Service {
         Thread t = new Thread(() -> {
             int prev = -1, stall = 0;
             boolean bgSkipLogged = false;
-            long lastDiag = 0, lastRevive = 0, lastFocusLog = 0;
+            long lastDiag = 0, lastRevive = 0, lastFocusLog = 0, lastLightWake = 0, lastFocusCheck = 0;
+            int noFocus = 0;
             while (running) {
                 try { Thread.sleep(5000); } catch (Throwable ignored) {}
                 if (core == null) continue;
@@ -1075,6 +1076,32 @@ public class VdService extends Service {
                 else if (delta == 0) { state += "（5 秒无新帧！）"; stall++; }
                 else { state += "（+" + delta + "）"; stall = 0; STALLED = false; }
                 log("心跳 " + state);
+
+                /* 轻唤醒：只唤醒虚拟屏，不等 30 秒的大补救。虚拟屏如果真有了自己的电源组，
+                   主屏熄屏/锁屏时它会单独睡过去，帧就断在这里；这条保证它每次都能自己起来。 */
+                if (stall >= 2 && System.currentTimeMillis() - lastLightWake > 15000
+                        && MainActivity.isWakeOn(this)) {
+                    lastLightWake = System.currentTimeMillis();
+                    log("轻唤醒：约 " + (stall * 5) + " 秒没新帧，先只唤醒虚拟屏 → " + core.wakeDisplay());
+                }
+
+                /* 每 15 秒查一次：游戏窗口还在不在我们这块屏上、还拿没拿到焦点。
+                   不在就两次之后拉回来（MaaMeow 里同样有一条「漂移拉回」看门狗）。 */
+                if (System.currentTimeMillis() - lastFocusCheck > 15000) {
+                    lastFocusCheck = System.currentTimeMillis();
+                    int fs = core.gameFocusOnDisplay();
+                    if (fs == 0) {
+                        noFocus++;
+                        log("窗口自检：虚拟屏上没有焦点窗口（游戏被拖回主屏，或被键盘/弹窗顶掉），第 " + noFocus + " 次");
+                        if (noFocus >= 2) {
+                            noFocus = 0;
+                            log("  拉回游戏 → " + VdCore.oneLine(core.revive()));
+                        }
+                    } else if (fs == 1) {
+                        if (noFocus > 0) log("窗口自检：焦点又回到虚拟屏了");
+                        noFocus = 0;
+                    }
+                }
 
                 /* 看门狗：连续 30 秒没新帧（6 次心跳）就自动唤醒并把游戏拉回虚拟屏。
                    以前这里加过「App 在后台就不动手」的条件，结果是：你切到别的 App 挂机时一旦卡住，

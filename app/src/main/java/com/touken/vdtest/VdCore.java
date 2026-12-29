@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
 import android.media.ImageReader;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Surface;
@@ -57,6 +58,24 @@ public class VdCore {
     /* 16:9 档：游戏自己被限制在 16:9 内容区，直接用这个尺寸就没黑边 */
     public static final int W169 = 2272;
     public static final int H169 = 1280;
+
+    /* Virtual display flags that are @hide in the framework; values match MaaMeow. */
+    private static final int VDF_SUPPORTS_TOUCH = 1 << 6;
+    private static final int VDF_DESTROY_CONTENT = 1 << 8;
+    private static final int VDF_TRUSTED = 1 << 10;
+    private static final int VDF_OWN_DISPLAY_GROUP = 1 << 11;
+    private static final int VDF_ALWAYS_UNLOCKED = 1 << 12;
+    private static final int VDF_NO_TOUCH_FEEDBACK = 1 << 13;
+    private static final int VDF_OWN_FOCUS = 1 << 14;
+    private static final int VDF_DEVICE_DISPLAY_GROUP = 1 << 15;
+    private static final int VDF_NO_STEAL_TOP_FOCUS = 1 << 16;
+    /* Display.getFlags() bit that tells whether the display really got its own focus. */
+    private static final int DF_OWN_FOCUS = 1 << 11;
+
+    /** 建屏时实际用上的那档 flag（可给界面/日志显示） */
+    private volatile int vdFlags = 0;
+    private volatile int vdTier = -1;
+    private volatile boolean vdOwnFocus = false;
 
     public interface Log {
         void line(String s);
@@ -198,23 +217,68 @@ public class VdCore {
             frameCount = 0;
             reader.setOnImageAvailableListener(r -> onFrame(r), new Handler(Looper.getMainLooper()));
 
-            /* 建屏固定用公有屏：这块屏的 owner 是本 App，别的 App 的注入要靠 shell 打进来。
-               试过不设 PUBLIC 建私有屏（想让多任务界面列不出那张黑卡），实测私有屏在 App 退到后台后
-               双击都点不动 —— 因为系统只允许 owner 在前台时往私有屏注入，直接毁掉后台挂机。
-               挂机可用是第一位的，所以这里必须保持 PUBLIC。 */
+            /* PUBLIC is mandatory: a private display rejects injection while the owner
+               app is in background, which would kill unattended play. On top of it we
+               ask for the flags MaaMeow uses, in tiers, so a ROM that refuses them
+               quietly falls back instead of failing the whole display:
+               OWN_DISPLAY_GROUP  -> own power group, the main screen going dark no longer
+                                     takes this display down with it
+               OWN_FOCUS / NO_STEAL_TOP_FOCUS -> the display keeps its own input focus,
+                                     so a popped keyboard or another app cannot steal taps
+               ALWAYS_UNLOCKED / TRUSTED -> stays usable and injectable in background */
             DisplayManager dm = (DisplayManager) act.getSystemService(Context.DISPLAY_SERVICE);
-            int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+            int base = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
                     | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
-            vd = dm.createVirtualDisplay("touken-vd", w, h, dpi, surface, flags, null, null);
+            int common = base | VDF_SUPPORTS_TOUCH | VDF_DESTROY_CONTENT | VDF_NO_TOUCH_FEEDBACK;
+            /* One rejected flag kills the whole create call, so try the most wanted
+               combinations separately instead of all-or-nothing. */
+            int[] tiers;
+            if (Build.VERSION.SDK_INT >= 34) {
+                tiers = new int[]{
+                        common | VDF_TRUSTED | VDF_OWN_DISPLAY_GROUP | VDF_ALWAYS_UNLOCKED
+                                | VDF_OWN_FOCUS | VDF_DEVICE_DISPLAY_GROUP | VDF_NO_STEAL_TOP_FOCUS,
+                        common | VDF_OWN_FOCUS | VDF_NO_STEAL_TOP_FOCUS,
+                        common | VDF_OWN_DISPLAY_GROUP | VDF_ALWAYS_UNLOCKED,
+                        base
+                };
+            } else if (Build.VERSION.SDK_INT >= 33) {
+                tiers = new int[]{
+                        common | VDF_TRUSTED | VDF_OWN_DISPLAY_GROUP | VDF_ALWAYS_UNLOCKED,
+                        common | VDF_OWN_DISPLAY_GROUP | VDF_ALWAYS_UNLOCKED,
+                        base
+                };
+            } else {
+                tiers = new int[]{common, base};
+            }
+            int used = -1;
+            String why = "";
+            for (int i = 0; i < tiers.length && vd == null; i++) {
+                try {
+                    vd = dm.createVirtualDisplay("touken-vd", w, h, dpi, surface, tiers[i], null, null);
+                    if (vd != null) { used = i; }
+                } catch (Throwable t) {
+                    why = "（第 " + i + " 档被拒：" + t + "）";
+                }
+            }
+            vdFlags = used >= 0 ? tiers[used] : 0;
+            vdTier = used;
 
             if (vd == null) {
-                L("createVirtualDisplay 返回 null（系统拒绝了）");
+                L("createVirtualDisplay 返回 null（系统拒绝了）" + why);
                 return false;
             }
             displayId = vd.getDisplay().getDisplayId();
+            vdOwnFocus = (vd.getDisplay().getFlags() & DF_OWN_FOCUS) != 0;
             L("虚拟屏已建：id=" + displayId + "，尺寸 " + w + "x" + h + "，dpi " + dpi
                     + "，旋转 " + vd.getDisplay().getRotation()
-                    + "，建屏方式=公有屏（PUBLIC）");
+                    + "，建屏方式=公有屏（PUBLIC），flags=0x" + Integer.toHexString(vdFlags)
+                    + "（第 " + vdTier + " 档）" + why);
+            L("  隔离自检：独立焦点=" + (vdOwnFocus ? "是（键盘/别的 App 抢不走）" : "否（和主屏共用焦点）")
+                    + "，独立电源组=" + (vdTier >= 0 && (vdFlags & VDF_OWN_DISPLAY_GROUP) != 0 ? "已申请" : "未申请")
+                    + "，常解锁=" + ((vdFlags & VDF_ALWAYS_UNLOCKED) != 0 ? "是" : "否"));
+            if (!vdOwnFocus) {
+                L("  ⚠ 这版系统把独立焦点拒了，本版只能退回和主屏共用焦点；下一版改走 shell 身份建屏（MaaMeow 就是这么拿到的）");
+            }
             verifyDisplay();
             return true;
         } catch (Throwable t) {
@@ -587,6 +651,38 @@ public class VdCore {
     }
 
     public int getDisplayId() { return displayId; }
+
+    /** Wake this virtual display only; the main screen is never touched. */
+    public String wakeDisplay() {
+        if (displayId < 0) return "没建屏";
+        return oneLine0(sh("input -d " + displayId + " keyevent KEYCODE_WAKEUP"));
+    }
+
+    /**
+     * Is the game window the focused window of our virtual display?
+     * 1 = yes, 0 = the display has no focused window (game drifted to the main screen,
+     * or something else took it), -1 = cannot tell.
+     */
+    public int gameFocusOnDisplay() {
+        if (displayId < 0) return -1;
+        try {
+            String r = sh("dumpsys window displays | grep -A12 'Display: mDisplayId=" + displayId + "' | head -14");
+            if (r == null || !r.startsWith("[0]")) return -1;
+            if (r.contains(GAME_PKG)) return 1;
+            if (r.contains("mCurrentFocus=null")) return 0;
+            return -1;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** Flags actually in effect, for logs and the status page. */
+    public String displayFlagsText() {
+        return "flags=0x" + Integer.toHexString(vdFlags) + "，档=" + vdTier
+                + "，独立焦点=" + (vdOwnFocus ? "是" : "否");
+    }
+
+    public boolean ownFocus() { return vdOwnFocus; }
 
     public int frameCount() { return frameCount; }
 
