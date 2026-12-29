@@ -5021,8 +5021,12 @@ public class MainActivity extends Activity {
                     ui.post(() -> { paintChip("已停止", C_BAD); paintStartBtn(); });
                     return;
                 }
-                if (core.getDisplayId() < 0) {
-                    VdService.logS("开始任务：先建虚拟屏");
+                if (!core.readyForTask()) {
+                    if (core.getDisplayId() >= 0) {
+                        VdService.logS("开始任务：虚拟屏还在但宿主已失效（点了不会有反应）→ 重建屏与宿主");
+                    } else {
+                        VdService.logS("开始任务：先建虚拟屏");
+                    }
                     if (!core.createDisplay()) {
                         starting = false;
                         ui.post(() -> { paintChip("已停止", C_BAD); paintStartBtn(); });

@@ -243,6 +243,20 @@ public class VdCore {
     }
 
     /** 建虚拟屏。返回 true 表示拿到 displayId */
+    /**
+     * 开跑前的可用性自检：屏在、宿主活着。
+     *
+     * 之前的问题：停止任务时宿主进程被 pkill 掉，但虚拟屏还留着（id 仍 >=0）。
+     * 再次「开始任务」时判断走的是「已经有屏 → 不用建」，于是既没有宿主可注入、
+     * 也没有宿主帧流，表现就是画面还看得见、流程却卡在一个界面怎么点都不动。
+     * 所以开跑前必须确认宿主还活着，不活着就整块重建（createDisplay 会先 release）。
+     */
+    public boolean readyForTask() {
+        if (displayId < 0) return false;
+        if (host == null || !host.alive()) return false;
+        return true;
+    }
+
     public boolean createDisplay() { return createDisplay(BASE_W, BASE_H, BASE_DPI); }
 
     public boolean createDisplay(int w, int h, int dpi) {
@@ -1211,5 +1225,6 @@ public class VdCore {
         vd = null;
         reader = null;
         displayId = -1;
+        injectCalibrated = false;   /* 新屏要重新校准，别沿用上一块屏的结论 */
     }
 }
