@@ -2316,6 +2316,13 @@ public class Pilot {
                 FAT_MIN = minOf(a);
                 break;
             }
+            /* 只带 1 把：主几何只读出 1 行是正常的，没有别人可换，别再去切模式来回空等 3 轮 */
+            if (goodRows(a) == 1 && a[0] >= 0) {
+                b.recycle();
+                dt(cb, "  ↳ 换队长：这一队只有 1 把（" + Fatigue.show(a) + "），没有别人可换 → 跳过本次换队长");
+                FAT_MIN = a[0];
+                return false;
+            }
             StringBuilder d1 = new StringBuilder();
             int[] c = Fatigue.read(b, d1, Fatigue.MODE_RADAR);
             int u1 = 0;
@@ -2383,6 +2390,13 @@ public class Pilot {
         }
     }
 
+    /** 这一行数组里有几行读出了有效気力（<0 视为读不出） */
+    private static int goodRows(int[] v) {
+        int n = 0;
+        for (int x : v) if (x >= 0) n++;
+        return n;
+    }
+
     /** 出陣前读一遍六行気力：主几何不行就换雷达几何；两次都读不出返回 null（绝不拿半份数据充数） */
     private static int[] readFatigueRow(VdCore core, Cb cb) {
         try {
@@ -2402,6 +2416,11 @@ public class Pilot {
             for (int x : a) if (x < 0) bad++;
             dt(cb, "  ↳ 出陣前気力：" + Fatigue.show(a)
                     + (bad > 0 ? "（" + bad + " 行没读出来）" : ""));
+            /* 只带 1 把时，界面上本来就只有 1 行気力：这不是读失败，不能当异常丢掉整份数据 */
+            if (bad >= 3 && bad <= 5 && goodRows(a) == 1) {
+                dt(cb, "    （这一队只有 " + goodRows(a) + " 把：其余 " + bad + " 行没有数字是正常的，按单人部队处理）");
+                return a;
+            }
             return bad >= 3 ? null : a;
         } catch (Throwable t) {
             dt(cb, "  ↳ 出陣前读気力出错（不影响出陣）：" + t);
