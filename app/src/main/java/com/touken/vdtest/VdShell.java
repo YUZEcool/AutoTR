@@ -281,14 +281,33 @@ public final class VdShell {
         }
     }
 
+    private static final int SRCTOUCH = 4098; /* InputDevice.SOURCE_TOUCHSCREEN */
+
+    /** 照 MaaMeow 的造法：显式 pointerProperties/pointerCoords，source 用触摸屏。
+        用 MotionEvent.obtain(down,event,action,x,y,meta) 那种简写造出来的事件 source=0，
+        有些机型/系统直接当非法事件丢掉（点击"成功"但游戏没反应就是这个味道）。 */
+    private static MotionEvent touch(int action, int x, int y, long down, long at) {
+        MotionEvent.PointerProperties[] pp = new MotionEvent.PointerProperties[1];
+        pp[0] = new MotionEvent.PointerProperties();
+        pp[0].id = 0;
+        pp[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+        MotionEvent.PointerCoords[] pc = new MotionEvent.PointerCoords[1];
+        pc[0] = new MotionEvent.PointerCoords();
+        pc[0].x = Math.max(0, x);
+        pc[0].y = Math.max(0, y);
+        pc[0].pressure = action == MotionEvent.ACTION_UP ? 0f : 1f;
+        pc[0].size = 1f;
+        return MotionEvent.obtain(down, at, action, 1, pp, pc, 0, 0, 1f, 1f, 0, 0, SRCTOUCH, 0);
+    }
+
     private static void command(String line) {
         try {
             String[] p = line.substring(2).trim().split("\\s+");
             if (line.charAt(0) == 'T') {
                 int x = Integer.parseInt(p[0]), y = Integer.parseInt(p[1]);
                 long now = SystemClock.uptimeMillis();
-                MotionEvent d = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
-                MotionEvent u = MotionEvent.obtain(now, now + 40, MotionEvent.ACTION_UP, x, y, 0);
+                MotionEvent d = touch(MotionEvent.ACTION_DOWN, x, y, now, now);
+                MotionEvent u = touch(MotionEvent.ACTION_UP, x, y, now, now + 40);
                 boolean a = inject(d, 1);
                 boolean b = inject(u, 1);
                 d.recycle();
@@ -301,7 +320,7 @@ public final class VdShell {
             int ms = Integer.parseInt(p[4]);
             int steps = Math.max(6, Math.min(30, ms / 16));
             long t0 = SystemClock.uptimeMillis();
-            MotionEvent d = MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, x1, y1, 0);
+            MotionEvent d = touch(MotionEvent.ACTION_DOWN, x1, y1, t0, t0);
             inject(d, 1);
             d.recycle();
             for (int i = 1; i <= steps; i++) {
@@ -309,12 +328,12 @@ public final class VdShell {
                 int y = y1 + (y2 - y1) * i / steps;
                 long at = t0 + (long) ms * i / steps;
                 while (SystemClock.uptimeMillis() < at) Thread.sleep(4);
-                MotionEvent m = MotionEvent.obtain(t0, at, MotionEvent.ACTION_MOVE, x, y, 0);
+                MotionEvent m = touch(MotionEvent.ACTION_MOVE, x, y, t0, at);
                 inject(m, 1);
                 m.recycle();
             }
             long tEnd = Math.max(t0 + ms, SystemClock.uptimeMillis());
-            MotionEvent u = MotionEvent.obtain(t0, tEnd, MotionEvent.ACTION_UP, x2, y2, 0);
+            MotionEvent u = touch(MotionEvent.ACTION_UP, x2, y2, t0, tEnd);
             inject(u, 1);
             u.recycle();
         } catch (Throwable t) {

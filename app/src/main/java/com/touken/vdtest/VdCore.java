@@ -992,11 +992,58 @@ public class VdCore {
 
     public static String imeProof = "";
 
+    private static void sleepMs(long ms) {
+        try { Thread.sleep(ms); } catch (Throwable ignored) {}
+    }
+
     /** 往虚拟屏注入一次点击（x/y 按当前虚拟屏像素），结果与耗时都打进日志，方便判断注入有没有生效 */
+    /* 首次点击做一次“点完画面有没有变”的校准：变了说明宿主注入真的落地；
+       两次都没变就说明这一页本来就不响应，不当成注入失效，免得误判把好路弃掉。 */
+    private static boolean injectCalibrated = false, injectDead = false;
+
+    private static boolean signDiff(int[] a, int[] b) {
+        return a != null && b != null && (Math.abs(a[0] - b[0]) > 3 || Math.abs(a[1] - b[1]) > 3);
+    }
+
     public String tapAt(int x, int y) {
         if (displayId < 0) { L("注入失败：还没建屏"); return "没建屏"; }
         long t = System.currentTimeMillis();
+        if (injectDead) {
+            String r0 = tapAtShell(x, y);
+            L("注入 tap(" + x + "," + y + ") → shell 直点（本次会话判定过宿主注入不落地），"
+                    + (System.currentTimeMillis() - t) + "ms");
+            return r0;
+        }
         String r;
+        if (host != null && host.alive() && !injectCalibrated) {
+            Bitmap b0 = snapshot();
+            int[] s0 = frameSign(b0);
+            if (b0 != null) b0.recycle();
+            boolean ok = host.tap(x, y);
+            sleepMs(650);
+            Bitmap b1 = snapshot();
+            int[] s1 = frameSign(b1);
+            if (b1 != null) b1.recycle();
+            injectCalibrated = true;
+            if (ok && !signDiff(s0, s1)) {
+                /* 画面没动：换 shell 直点再试一次（同一个点，首次校准，风险可控） */
+                String rs = oneLine0(sh("input -d " + displayId + " tap " + x + " " + y));
+                sleepMs(650);
+                Bitmap b2 = snapshot();
+                int[] s2 = frameSign(b2);
+                if (b2 != null) b2.recycle();
+                if (signDiff(s1, s2)) {
+                    injectDead = true;
+                    L("校准：宿主注入点完画面不动，shell 直点一动就变 → 判定宿主注入被吞，本次会话全部改走 shell 直点（" + rs + "）");
+                    L("注入 tap(" + x + "," + y + ") → shell 直点，"
+                            + (System.currentTimeMillis() - t) + "ms");
+                    return rs;
+                }
+                L("校准：宿主注入点完画面没变（换成 shell 直点也没变）→ 这一页本来就不响应，继续用宿主注入");
+            } else if (ok) {
+                L("校准：宿主注入点完画面有变化 → 注入正常落地");
+            }
+        }
         if (host != null && host.alive()) {
             /* 宿主在就让它自己注入：进程内 injectInputEvent，几毫秒落地 */
             r = host.tap(x, y) ? "宿主注入" : "宿主拒绝，退回 shell";
