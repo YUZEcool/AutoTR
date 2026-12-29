@@ -115,6 +115,16 @@ public class Pilot {
                 sleep(1200);
                 continue;
             }
+            /* 兜底：画面确实是本丸、标题页按钮也不在，只是分数被偏色/遮挡压到阈值以下。
+               以前这种情况会一直在本丸里连点，永远进不去流程。点够 12 轮仍站在这就按本丸继续。 */
+            if (oni != null && oni.score >= 0.60 && round >= 12
+                    && (ttl == null || ttl.score < 0.60)) {
+                f.recycle();
+                dt(cb, String.format(Locale.US,
+                        "启动阶段第 %d 轮：本丸只到 %.3f（阈值 %.2f，可能画面偏色或被遮挡），标题不在 → 按本丸画面继续",
+                        round, oni.score, TH));
+                return true;
+            }
             /* 画面到底有没有在动：只看亮度均值/方差。一直不动就说明要么屏在睡（点不进去），
                要么宿主注入被吞 —— 这两种以前都只能瞎猜，现在日志里直接写出来。 */
             int[] sign = VdCore.frameSign(f);

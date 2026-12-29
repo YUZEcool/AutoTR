@@ -119,8 +119,21 @@ public final class VdShell {
      * COLOR_MODE_SRGB，让 SurfaceFlinger 在 sRGB 里合成，取帧就不再偏色。
      * 同时把「改之前/之后」的模式和系统支持列表打进日志，方便真机取证。
      */
-    /** sendLine 会抛异常，诊断日志不能因为它中断建屏 */
-    private static void line(String s) { try { sendLine(s); } catch (Throwable ignored) {} }
+    /* 建屏（B）之前要发的文本先攒在这里；B 之后 socket 只走二进制帧 */
+    private static final java.util.ArrayList<String> PRE = new java.util.ArrayList<>();
+    private static volatile boolean handshakeDone = false;
+    private static volatile DataOutputStream outRef;
+
+    /** 诊断文本：B 之前攒着，B 之后只写宿主日志文件，绝不污染帧流 */
+    private static void line(String s) {
+        if (!handshakeDone) { PRE.add(s); return; }
+        System.err.println(s);
+    }
+
+    private static void flushPre() throws Exception {
+        for (String p : PRE) sendLine(p);
+        PRE.clear();
+    }
 
     private static void forceSrgb(Display d) {
         /* getColorMode / getSupportedColorModes / requestColorMode 全是 @hide，
@@ -223,14 +236,15 @@ public final class VdShell {
         sendLine("L display flags=0x" + Integer.toHexString(eff)
                 + " ownFocus=" + (ownFocus ? "yes" : "no")
                 + " inject=" + (injectReady ? "in-host" : "unavailable"));
-        sendLine("B " + id + " " + w + " " + h + " " + tiers[used] + " " + used
-                + " " + (ownFocus ? 1 : 0));
-        /* Colour: a virtual display may composite its GL scene layer in a wide-gamut /
-           HDR space (PQ or BT2020), which lands in our 8-bit sRGB reader as a blue-violet
-           wash while the game's own 2D UI layer stays correct. Ask the display for plain
-           sRGB so SurfaceFlinger composites in sRGB and the frames come back neutral. */
+        /* 帧流一开始，socket 上就只能有二进制帧：任何一行文本混进去都会把字节流顶歪，
+           表现就是画面偏色（RGBA 通道被轮转）+ 右边被裁一圈。所以下面这些诊断/颜色/
+           电源的文本全部先攒进 PRE，等 B 之前一次性发完。 */
         forceSrgb(vd.getDisplay());
         initPower(ctx);
+        flushPre();
+        sendLine("B " + id + " " + w + " " + h + " " + tiers[used] + " " + used
+                + " " + (ownFocus ? 1 : 0));
+        handshakeDone = true;
         /* 独享电源组：这块屏的开关由系统单独管，必须自己续命 */
         powerKeepAlive(id, (eff & DF_OWN_DISPLAY_GROUP) != 0);
 
@@ -371,7 +385,7 @@ public final class VdShell {
                 boolean b = inject(u, 1);
                 d.recycle();
                 u.recycle();
-                if (!(a && b)) sendLine("L inject tap failed at " + x + "," + y);
+                if (!(a && b)) line("L inject tap failed at " + x + "," + y);
                 return;
             }
             int x1 = Integer.parseInt(p[0]), y1 = Integer.parseInt(p[1]);
@@ -453,8 +467,8 @@ public final class VdShell {
     }
 
     /** sendLine 会抛 IOException，续命线程里只记不炸 */
-    private static void say(String line) {
-        try { sendLine(line); } catch (Throwable ignored) { }
+    private static void say(String text) {
+        line(text);
     }
 
     private static java.lang.reflect.Method find(Class<?> c, String name, Class<?>... ps) {
