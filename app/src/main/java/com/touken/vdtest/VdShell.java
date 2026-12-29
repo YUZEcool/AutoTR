@@ -8,12 +8,14 @@ import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
 import android.media.ImageReader;
+import java.util.Arrays;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.os.Looper;
+import android.view.Display;
 import android.view.InputEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -108,6 +110,58 @@ public final class VdShell {
         try { return Integer.parseInt(s.trim()); } catch (Throwable t) { return def; }
     }
 
+    /**
+     * 把虚拟屏的色彩模式钉成 sRGB。
+     *
+     * 现象：虚拟屏里游戏的场景层（GL）整片发蓝紫，白袍变电蓝，但游戏自己的 2D UI 白字
+     * 依旧正常。这不是游戏夜间配色，而是这块屏在用宽色域/HDR 空间合成场景层，而我们
+     * 的 ImageReader 是 8bit sRGB，读回来就成了蓝色滤镜。这里把显示的模式请求成
+     * COLOR_MODE_SRGB，让 SurfaceFlinger 在 sRGB 里合成，取帧就不再偏色。
+     * 同时把「改之前/之后」的模式和系统支持列表打进日志，方便真机取证。
+     */
+    /** sendLine 会抛异常，诊断日志不能因为它中断建屏 */
+    private static void line(String s) { try { sendLine(s); } catch (Throwable ignored) {} }
+
+    private static void forceSrgb(Display d) {
+        /* getColorMode / getSupportedColorModes / requestColorMode 全是 @hide，
+           编译用的 android.jar 里没有，只能整体走反射。 */
+        line("L color: before mode=" + callInt(d, "getColorMode")
+                + " supported=" + callInts(d, "getSupportedColorModes"));
+        boolean ok = false;
+        try {
+            Object r = call(d, "requestColorMode", new Class<?>[]{int.class}, new Object[]{4 /* SRGB */});
+            ok = true;
+            line("L color: requestColorMode(SRGB) -> " + r);
+        } catch (Throwable t) {
+            line("L color: requestColorMode(SRGB) failed " + t.getClass().getSimpleName());
+        }
+        if (!ok) {
+            try {
+                Object r = call(d, "requestColorMode", new Class<?>[]{int.class}, new Object[]{0 /* DEFAULT */});
+                line("L color: requestColorMode(DEFAULT) -> " + r);
+            } catch (Throwable t) {
+                line("L color: requestColorMode(DEFAULT) failed " + t.getClass().getSimpleName());
+            }
+        }
+        line("L color: after mode=" + callInt(d, "getColorMode"));
+    }
+
+    private static Object call(Object o, String name, Class<?>[] sig, Object[] args) throws Exception {
+        Method m = o.getClass().getMethod(name, sig);
+        m.setAccessible(true);
+        return m.invoke(o, args);
+    }
+
+    private static int callInt(Object o, String name) {
+        try { return ((Number) call(o, name, new Class<?>[0], new Object[0])).intValue(); }
+        catch (Throwable t) { return -1; }
+    }
+
+    private static String callInts(Object o, String name) {
+        try { return Arrays.toString((int[]) call(o, name, new Class<?>[0], new Object[0])); }
+        catch (Throwable t) { return "n/a(" + t.getClass().getSimpleName() + ")"; }
+    }
+
     private static void start(int port, int w, int h, int dpi) throws Exception {
         Context ctx = shellContext();
         ImageReader reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
@@ -171,6 +225,11 @@ public final class VdShell {
                 + " inject=" + (injectReady ? "in-host" : "unavailable"));
         sendLine("B " + id + " " + w + " " + h + " " + tiers[used] + " " + used
                 + " " + (ownFocus ? 1 : 0));
+        /* Colour: a virtual display may composite its GL scene layer in a wide-gamut /
+           HDR space (PQ or BT2020), which lands in our 8-bit sRGB reader as a blue-violet
+           wash while the game's own 2D UI layer stays correct. Ask the display for plain
+           sRGB so SurfaceFlinger composites in sRGB and the frames come back neutral. */
+        forceSrgb(vd.getDisplay());
         initPower(ctx);
         /* 独享电源组：这块屏的开关由系统单独管，必须自己续命 */
         powerKeepAlive(id, (eff & DF_OWN_DISPLAY_GROUP) != 0);
