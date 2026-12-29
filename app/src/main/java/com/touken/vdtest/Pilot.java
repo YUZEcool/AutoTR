@@ -795,17 +795,26 @@ public class Pilot {
             }
         }
 
-        /* 4) 退回本丸：点右上 X，退不出去再补一下 */
+        /* 4) 不管领到几页、还是一页都没领，都要把任務页关掉、回到本丸再继续流程。
+               X 点不出去就补点，最多 5 下；仍然关不掉才记一条警告交回主循环（绝不把任务页留在屏幕上）。 */
         f.recycle();
-        for (int k = 0; k < 3 && running; k++) {
-            dt(cb, "  ↳ 领取结束 → 点右上关闭 (" + cx + "," + cy + ") 退回本丸");
+        boolean closed = false;
+        for (int k = 0; k < 5 && running; k++) {
+            dt(cb, "  ↳ 领取结束 → 点右上关闭 (" + cx + "," + cy + ") 退回本丸"
+                    + (k > 0 ? "（第 " + (k + 1) + " 下，前面没关掉）" : ""));
             core.tapAt(cx, cy);
             sleep(900);
             Bitmap g = shot(core);
             if (g == null) continue;
-            boolean back = !onMissionPage(g);
+            closed = !onMissionPage(g);
             g.recycle();
-            if (back) break;
+            if (closed) break;
+        }
+        if (!closed) {
+            dt(cb, "⚠ 任務页按了 5 下 X 还没关掉 → 记一条警告，交回主流程处理（不会停在任务页不动）");
+            VdService.cardLine("rw", "任务页没关掉，交回主流程");
+        } else {
+            dt(cb, "  ↳ 已离开任務一覧，回到本丸继续");
         }
         VdService.cardDone("rw", "已领 " + claimed + " 页，跳过 " + skipped + " 页");
         dt(cb, "报酬领取结束：领到 " + claimed + " 页，跳过 " + skipped + " 页 → 回本丸继续出陣");
