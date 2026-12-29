@@ -972,10 +972,16 @@ public class VdCore {
         if (displayId < 0) { L("注入失败：还没建屏"); return "没建屏"; }
         long t = System.currentTimeMillis();
         String r;
-        try {
-            r = oneLine0(sh("input -d " + displayId + " tap " + x + " " + y));
-        } catch (Throwable e) {
-            r = "异常 " + e;
+        if (host != null && host.alive()) {
+            /* 宿主在就让它自己注入：进程内 injectInputEvent，几毫秒落地 */
+            r = host.tap(x, y) ? "宿主注入" : "宿主拒绝，退回 shell";
+            if (!host.alive()) host = null;
+        } else {
+            try {
+                r = oneLine0(sh("input -d " + displayId + " tap " + x + " " + y));
+            } catch (Throwable e) {
+                r = "异常 " + e;
+            }
         }
         L("注入 tap(" + x + "," + y + ") → " + (r == null || r.trim().isEmpty() ? "无输出" : r)
                 + "，" + (System.currentTimeMillis() - t) + "ms");
@@ -985,6 +991,10 @@ public class VdCore {
     /** 往虚拟屏注入一次滑动 */
     public String swipeAt(int x1, int y1, int x2, int y2, int ms) {
         if (displayId < 0) return "没建屏";
+        if (host != null && host.alive()) {
+            if (host.swipe(x1, y1, x2, y2, ms)) return "宿主注入";
+            if (!host.alive()) host = null;
+        }
         return oneLine0(sh("input -d " + displayId + " swipe " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + ms));
     }
 

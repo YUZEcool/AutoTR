@@ -160,6 +160,25 @@ final class VdHostClient {
 
     boolean alive() { return alive; }
 
+    /** 让宿主自己注入一次点击：省掉每次拉起 shell 进程的 100-200ms */
+    boolean tap(int x, int y) { return cmd("T " + x + " " + y); }
+
+    boolean swipe(int x1, int y1, int x2, int y2, int ms) {
+        return cmd("S " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + ms);
+    }
+
+    private synchronized boolean cmd(String line) {
+        if (!alive) return false;
+        try {
+            out.write((line + "\n").getBytes("UTF-8"));
+            out.flush();
+            return true;
+        } catch (Throwable t) {
+            alive = false;
+            return false;
+        }
+    }
+
     void stop() {
         alive = false;
         try { out.write("Q\n".getBytes("UTF-8")); out.flush(); } catch (Throwable ignored) {}

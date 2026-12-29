@@ -11,7 +11,10 @@ import android.media.ImageReader;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.os.Looper;
+import android.view.InputEvent;
+import android.view.MotionEvent;
 import android.view.Surface;
 
 import java.io.DataOutputStream;
@@ -59,6 +62,10 @@ public final class VdShell {
 
     private static DataOutputStream out;
     private static int frameW = 2772, frameH = 1280;
+    private static int dispId = -1;
+    private static Object inputManager;
+    private static Method injectEvent;
+    private static Method setDisplayId;
     private static long lastFrameAt = 0;
     private static int seq = 0;
 
@@ -141,6 +148,8 @@ public final class VdShell {
             return;
         }
         int id = vd.getDisplay().getDisplayId();
+        dispId = id;
+        boolean injectReady = initInject(ctx);
         int eff = vd.getDisplay().getFlags();
         boolean ownFocus = (eff & DF_OWN_FOCUS) != 0;
 
@@ -154,7 +163,8 @@ public final class VdShell {
                 + " flags=0x" + Integer.toHexString(tiers[used]) + " (tier " + used + ")"
                 + (why.isEmpty() ? "" : " rejected:" + why));
         sendLine("L display flags=0x" + Integer.toHexString(eff)
-                + " ownFocus=" + (ownFocus ? "yes" : "no"));
+                + " ownFocus=" + (ownFocus ? "yes" : "no")
+                + " inject=" + (injectReady ? "in-host" : "unavailable"));
         sendLine("B " + id + " " + w + " " + h + " " + tiers[used] + " " + used
                 + " " + (ownFocus ? 1 : 0));
 
@@ -167,8 +177,10 @@ public final class VdShell {
                 int b;
                 while ((b = in.read()) > 0) {
                     if (b == '\n') {
-                        if (sb.toString().trim().equals("Q")) break;
+                        String line = sb.toString().trim();
                         sb.setLength(0);
+                        if (line.equals("Q")) break;
+                        if (line.startsWith("T ") || line.startsWith("S ")) command(line);
                     } else if (b != '\r') {
                         sb.append((char) b);
                     }
@@ -224,6 +236,83 @@ public final class VdShell {
         }, "vd-frames");
         pump.setDaemon(true);
         pump.start();
+    }
+
+
+    /** 宿主内注入：InputManager.injectInputEvent，事件上先钉住 displayId 再发
+        （不钉 displayId 的话系统会按「当前焦点屏」路由，这正是抢键盘的来源） */
+    private static boolean initInject(Context ctx) {
+        try {
+            Class<?> im = Class.forName("android.hardware.input.InputManager");
+            Object m = null;
+            try { m = ctx.getSystemService(im); } catch (Throwable ignored) {}
+            if (m == null) {
+                Method get = im.getDeclaredMethod("getInstance");
+                get.setAccessible(true);
+                m = get.invoke(null);
+            }
+            if (m == null) return false;
+            inputManager = m;
+            injectEvent = im.getMethod("injectInputEvent", InputEvent.class, int.class);
+            injectEvent.setAccessible(true);
+            Method set = InputEvent.class.getDeclaredMethod("setDisplayId", int.class);
+            set.setAccessible(true);
+            setDisplayId = set;
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static boolean inject(InputEvent e, int mode) {
+        try {
+            if (setDisplayId != null) setDisplayId.invoke(e, dispId);
+            Object r = injectEvent.invoke(inputManager, e, mode);
+            return r instanceof Boolean && (Boolean) r;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void command(String line) {
+        try {
+            String[] p = line.substring(2).trim().split("\\s+");
+            if (line.charAt(0) == 'T') {
+                int x = Integer.parseInt(p[0]), y = Integer.parseInt(p[1]);
+                long now = SystemClock.uptimeMillis();
+                MotionEvent d = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+                MotionEvent u = MotionEvent.obtain(now, now + 40, MotionEvent.ACTION_UP, x, y, 0);
+                boolean a = inject(d, 1);
+                boolean b = inject(u, 1);
+                d.recycle();
+                u.recycle();
+                if (!(a && b)) sendLine("L inject tap failed at " + x + "," + y);
+                return;
+            }
+            int x1 = Integer.parseInt(p[0]), y1 = Integer.parseInt(p[1]);
+            int x2 = Integer.parseInt(p[2]), y2 = Integer.parseInt(p[3]);
+            int ms = Integer.parseInt(p[4]);
+            int steps = Math.max(6, Math.min(30, ms / 16));
+            long t0 = SystemClock.uptimeMillis();
+            MotionEvent d = MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, x1, y1, 0);
+            inject(d, 1);
+            d.recycle();
+            for (int i = 1; i <= steps; i++) {
+                int x = x1 + (x2 - x1) * i / steps;
+                int y = y1 + (y2 - y1) * i / steps;
+                long at = t0 + (long) ms * i / steps;
+                while (SystemClock.uptimeMillis() < at) Thread.sleep(4);
+                MotionEvent m = MotionEvent.obtain(t0, at, MotionEvent.ACTION_MOVE, x, y, 0);
+                inject(m, 1);
+                m.recycle();
+            }
+            long tEnd = Math.max(t0 + ms, SystemClock.uptimeMillis());
+            MotionEvent u = MotionEvent.obtain(t0, tEnd, MotionEvent.ACTION_UP, x2, y2, 0);
+            inject(u, 1);
+            u.recycle();
+        } catch (Throwable t) {
+            // a malformed command must never take the host down
+        }
     }
 
     private static void sendLine(String s) throws Exception {
