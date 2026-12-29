@@ -29,6 +29,22 @@ public class Pilot {
     public static volatile boolean running = false;
     private static final int S = 4;
     private static final double TH = 0.80;
+    /* ===== 报酬领取（任務一覧）===== */
+    /** 本丸右侧「任務」入口（2772x1280 实测：图块 2590~2735 / 610~775，中心 2662,692） */
+    static final double P_TASK_X = 0.9604, P_TASK_Y = 0.5406;
+    /** 任務一覧右下「一括受取」按钮中心（实测 2322,1100；可领=橙、没得领=灰） */
+    static final double P_RW_X = 0.8377, P_RW_Y = 0.8594;
+    /** 任務一覧右上关闭「X」（实测 2488,47） */
+    static final double P_RW_CLOSE_X = 0.8976, P_RW_CLOSE_Y = 0.0367;
+    /** 左列四个页签的取样横坐标与各行中心（实测 x≈305；日課 364 / 月課 604 / 主要 844 / 催物 1080） */
+    static final double RW_COL_X = 0.1100;
+    static final double[] RW_TAB_Y = {0.2844, 0.4719, 0.6594, 0.8438};
+    static final String[] RW_NAMES = {"日課", "月課", "主要", "催物"};
+    /** 四个分页要不要领（界面四颗开关：日課 / 月課 / 主線 / 活動，后两个对应游戏里的 主要 / 催物） */
+    static final boolean[] RW = new boolean[4];
+    /** 本轮已经领过报酬没有：一轮只领一次，领完就正常走目録出陣 */
+    static boolean rwDoneRound = false;
+
     /** 勾选页：下标 1~7 对应「开始唤醒 / 部队出阵 / 限时活动 / 战场演练 / 远征内番 / 报酬领取 / 实时状态」 */
     public static final boolean[] CHK = new boolean[8];
     /** 时代选择页的页面名（用右下「決定」按钮认）。到这一页要先校正「合戦場/催物」和「過去/異去」两个开关 */
@@ -406,6 +422,10 @@ public class Pilot {
             TAP_GAP_MS = Math.max(100, Math.min(5000, gapMs));
             MAP_DUMP = gb(sp, "map_dump", true);
             EV_ON = gi(sp, "ev_kind", 0) == 0;
+            RW[0] = gb(sp, "rw_daily", true);    /* 日課 */
+            RW[1] = gb(sp, "rw_month", true);    /* 月課 */
+            RW[2] = gb(sp, "rw_main", false);    /* 主線 → 游戏页签「主要」 */
+            RW[3] = gb(sp, "rw_event", true);    /* 活動 → 游戏页签「催物」 */
         } catch (Throwable t) {
             dt(cb, "⚠ 读设置出错：" + t + " → 全部按默认值跑（这时请把日志发我，不要直接开刷）");
             MODE = 0; ERA = 0; MAP = 0;
@@ -426,6 +446,7 @@ public class Pilot {
         battleSeen = 0;
         ptNodes.setLength(0);
         ROUND_DONE = 0;
+        rwDoneRound = false;
         String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "报酬领取", "实时状态", "本丸资产"};
         StringBuilder ck = new StringBuilder();
         for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
@@ -613,7 +634,182 @@ public class Pilot {
         if (pageIdx == 1) return true;
         /* 限时活动：本版只接了「催物連隊戦」这一个活动（独立模块 EventPilot），其余活动还是占位 */
         if (pageIdx == 2) return EV_ON;
+        /* 报酬领取：任務一覧里按四个页签点「一括受取」 */
+        if (pageIdx == 5) return RW[0] || RW[1] || RW[2] || RW[3];
         return false;
+    }
+
+
+    /* ======================= 报酬领取（任務一覧） ======================= */
+
+    private static int pxColor(Bitmap f, double rx, double ry) {
+        int x = (int) Math.round(rx * f.getWidth());
+        int y = (int) Math.round(ry * f.getHeight());
+        x = Math.max(0, Math.min(f.getWidth() - 1, x));
+        y = Math.max(0, Math.min(f.getHeight() - 1, y));
+        return f.getPixel(x, y);
+    }
+
+    /** 「一括受取」可领 = 橙（实测 210,117,8）；没得领 = 灰（190,190,190） */
+    private static boolean isOrange(int c) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        return r > 165 && g > 55 && g < 190 && b < 100 && (r - b) > 90;
+    }
+
+    private static boolean isGrayish(int c) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        return Math.abs(r - g) < 22 && Math.abs(g - b) < 22 && r > 135;
+    }
+
+    /** 页签状态：0=看不到，1=橙色（未选中），2=灰色（已选中） */
+    private static int tabState(Bitmap f, int i) {
+        int c = pxColor(f, RW_COL_X, RW_TAB_Y[i]);
+        if (isGrayish(c)) return 2;
+        if (isOrange(c)) return 1;
+        return 0;
+    }
+
+    /** 是不是站在「任務一覧」上：左列四个页签都在（橙的或灰的都行） */
+    private static boolean onMissionPage(Bitmap f) {
+        if (f == null) return false;
+        for (int i = 0; i < 4; i++) if (tabState(f, i) == 0) return false;
+        return true;
+    }
+
+    /** 「一括受取」现在可不可领：站在任務一覧上，且那颗按钮是橙的 */
+    private static boolean allClaimReady(Bitmap f) {
+        if (f == null || !onMissionPage(f)) return false;
+        return isOrange(pxColor(f, P_RW_X, P_RW_Y));
+    }
+
+    private static Bitmap shot(VdCore core) {
+        Bitmap f = core.snapshot();
+        if (f == null) sleep(300);
+        return f;
+    }
+
+    /**
+     * 报酬领取：本丸右侧「任務」→ 任務一覧 → 四个页签依次（默认停在日課）
+     * 每个页签：一括受取橙色就点（点了确认变成灰色才算成功）／灰色就跳过，接着下一项；
+     * 全部走完点右上 X 退回本丸，继续原来的出陣流程。
+     */
+    private static boolean rewardClaim(VdCore core, Cb cb) {
+        int w = core.curWidth(), h = core.curHeight();
+        int tx = (int) Math.round(P_TASK_X * w), ty = (int) Math.round(P_TASK_Y * h);
+        int ax = (int) Math.round(P_RW_X * w), ay = (int) Math.round(P_RW_Y * h);
+        int cx = (int) Math.round(P_RW_CLOSE_X * w), cy = (int) Math.round(P_RW_CLOSE_Y * h);
+        dt(cb, "报酬领取：点本丸右侧「任務」(" + tx + "," + ty + ")");
+        VdService.cardOpen("rw", "报酬领取 · 任务报酬");
+        VdService.cardLine("rw", "正在进「任務一覧」");
+        core.tapAt(tx, ty);
+        sleep(1000);
+
+        Bitmap f = shot(core);
+        if (f == null || !onMissionPage(f)) {
+            sleep(700);
+            if (f != null) f.recycle();
+            f = shot(core);
+        }
+        if (f == null) { VdService.cardDone("rw", "没抓到画面，这次不领"); return false; }
+        if (!onMissionPage(f)) {
+            dt(cb, "  ↳ 没进到「任務一覧」（四个页签没认全）→ 这次不领，退回本丸继续");
+            VdService.cardDone("rw", "没进到任務一覧，这次跳过");
+            /* 兜底：按一下 X 的位置退出去，免得停在半路 */
+            core.tapAt(cx, cy);
+            f.recycle();
+            sleep(600);
+            return false;
+        }
+
+        int claimed = 0, skipped = 0;
+        for (int i = 0; i < 4; i++) {
+            if (!RW[i]) { dt(cb, "  ↳ " + RW_NAMES[i] + "：界面里没勾这一项，直接跳过"); continue; }
+            if (!running) break;
+
+            /* 1) 先切到这一页：已经是灰（选中）就不点，省一下 */
+            int st = tabState(f, i);
+            if (st != 2) {
+                int gx = (int) Math.round(RW_COL_X * w), gy = (int) Math.round(RW_TAB_Y[i] * h);
+                dt(cb, "  ↳ 切到「" + RW_NAMES[i] + "」页签 (" + gx + "," + gy + ")");
+                core.tapAt(gx, gy);
+                sleep(500);
+                f.recycle();
+                f = shot(core);
+                if (f == null) break;
+                if (tabState(f, i) != 2) {
+                    /* 没切过去就再点一次（点偏了/动画没走完都常见） */
+                    core.tapAt(gx, gy);
+                    sleep(700);
+                    f.recycle();
+                    f = shot(core);
+                    if (f == null) break;
+                    if (tabState(f, i) != 2) {
+                        dt(cb, "  ↳ 「" + RW_NAMES[i] + "」页签切不过去（点了两次还是没选中）→ 跳过这一页");
+                        skipped++;
+                        continue;
+                    }
+                }
+            }
+
+            /* 2) 看「一括受取」的颜色：灰色=这一页没得领，直接下一项 */
+            if (!isOrange(pxColor(f, P_RW_X, P_RW_Y))) {
+                dt(cb, "  ↳ " + RW_NAMES[i] + "：「一括受取」是灰色 → 没有可领的，下一项");
+                skipped++;
+                continue;
+            }
+
+            /* 3) 橙色就点，点完要看到它变灰（或弹出领取结果）才算成功；没吃住就补点 */
+            boolean ok = false;
+            for (int tryNo = 1; tryNo <= 3 && running; tryNo++) {
+                dt(cb, "  ↳ " + RW_NAMES[i] + "：「一括受取」橙色 → 点 (" + ax + "," + ay + ")"
+                        + (tryNo > 1 ? "（第 " + tryNo + " 次，前面那下没吃住）" : ""));
+                core.tapAt(ax, ay);
+                sleep(1200);
+                f.recycle();
+                f = shot(core);
+                if (f == null) break;
+                /* 还站在任務一覧：看按钮是不是变灰了 → 变灰就是领到了 */
+                if (onMissionPage(f)) {
+                    if (!isOrange(pxColor(f, P_RW_X, P_RW_Y))) { ok = true; break; }
+                } else {
+                    /* 弹出领取结果/奖励一览 → 按掉它，回到任務一覧接着下一项 */
+                    for (int k = 0; k < 3 && running; k++) {
+                        dt(cb, "  ↳ 弹出领取结果 → 点右下角把它按掉（第 " + (k + 1) + " 下）");
+                        core.tapAt((int) Math.round(0.5 * w), (int) Math.round(0.93 * h));
+                        sleep(800);
+                        f.recycle();
+                        f = shot(core);
+                        if (f == null) break;
+                        if (onMissionPage(f)) { ok = true; break; }
+                    }
+                    if (ok) break;
+                }
+            }
+            if (ok) {
+                claimed++;
+                dt(cb, "  ↳ " + RW_NAMES[i] + "：领取成功（「一括受取」已变灰）");
+                VdService.cardLine("rw", "已领 " + claimed + " 页（" + RW_NAMES[i] + "）");
+            } else {
+                skipped++;
+                dt(cb, "  ↳ " + RW_NAMES[i] + "：点了 3 下还是没变成灰色 → 这页先放下（不影响后面）");
+            }
+        }
+
+        /* 4) 退回本丸：点右上 X，退不出去再补一下 */
+        f.recycle();
+        for (int k = 0; k < 3 && running; k++) {
+            dt(cb, "  ↳ 领取结束 → 点右上关闭 (" + cx + "," + cy + ") 退回本丸");
+            core.tapAt(cx, cy);
+            sleep(900);
+            Bitmap g = shot(core);
+            if (g == null) continue;
+            boolean back = !onMissionPage(g);
+            g.recycle();
+            if (back) break;
+        }
+        VdService.cardDone("rw", "已领 " + claimed + " 页，跳过 " + skipped + " 页");
+        dt(cb, "报酬领取结束：领到 " + claimed + " 页，跳过 " + skipped + " 页 → 回本丸继续出陣");
+        return claimed > 0;
     }
 
     private static void loop(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb) {
@@ -1033,6 +1229,17 @@ public class Pilot {
                 if ("本丸".equals(page) && inBattleChain(prevPage)) {
                     dt(cb, "  ↳ 从「" + prevPage + "」直接回到本丸：可能队长重傷被游戏强制撤退，也可能刷完一轮正常回城"
                             + "（队伍若仍有重傷，下次到编队页会被伤情检查拦住）");
+                }
+
+                /* 报酬领取：轮到自己这一项、并且这一轮还没领过，就在本丸先领一遍再走目録。
+                   一轮只领一次（rwDoneRound），领完继续原来的出陣流程，不动其它任何步骤。 */
+                if ("本丸".equals(page) && !rwDoneRound && taskIndexInPlan(5) > 0) {
+                    rwDoneRound = true;
+                    VdService.TASK_NOW = taskIndexInPlan(5);
+                    rewardClaim(core, cb);
+                    f.recycle();
+                    sleep(400);
+                    continue;
                 }
 
                 /* 有些页面本来就会连续出现好几次：掉刀对话可能连着三段、结算页一场一张、行军页每场都来。

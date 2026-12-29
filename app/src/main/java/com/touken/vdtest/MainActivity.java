@@ -3062,8 +3062,15 @@ public class MainActivity extends Activity {
                     p.addView(subNote("派遣远征、安排内番、到点收回与再派。参数（队伍、目的地、时长）等你定。"));
                     break;
             case 5: p.addView(subTitle("报酬领取"));
-                    p.addView(subNote("本丸「受取」里攒着的任務報酬、日課報酬，以及遠征/内番跑完的结算领取。"
-                            + "领取开关、领哪些、隔多久领一次，等看清游戏内页面后按你的口径定。"));
+                    p.addView(subNote("一键收取：进任务页点「一括受取」。"));
+                    {
+                        LinearLayout rwCard = subCard();
+                        rwCard.addView(settingToggle("日課", "rw_daily", true, ""));
+                        rwCard.addView(settingToggle("月課", "rw_month", true, ""));
+                        rwCard.addView(settingToggle("主線", "rw_main", false, ""));
+                        rwCard.addView(settingToggle("活動", "rw_event", true, ""));
+                        p.addView(rwCard);
+                    }
                     break;
             case 6: p.addView(subTitle("实时状态"));
                     p.addView(subNote("这里以后显示实时状态：当前在跑哪一步、识别到的页面与匹配度、循环进度、剩余次数。"));
