@@ -89,6 +89,13 @@ public class RemoteActivity extends Activity {
         core.setPreview(f -> ui.post(() -> fv.setFrame(f)), this);
         VdService.logS("已进入远程操作页：整屏显示虚拟屏 " + core.getDisplayId()
                 + "（" + core.curWidth() + "x" + core.curHeight() + "，半分辨率预览，点击/滑动换算成原坐标注入）");
+        /* 进远程页时顺手自检一次：宿主没了就先重建，免得进来只看见黑屏、点哪都没反应 */
+        if (!core.hostAlive()) {
+            new Thread(() -> {
+                VdService.logS("远程页自检：宿主进程已不在（这就是黑屏/点不动的原因）→ 整块重建");
+                VdService.logS("  " + core.rebuildNow("远程页自检"));
+            }, "remote-heal").start();
+        }
     }
 
     /** 画出来的圆形按钮：0=相机 1=退出全屏 */
@@ -244,14 +251,20 @@ public class RemoteActivity extends Activity {
                     float[] b = toVirtual(e.getX(), e.getY());
                     if (a == null || b == null) return true;
                     long dt = System.currentTimeMillis() - downAt;
+                    final VdCore c = core;
+                    /* 注入放到后台线程：宿主掉了要先重建（几秒），首次点击还要校准（0.65 秒），
+                       以前这些都挂在 UI 线程上，表现就是「一点整页卡住」 */
                     if (!moved && dt < 600) {
-                        VdService.logS("远程点击 (" + (int) a[0] + "," + (int) a[1] + ") → "
-                                + core.tapAt((int) a[0], (int) a[1]));
+                        final int ax = (int) a[0], ay = (int) a[1];
+                        new Thread(() -> VdService.logS("远程点击 (" + ax + "," + ay + ") → "
+                                + c.tapAt(ax, ay)), "remote-tap").start();
                     } else {
-                        int dur = (int) Math.max(120, Math.min(1500, dt));
-                        VdService.logS("远程滑动 (" + (int) a[0] + "," + (int) a[1] + ") → ("
-                                + (int) b[0] + "," + (int) b[1] + ") " + dur + "ms → "
-                                + core.swipeAt((int) a[0], (int) a[1], (int) b[0], (int) b[1], dur));
+                        final int dur = (int) Math.max(120, Math.min(1500, dt));
+                        final int ax = (int) a[0], ay = (int) a[1];
+                        final int bx2 = (int) b[0], by2 = (int) b[1];
+                        new Thread(() -> VdService.logS("远程滑动 (" + ax + "," + ay + ") → ("
+                                + bx2 + "," + by2 + ") " + dur + "ms → "
+                                + c.swipeAt(ax, ay, bx2, by2, dur)), "remote-swipe").start();
                     }
                     return true;
                 }

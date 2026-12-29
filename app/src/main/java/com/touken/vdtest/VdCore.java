@@ -97,6 +97,8 @@ public class VdCore {
     private int previewDiv = 3;
     private Object previewOwner;
     private volatile Bitmap lastFrame;
+    private final java.util.concurrent.atomic.AtomicBoolean previewPending =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
     private long lastFrameAt = 0;
     private int frameCount = 0;
 
@@ -851,13 +853,28 @@ public class VdCore {
         if (capStartAt == 0) capStartAt = System.currentTimeMillis();
 
         int div = previewDiv;
-        final Bitmap small = Bitmap.createScaledBitmap(
-                target, Math.max(1, curW / div), Math.max(1, curH / div), true);
+        /* 预览跟不上就丢帧：远程页铺满整屏时，每帧都要新建一张缩放位图扔到主线程，
+           主线程一忙就堆成几十张（半分辨率一张 3.5MB），内存和 GC 一起拖住帧管线，
+           最狠的时候整页黑屏。上一张还没画完就跳过这一帧，判定用的 lastFrame 照常更新。 */
+        if (!previewPending.compareAndSet(false, true)) return true;
+        final Bitmap small;
+        try {
+            small = Bitmap.createScaledBitmap(
+                    target, Math.max(1, curW / div), Math.max(1, curH / div), true);
+        } catch (Throwable t) {
+            previewPending.set(false);
+            return true;
+        }
         /* 宿主帧是工作线程送来的，预览必须回主线程刷，否则 ImageView 可能报跨线程 */
         mainHandler.post(() -> {
-            Preview p = preview;
-            if (p != null) p.frame(small);
-            else small.recycle();
+            try {
+                Preview p = preview;
+                if (p != null) p.frame(small);
+                else small.recycle();
+            } catch (Throwable ignored) {
+            } finally {
+                previewPending.set(false);
+            }
         });
         return true;
     }
@@ -1019,8 +1036,47 @@ public class VdCore {
         return a != null && b != null && (Math.abs(a[0] - b[0]) > 3 || Math.abs(a[1] - b[1]) > 3);
     }
 
+    /** 宿主进程还活着吗：暂停时宿主被 pkill、或宿主自己崩了，注入和帧流就同时没了 */
+    public boolean hostAlive() { return host != null && host.alive(); }
+
+    /**
+     * 宿主/屏失效时整块重建（createDisplay 内部先 release）。
+     * 以前宿主中途一死，代码只会退回 shell 直点 —— 那条路在独立焦点的虚拟屏上根本不落地，
+     * 于是「画面还在、点什么都没反应」，只能靠用户自己点停止再来一遍。这里改成自己重建。
+     */
+    public synchronized String rebuildNow(String why) {
+        L("整块重建（" + why + "）：宿主=" + (host == null ? "无" : (host.alive() ? "活" : "死"))
+                + "，屏=" + displayId);
+        injectDead = false;
+        injectCalibrated = false;
+        boolean ok = createDisplay();
+        L("  重建结果：" + (ok ? "成功，新屏=" + displayId + "，宿主=活" : "失败（屏或宿主没起来）"));
+        /* 新屏是空的：旧屏跟着旧宿主一起没了，游戏窗口还挂在已经不存在的屏上，
+           不把它拉过来，新屏只会是黑的 —— 这一步就是「重建完立刻把游戏请回来」。 */
+        if (ok) L("  把游戏拉回新屏 → " + oneLine0(revive()));
+        return ok ? "ok" : "fail";
+    }
+
+    /** 宿主自己那份日志的尾巴（注入失败、进程退出原因都在里面），出问题时直接报进 App 日志 */
+    public String hostLogTail(int n) {
+        try {
+            String r = oneLine0(sh("tail -n " + n + " /data/local/tmp/autotr_vd.log 2>/dev/null"));
+            return r == null || r.trim().isEmpty() ? "（宿主日志为空）" : r;
+        } catch (Throwable t) {
+            return "（读宿主日志失败：" + t + "）";
+        }
+    }
+
     public String tapAt(int x, int y) {
-        if (displayId < 0) { L("注入失败：还没建屏"); return "没建屏"; }
+        if (displayId < 0) {
+            L("注入失败：还没建屏 → 先建");
+            rebuildNow("还没建屏");
+            if (displayId < 0) return "没建屏";
+        }
+        if (!hostAlive()) {
+            L("注入 tap(" + x + "," + y + ")：宿主不在了（这一下点了不会落地）→ 先重建");
+            rebuildNow("宿主已失效");
+        }
         long t = System.currentTimeMillis();
         if (injectDead) {
             String r0 = tapAtShell(x, y);
@@ -1060,11 +1116,23 @@ public class VdCore {
         }
         if (host != null && host.alive()) {
             /* 宿主在就让它自己注入：进程内 injectInputEvent，几毫秒落地 */
-            r = host.tap(x, y) ? "宿主注入" : "宿主拒绝，退回 shell";
-            if (!host.alive()) host = null;
+            boolean ok = host.tap(x, y);
+            if (ok) {
+                r = "宿主注入";
+            } else {
+                /* 写不进去（socket 断了）或宿主刚死：这一下没点出去，重建宿主再补一次，
+                   不能再像以前那样默默改成 shell 直点 —— 独立焦点屏上那条路不落地，等于没点。 */
+                L("注入 tap(" + x + "," + y + ") → 宿主拒绝（这一下没点出去），宿主日志尾："
+                        + hostLogTail(8));
+                rebuildNow("宿主拒绝了注入");
+                boolean ok2 = host != null && host.alive() && host.tap(x, y);
+                r = ok2 ? "宿主注入（重建后补点成功）" : "没点成功（重建后仍拒绝）";
+            }
+            if (!hostAlive()) host = null;
         } else {
             try {
-                r = oneLine0(sh("input -d " + displayId + " tap " + x + " " + y));
+                r = "shell 直点（宿主没起来，独立焦点屏上不一定落地）："
+                        + oneLine0(sh("input -d " + displayId + " tap " + x + " " + y));
             } catch (Throwable e) {
                 r = "异常 " + e;
             }
@@ -1118,11 +1186,16 @@ public class VdCore {
     /** 往虚拟屏注入一次滑动 */
     public String swipeAt(int x1, int y1, int x2, int y2, int ms) {
         if (displayId < 0) return "没建屏";
+        if (!hostAlive()) rebuildNow("滑动前发现宿主已失效");
         if (host != null && host.alive()) {
             if (host.swipe(x1, y1, x2, y2, ms)) return "宿主注入";
-            if (!host.alive()) host = null;
+            L("滑动 → 宿主拒绝（这一下没划出去），宿主日志尾：" + hostLogTail(8));
+            rebuildNow("宿主拒绝了滑动");
+            if (host != null && host.alive() && host.swipe(x1, y1, x2, y2, ms))
+                return "宿主注入（重建后补划成功）";
         }
-        return oneLine0(sh("input -d " + displayId + " swipe " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + ms));
+        return "shell 直点（宿主没起来，独立焦点屏上不一定落地）："
+                + oneLine0(sh("input -d " + displayId + " swipe " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + ms));
     }
 
     /**
@@ -1226,5 +1299,7 @@ public class VdCore {
         reader = null;
         displayId = -1;
         injectCalibrated = false;   /* 新屏要重新校准，别沿用上一块屏的结论 */
+        injectDead = false;         /* 「宿主注入被吞」的结论也只对那块屏成立 */
+        previewPending.set(false);
     }
 }

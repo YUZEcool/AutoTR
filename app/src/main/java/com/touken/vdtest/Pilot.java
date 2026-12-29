@@ -89,8 +89,43 @@ public class Pilot {
         int[] prevSign = null;
         int still = 0;
         boolean saidStill = false, saidBlack = false, useShellTap = false;
+        /* 宿主/屏自愈：全是「不用用户动手」的兜底，不改任何一条既有判定与点击顺序 */
+        int rebuilds = 0, shellTaps = 0, noFrameSamples = 0;
+        int lastFrames = core.frameCount();
         while (running && System.currentTimeMillis() < deadline) {
             round++;
+            /* ① 宿主进程没了：帧流和注入一起消失，点什么都白点 → 整块重建（最多 2 次） */
+            if (!core.hostAlive() && rebuilds < 2) {
+                rebuilds++;
+                dt(cb, "启动阶段第 " + round + " 轮：宿主进程已经不在了（帧流/注入都没了，画面会停住甚至黑屏）→ 整块重建第 "
+                        + rebuilds + " 次");
+                core.rebuildNow("启动阶段宿主失效");
+                lastFrames = core.frameCount();
+                still = 0; noFrameSamples = 0;
+                saidStill = false; saidBlack = false; useShellTap = false; shellTaps = 0;
+                sleep(400);
+                continue;
+            }
+            /* ② 屏不再吐新帧：先只唤醒虚拟屏；连着两轮都唤不回来就重建 */
+            int fc = core.frameCount();
+            if (fc == lastFrames) noFrameSamples++;
+            else { noFrameSamples = 0; lastFrames = fc; }
+            if (noFrameSamples >= 6 && rebuilds < 2) {
+                if (noFrameSamples == 6) {
+                    dt(cb, "启动阶段第 " + round + " 轮：虚拟屏连着 " + noFrameSamples + " 次采样没有新帧 → 先唤醒这块屏");
+                    dt(cb, "  " + core.wakeDisplay());
+                } else if (noFrameSamples >= 16) {
+                    rebuilds++;
+                    dt(cb, "启动阶段第 " + round + " 轮：唤醒也救不回来（" + noFrameSamples
+                            + " 次采样无新帧）→ 整块重建第 " + rebuilds + " 次");
+                    core.rebuildNow("启动阶段屏不出帧");
+                    lastFrames = core.frameCount();
+                    noFrameSamples = 0;
+                    still = 0; saidStill = false; saidBlack = false; useShellTap = false; shellTaps = 0;
+                    sleep(400);
+                    continue;
+                }
+            }
             Bitmap f = core.snapshot();
             if (f == null) {
                 dt(cb, "启动阶段第 " + round + " 轮：抓帧失败 → 点按钮位置 (" + bx + "," + by + ")");
@@ -161,7 +196,16 @@ public class Pilot {
                     round, ttl == null ? "-" : String.format(Locale.US, "%.3f", ttl.score),
                     oni == null ? "-" : String.format(Locale.US, "%.3f", oni.score), bx, by)
                     + (pushDown ? "；这一轮点了 " + round + " 次还没进展 → 改点屏幕最下方 (" + tx + "," + ty + ") 推掉弹窗/演出" : ""));
-            if (useShellTap) core.tapAtShell(tx, ty); else core.tapAt(tx, ty);
+            if (useShellTap && shellTaps < 2) {
+                shellTaps++;
+                core.tapAtShell(tx, ty);
+            } else {
+                if (useShellTap) {
+                    useShellTap = false;
+                    dt(cb, "  ↳ shell 直点在独立焦点的虚拟屏上不落地（对照过了）→ 收回，继续用宿主注入");
+                }
+                core.tapAt(tx, ty);
+            }
             sleep(BOOT_WAKE_GAP);
         }
         if (!running) {

@@ -1083,6 +1083,16 @@ public class VdService extends Service {
                     log("   " + core.frameStats());
                 }
 
+                /* 宿主进程没了（被系统回收、自己崩了、或停止时被 pkill 后没重建）：
+                   注入和帧流一起消失，画面会停住/黑屏，点什么都不会有反应。
+                   以前这种情况只能等你点停止再开，现在心跳自己整块重建，后台也照救。 */
+                if (!core.hostAlive()) {
+                    log("心跳：宿主进程已不在（注入与帧流都断了，画面会停住甚至黑屏）→ 整块重建");
+                    log("  " + core.rebuildNow("心跳发现宿主失效"));
+                    prev = -1; stall = 0; STALLED = false; noFocus = 0;
+                    continue;
+                }
+
                 /* 轻唤醒：只唤醒虚拟屏，不等 30 秒的大补救。虚拟屏如果真有了自己的电源组，
                    主屏熄屏/锁屏时它会单独睡过去，帧就断在这里；这条保证它每次都能自己起来。 */
                 if (stall >= 2 && System.currentTimeMillis() - lastLightWake > 15000
