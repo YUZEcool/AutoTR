@@ -59,6 +59,10 @@ public class Pilot {
     public static volatile int BOOT_TIMEOUT_SEC = 300;
     /** 本次要执行的页（按界面列表拖拽顺序排好的页序号 0~7）；PLAN 就是勾了且有执行器的那些 */
     public static volatile int[] PLAN = new int[0];
+    /** 每个页的名字（日志里给用户看，和界面上写的一致） */
+    static final String[] PG_NAME = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "报酬领取", "实时状态", "本丸资产"};
+    /** 本次计划里每一项做完没有：按 PLAN 顺序从上到下，做完打勾，游标自然移到下一项 */
+    public static volatile boolean[] MOD_DONE = new boolean[8];
     /** 出陣前手入（用户口径）：开关 / 一次最多修几把 / 修哪几档伤（位 1=軽 2=中 4=重）/ 用不用加速符 */
     public static volatile boolean REP_ON = false;
     public static volatile int REP_COUNT = 1;
@@ -447,11 +451,12 @@ public class Pilot {
         ptNodes.setLength(0);
         ROUND_DONE = 0;
         rwDoneRound = false;
+        MOD_DONE = new boolean[8];
         String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "报酬领取", "实时状态", "本丸资产"};
         StringBuilder ck = new StringBuilder();
         for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
         dt(cb, "勾选页：" + (ck.length() == 0 ? "一个都没勾" : ck.toString())
-                + (CHK[1] ? "" : "　→ 没勾「部队出阵」：本丸级任务做完就停，不点目録、不刷图"));
+                + (CHK[1] ? "" : "　→ 没勾「部队出阵」：只跑本丸级任务，做完就停"));
 
         /* 执行顺序 = 界面列表拖拽出来的顺序（pages_<配置号>），不是代码里写死的顺序。
            只在「勾了」且「有执行器」的页里排；现在有执行器的只有部队出阵，其余页会在日志里标成跳过。 */
@@ -479,15 +484,11 @@ public class Pilot {
         dt(cb, "列表顺序（可拖拽调整）：" + (ord.length() == 0 ? "-" : ord.toString()));
         StringBuilder ho = new StringBuilder();
         for (int idx : PLAN) {
-            if (idx == 1) continue;
-            if (ho.length() == 0) ho.append("本丸级任务顺序：");
+            if (ho.length() == 0) ho.append("执行顺序（勾选列表从上到下）：");
             else ho.append(" → ");
-            ho.append(pg[idx]).append("（计划第 ").append(taskIndexInPlan(idx)).append(" 项");
-            int so2 = taskIndexInPlan(1);
-            if (so2 > 0 && taskIndexInPlan(idx) > so2) ho.append("，排在出陣后面：等刷完一轮再做");
-            ho.append("）");
+            ho.append(pg[idx]).append("（第 ").append(taskIndexInPlan(idx)).append(" 项）");
         }
-        dt(cb, ho.length() == 0 ? "本丸级任务：无" : ho.toString());
+        dt(cb, ho.length() == 0 ? "执行顺序：无" : (ho + "　｜　一项做完自动接着下一项"));
         dt(cb, "本次执行计划：" + (pl.length() == 0 ? "无（没有可执行的页）" : pl.toString())
                 + (pre.length() == 0 ? "" : "　｜　前置步骤：" + pre)
                 + (skip.length() == 0 ? "" : "　｜　勾了但还没做执行器、本次跳过：" + skip));
@@ -651,49 +652,39 @@ public class Pilot {
     }
 
 
+    /** 按勾选列表顺序，下一项该做的是谁；全做完了返回 -1 */
+    static int dueModule() {
+        boolean[] d = MOD_DONE;
+        for (int idx : PLAN) if (idx >= 0 && idx < d.length && !d[idx]) return idx;
+        return -1;
+    }
+
+    static String planName(int idx) {
+        return (idx >= 0 && idx < PG_NAME.length) ? PG_NAME[idx] : ("第 " + idx + " 项");
+    }
+
     /**
-     * 本丸级任务：按执行计划（勾选页从上到下、可拖拽的顺序）把「不需要出陣」的模块挨个做完。
-     * 现在本丸级只有一项 = 5 报酬领取；以后 远征内番 / 实时状态 这类也挂这里，
-     * 顺序就是界面列表的顺序，不再逐个写死 if。
-     * @return true=这次真的做了点什么（调用方应该重新抓帧再判）
+     * 本丸级模块（不用出陣、站在本丸就能做完的）：游标轮到它就整段跑完，跑完打勾，
+     * 流程自然回到主循环，去处理列表里的下一项。现在有 2 项：
+     *   5 报酬领取 —— 任務一覧四页签按一括受取颜色领
+     *   2 限时活动 —— 催物連隊戦有自己完整的独立模块 EventPilot
      */
-    private static boolean runHomeTasks(VdCore core, Cb cb) {
-        boolean did = false;
-        for (int idx : PLAN) {
-            if (idx == 1) continue;                 /* 部队出阵不是本丸级任务，走主出陣流程 */
-            if (idx == 5 && !rwDoneRound && homeTaskReady(idx)) {
-                rwDoneRound = true;
-                VdService.TASK_NOW = taskIndexInPlan(5);
-                rewardClaim(core, cb);
-                did = true;
+    private static void runDueHomeModule(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb, int due) {
+        int pos = taskIndexInPlan(due);
+        dt(cb, "===== 任务 " + (pos > 0 ? pos : 1) + "/" + PLAN.length + "：" + planName(due)
+                + "（站在本丸就能做完，出陣不用先跑）=====");
+        if (pos > 0) VdService.TASK_NOW = pos;
+        MOD_DONE[due] = true;            /* 先打勾：这一项跑不通也不要卡在它身上无限重试 */
+        if (due == 5) {
+            rwDoneRound = true;
+            rewardClaim(core, cb);
+        } else if (due == 2) {
+            try {
+                EventPilot.run(core, ctx, tpls, cb);
+            } catch (Throwable t) {
+                dt(cb, "限时活动模块出错：" + t);
             }
         }
-        return did;
-    }
-
-    /**
-     * 这一项现在轮到没有 —— 按界面列表拖拽出来的顺序判：
-     * 排在「部队出阵」前面 → 出陣之前就做；
-     * 排在「部队出阵」后面 → 先让出陣刷完一轮、回到本丸再做（否则顺序就反了）。
-     * 出陣是长循环（可以一直刷），所以不能等它整个结束，等到「本轮刷完一轮」就算轮到。
-     */
-    private static boolean homeTaskReady(int idx) {
-        int me = taskIndexInPlan(idx);
-        int so = taskIndexInPlan(1);
-        if (me <= 0) return false;                  /* 没进计划=没勾 */
-        if (so <= 0) return true;                   /* 没勾出陣，本丸级任务之间自己按顺序排 */
-        if (me < so) return true;                   /* 排在出陣前面 */
-        return ROUND_DONE >= 1;                     /* 排在出陣后面：等刷完一轮回本丸 */
-    }
-
-    /** 本丸级任务还剩几项「现在就能做」的没做（按 PLAN 顺序数；出陣不算本丸级） */
-    private static int homeTasksLeft() {
-        int n = 0;
-        for (int idx : PLAN) {
-            if (idx == 1) continue;
-            if (idx == 5 && !rwDoneRound && homeTaskReady(idx)) n++;
-        }
-        return n;
     }
 
     /** 站不站在本丸主界面：只认「本丸」模板，分数放宽到 0.60（偏色/遮挡时也能过） */
@@ -975,32 +966,37 @@ public class Pilot {
                 /* 每次勾选都按列表顺序跑：先在本丸把「本丸级任务」做完，再决定要不要出陣。
                    没勾「部队出阵」不等于什么都不做 —— 只要还有本丸级任务没做完，就继续做，
                    全部做完才停（以前这里一进本丸就 break，把报酬领取一起挡死了）。 */
+                /* 任务游标：勾选列表从上到下，一项做完才轮到下一项。
+                   轮到出陣（1）→ 走原来的出陣流程；
+                   轮到本丸级模块（2 限时活动 / 5 报酬领取）→ 在本丸做完、打勾、回来接着下一项；
+                   全部打完 → 自动结束。不再用「有没有勾部队出阵」当总闸。 */
                 if (!booting) {
-                    int homeLeft = homeTasksLeft();
-                    if (homeLeft > 0) {
+                    int due = dueModule();
+                    if (due < 0) {
+                        dt(cb, "勾选的任务都做完了（按列表顺序全部打过勾） → 自动结束");
+                        endReason = "勾选的任务都做完了";
+                        break;
+                    }
+                    if (due != 1) {
                         if (rwOnlyAt < 0) rwOnlyAt = System.currentTimeMillis();
                         Bitmap gf = core.snapshot();
                         boolean atHome = gf != null && isHomePage(gf, tpls);
                         if (gf != null) gf.recycle();
                         if (atHome) {
-                            dt(cb, "本丸级任务还有 " + homeLeft + " 项要做 → 按勾选顺序先做掉，再看出陣");
-                            runHomeTasks(core, cb);
+                            rwOnlyAt = -1;
+                            runDueHomeModule(core, ctx, tpls, cb, due);
                             sleep(400);
                             continue;
                         }
                         if (System.currentTimeMillis() - rwOnlyAt > 20000) {
-                            dt(cb, "等本丸画面超过 20 秒还没认到 → 本丸级任务这次做不了，直接停");
-                            endReason = "没认到本丸画面，本丸级任务（报酬领取）做不了 → 停手";
+                            dt(cb, "轮到「" + planName(due) + "」等本丸画面超过 20 秒还没认到 → 这一项做不了，直接停");
+                            endReason = "没认到本丸画面，「" + planName(due) + "」做不了 → 停手";
                             break;
                         }
                         sleep(500);
                         continue;
                     }
-                    if (!CHK[1]) {
-                        dt(cb, "勾选里没有「部队出阵」→ 本丸级任务都做完了，停在这里（不点目録、不刷图）");
-                        endReason = "按勾选只跑了本丸级任务（没勾部队出阵）→ 做完就停";
-                        break;
-                    }
+                    rwOnlyAt = -1;
                 }
                 /* 归位：只要不是还在推启动链，就不管当前停在哪一屏，先点右上角「目録」再点「出陣」 */
                 if (!homed && !booting && CHK[1]) {
@@ -1335,14 +1331,6 @@ public class Pilot {
                             + "（队伍若仍有重傷，下次到编队页会被伤情检查拦住）");
                 }
 
-                /* 站在本丸：先按勾选顺序把「本丸级任务」做完（现在就是报酬领取），再走目録出陣。
-                   一轮只做一次；没勾的模块、没有执行器的模块都不会进来。 */
-                if ("本丸".equals(page) && runHomeTasks(core, cb)) {
-                    f.recycle();
-                    sleep(400);
-                    continue;
-                }
-
                 /* 有些页面本来就会连续出现好几次：掉刀对话可能连着三段、结算页一场一张、行军页每场都来。
                    这些页面给更高的停机门槛，别把“正常的连续出现”当成“点了没反应” */
                 int hitLimit = 3;
@@ -1522,9 +1510,16 @@ public class Pilot {
                             if (!Official.round(ctx)) dt(cb, Official.warning());
                         } catch (Throwable ignored) {}
                         if (LOOP_TIMES > 0 && ROUND_DONE >= LOOP_TIMES) {
-                            dt(cb, "已跑满 " + LOOP_TIMES + " 轮 → 自动驾驶结束");
-                            endReason = "已跑满 " + LOOP_TIMES + " 轮";
-                            break;
+                            MOD_DONE[1] = true;      /* 部队出阵这一项做完了 → 游标移到下一项 */
+                            dt(cb, "部队出阵：已跑满 " + LOOP_TIMES + " 轮 → 这一项完成");
+                            int nd = dueModule();
+                            if (nd < 0) {
+                                dt(cb, "勾选的任务都做完了 → 自动驾驶结束");
+                                endReason = "已跑满 " + LOOP_TIMES + " 轮（勾选的任务都做完了）";
+                                break;
+                            }
+                            dt(cb, "  ↳ 按勾选顺序继续下一项：" + planName(nd));
+                            continue;
                         }
                         if (ROUND_REST > 0) {
                             dt(cb, "  ↳ 轮间休息 " + ROUND_REST + " 秒");
@@ -1677,7 +1672,7 @@ public class Pilot {
             dt(cb, "自动驾驶出错：" + t);
         } finally {
             /* 限时活动（催物連隊戦）：部队出阵这一轮跑完（或本来就没勾）之后，交给自己那个独立模块跑 */
-            if (CHK[2] && running) {
+            if (CHK[2] && running && !MOD_DONE[2]) {
                 try {
                     EventPilot.run(core, ctx, tpls, cb);
                 } catch (Throwable t) {
