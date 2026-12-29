@@ -772,15 +772,19 @@ public class Pilot {
                 if (onMissionPage(f)) {
                     if (!isOrange(pxColor(f, P_RW_X, P_RW_Y))) { ok = true; break; }
                 } else {
-                    /* 弹出领取结果/奖励一览 → 按掉它，回到任務一覧接着下一项 */
-                    for (int k = 0; k < 3 && running; k++) {
-                        dt(cb, "  ↳ 弹出领取结果 → 点右下角把它按掉（第 " + (k + 1) + " 下）");
-                        core.tapAt((int) Math.round(0.5 * w), (int) Math.round(0.93 * h));
-                        sleep(800);
+                    /* 领完会弹「领取成功的报酬」一览，必须点一下才消失 → 点掉它再确认回到任務一覧。
+                       弹窗里任意位置点一下都会关，所以按「底部 → 中央 → 中下」几个位置轮着点，
+                       每点一下重新抓帧看是否回到任務一覧。 */
+                    dt(cb, "  ↳ 弹出「领取成功的报酬」一览 → 点一下把它关掉（第 " + tryNo + " 轮）");
+                    for (int k = 0; k < 4 && running; k++) {
+                        double ty2 = (k == 0) ? 0.93 : (k == 1 ? 0.50 : (k == 2 ? 0.80 : 0.93));
+                        core.tapAt((int) Math.round(0.5 * w), (int) Math.round(ty2 * h));
+                        sleep(850);
                         f.recycle();
                         f = shot(core);
                         if (f == null) break;
                         if (onMissionPage(f)) { ok = true; break; }
+                        dt(cb, "  ↳ 报酬一览还没关掉 → 换个位置再点（第 " + (k + 2) + " 下）");
                     }
                     if (ok) break;
                 }
