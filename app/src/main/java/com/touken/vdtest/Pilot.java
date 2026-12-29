@@ -451,7 +451,7 @@ public class Pilot {
         StringBuilder ck = new StringBuilder();
         for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
         dt(cb, "勾选页：" + (ck.length() == 0 ? "一个都没勾" : ck.toString())
-                + (CHK[1] ? "" : "　→ 没勾「部队出阵」，唤醒完就停，不点目録、不刷图"));
+                + (CHK[1] ? "" : "　→ 没勾「部队出阵」：本丸级任务做完就停，不点目録、不刷图"));
 
         /* 执行顺序 = 界面列表拖拽出来的顺序（pages_<配置号>），不是代码里写死的顺序。
            只在「勾了」且「有执行器」的页里排；现在有执行器的只有部队出阵，其余页会在日志里标成跳过。 */
@@ -639,6 +639,36 @@ public class Pilot {
         return false;
     }
 
+
+    /**
+     * 本丸级任务：按执行计划（勾选页从上到下、可拖拽的顺序）把「不需要出陣」的模块挨个做完。
+     * 现在本丸级只有一项 = 5 报酬领取；以后 远征内番 / 实时状态 这类也挂这里，
+     * 顺序就是界面列表的顺序，不再逐个写死 if。
+     * @return true=这次真的做了点什么（调用方应该重新抓帧再判）
+     */
+    private static boolean runHomeTasks(VdCore core, Cb cb) {
+        boolean did = false;
+        for (int idx : PLAN) {
+            if (idx == 1) continue;                 /* 部队出阵不是本丸级任务，走主出陣流程 */
+            if (idx == 5 && !rwDoneRound) {
+                rwDoneRound = true;
+                VdService.TASK_NOW = taskIndexInPlan(5);
+                rewardClaim(core, cb);
+                did = true;
+            }
+        }
+        return did;
+    }
+
+    /** 本丸级任务还剩几项没做（按 PLAN 顺序数；出陣不算本丸级） */
+    private static int homeTasksLeft() {
+        int n = 0;
+        for (int idx : PLAN) {
+            if (idx == 1) continue;
+            if (idx == 5 && !rwDoneRound) n++;
+        }
+        return n;
+    }
 
     /** 站不站在本丸主界面：只认「本丸」模板，分数放宽到 0.60（偏色/遮挡时也能过） */
     private static boolean isHomePage(Bitmap f, List<Matcher.Tpl> tpls) {
@@ -916,33 +946,35 @@ public class Pilot {
                 /* 勾选闸门：没勾「部队出阵」就只做唤醒，唤醒完成立刻停下。
                    v0.479：但如果勾了「报酬领取」这类「在本丸就能做完」的任务，要先把它们跑掉再停，
                    不能一进本丸就 break（那样勾了报酬领取也永远不会领）。 */
-                if (!CHK[1] && !booting) {
-                    if (!rwDoneRound && taskIndexInPlan(5) > 0) {
+                /* 每次勾选都按列表顺序跑：先在本丸把「本丸级任务」做完，再决定要不要出陣。
+                   没勾「部队出阵」不等于什么都不做 —— 只要还有本丸级任务没做完，就继续做，
+                   全部做完才停（以前这里一进本丸就 break，把报酬领取一起挡死了）。 */
+                if (!booting) {
+                    int homeLeft = homeTasksLeft();
+                    if (homeLeft > 0) {
                         if (rwOnlyAt < 0) rwOnlyAt = System.currentTimeMillis();
                         Bitmap gf = core.snapshot();
                         boolean atHome = gf != null && isHomePage(gf, tpls);
                         if (gf != null) gf.recycle();
                         if (atHome) {
-                            rwDoneRound = true;
-                            VdService.TASK_NOW = taskIndexInPlan(5);
-                            dt(cb, "勾选里没有「部队出阵」，但勾了「报酬领取」→ 先在本丸把报酬领完，再停");
-                            rewardClaim(core, cb);
+                            dt(cb, "本丸级任务还有 " + homeLeft + " 项要做 → 按勾选顺序先做掉，再看出陣");
+                            runHomeTasks(core, cb);
                             sleep(400);
                             continue;
                         }
                         if (System.currentTimeMillis() - rwOnlyAt > 20000) {
-                            dt(cb, "等本丸画面超过 20 秒还没认到 → 报酬领取这次做不了，直接停");
-                            endReason = "只勾了报酬领取（没勾部队出阵），但没认到本丸画面 → 停手";
+                            dt(cb, "等本丸画面超过 20 秒还没认到 → 本丸级任务这次做不了，直接停");
+                            endReason = "没认到本丸画面，本丸级任务（报酬领取）做不了 → 停手";
                             break;
                         }
                         sleep(500);
                         continue;
                     }
-                    dt(cb, "勾选里没有「部队出阵」→ 本丸能做的勾选任务都做完了，停在这里（不点目録、不刷图）");
-                    /* 这一条是「只跑限时活动」的正常路径，必须留个原因：
-                       以前 break 时不写原因，收尾就套成「跑到 12 小时上限」，看着像自己乱停。 */
-                    endReason = "只勾了限时活动 / 报酬领取（没勾部队出阵）→ 部队出阵不跑，交给对应模块";
-                    break;
+                    if (!CHK[1]) {
+                        dt(cb, "勾选里没有「部队出阵」→ 本丸级任务都做完了，停在这里（不点目録、不刷图）");
+                        endReason = "按勾选只跑了本丸级任务（没勾部队出阵）→ 做完就停";
+                        break;
+                    }
                 }
                 /* 归位：只要不是还在推启动链，就不管当前停在哪一屏，先点右上角「目録」再点「出陣」 */
                 if (!homed && !booting && CHK[1]) {
@@ -1277,12 +1309,9 @@ public class Pilot {
                             + "（队伍若仍有重傷，下次到编队页会被伤情检查拦住）");
                 }
 
-                /* 报酬领取：轮到自己这一项、并且这一轮还没领过，就在本丸先领一遍再走目録。
-                   一轮只领一次（rwDoneRound），领完继续原来的出陣流程，不动其它任何步骤。 */
-                if ("本丸".equals(page) && !rwDoneRound && taskIndexInPlan(5) > 0) {
-                    rwDoneRound = true;
-                    VdService.TASK_NOW = taskIndexInPlan(5);
-                    rewardClaim(core, cb);
+                /* 站在本丸：先按勾选顺序把「本丸级任务」做完（现在就是报酬领取），再走目録出陣。
+                   一轮只做一次；没勾的模块、没有执行器的模块都不会进来。 */
+                if ("本丸".equals(page) && runHomeTasks(core, cb)) {
                     f.recycle();
                     sleep(400);
                     continue;
