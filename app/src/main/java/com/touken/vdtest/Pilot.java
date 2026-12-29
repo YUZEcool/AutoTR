@@ -648,6 +648,8 @@ public class Pilot {
         if (pageIdx == 2) return EV_ON;
         /* 报酬领取：任務一覧里按四个页签点「一括受取」 */
         if (pageIdx == 5) return RW[0] || RW[1] || RW[2] || RW[3];
+        /* 实时状态：点本丸左下角「状況」读倒计时，只读不点面板里的东西 */
+        if (pageIdx == 6) return true;
         return false;
     }
 
@@ -681,6 +683,12 @@ public class Pilot {
                 EventPilot.run(core, ctx, tpls, cb);
             } catch (Throwable t) {
                 dt(cb, "限时活动模块出错：" + t);
+            }
+        } else if (due == 6) {
+            try {
+                Realtime.run(core, ctx, tpls, cb);
+            } catch (Throwable t) {
+                dt(cb, "实时状态模块出错：" + t);
             }
         }
     }

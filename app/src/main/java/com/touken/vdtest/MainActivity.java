@@ -3073,7 +3073,7 @@ public class MainActivity extends Activity {
                     }
                     break;
             case 6: p.addView(subTitle("实时状态"));
-                    p.addView(subNote("这里以后显示实时状态：当前在跑哪一步、识别到的页面与匹配度、循环进度、剩余次数。"));
+                    p.addView(Realtime.page(this));
                     break;
             default: p.addView(subTitle("本丸资产"));
                     p.addView(subNote("这里以后显示本丸资产：小判、四种锻造材、依頼札、刀剑与刀装一览，方便一眼看家底。"));
