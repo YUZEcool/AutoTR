@@ -1950,6 +1950,9 @@ public class Ledger {
             v.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(48));
             v.setTypeface(null, Typeface.BOLD);
             v.setTextColor(Theme.title);
+            /* 等宽数字：0~9 占同样宽度，含「1」（字形本来就窄）的行不会显得字更小、
+               也不会因为位数里 1 的个数不同而整体宽度差一截，四行右对齐后看着一样大 */
+            v.setFontFeatureSettings("tnum");
         }
         v.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
         r.addView(v);
