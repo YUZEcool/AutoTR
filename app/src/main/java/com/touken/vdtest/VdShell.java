@@ -8,8 +8,9 @@ import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
 import android.media.ImageReader;
-import android.net.LocalServerSocket;
-import android.net.LocalSocket;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.os.Looper;
@@ -74,15 +75,16 @@ public final class VdShell {
 
     public static void main(String[] args) {
         String token = null;
-        int w = 2772, h = 1280, dpi = 512;
+        int w = 2772, h = 1280, dpi = 512, port = 0;
         for (String a : args) {
             if (a.startsWith("--token=")) token = a.substring(8);
             else if (a.startsWith("--w=")) w = parseInt(a.substring(4), w);
             else if (a.startsWith("--h=")) h = parseInt(a.substring(4), h);
             else if (a.startsWith("--dpi=")) dpi = parseInt(a.substring(6), dpi);
+            else if (a.startsWith("--port=")) port = parseInt(a.substring(7), 0);
         }
-        if (token == null || token.isEmpty()) {
-            System.err.println("no --token given");
+        if (port <= 0) {
+            System.err.println("no --port given");
             System.exit(2);
         }
         frameW = w;
@@ -91,7 +93,7 @@ public final class VdShell {
         if (Looper.getMainLooper() == null) Looper.prepareMainLooper();
 
         try {
-            start(token, w, h, dpi);
+            start(port, w, h, dpi);
         } catch (Throwable t) {
             System.err.println("host failed: " + t);
             System.exit(3);
@@ -105,7 +107,7 @@ public final class VdShell {
         try { return Integer.parseInt(s.trim()); } catch (Throwable t) { return def; }
     }
 
-    private static void start(String token, int w, int h, int dpi) throws Exception {
+    private static void start(int port, int w, int h, int dpi) throws Exception {
         Context ctx = shellContext();
         ImageReader reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
         Surface surface = reader.getSurface();
@@ -153,9 +155,10 @@ public final class VdShell {
         int eff = vd.getDisplay().getFlags();
         boolean ownFocus = (eff & DF_OWN_FOCUS) != 0;
 
-        /* Hold the client. The app retries the connect, so a small backlog is fine. */
-        LocalServerSocket server = new LocalServerSocket(token);
-        LocalSocket client = server.accept();
+        /* Loopback TCP, not a unix socket: SELinux denies an app connecting to an abstract
+           socket owned by the shell domain (that is what made the host look "down"). */
+        ServerSocket server = new ServerSocket(port, 2, InetAddress.getByName("127.0.0.1"));
+        Socket client = server.accept();
         out = new DataOutputStream(client.getOutputStream());
         sendLine("L host up, uid=" + android.os.Process.myUid()
                 + " sdk=" + android.os.Build.VERSION.SDK_INT);
@@ -169,7 +172,7 @@ public final class VdShell {
                 + " " + (ownFocus ? 1 : 0));
 
         /* Command reader: only "Q" matters, quitting takes the display down with it. */
-        final LocalSocket c = client;
+        final Socket c = client;
         Thread cmd = new Thread(() -> {
             try {
                 InputStream in = c.getInputStream();

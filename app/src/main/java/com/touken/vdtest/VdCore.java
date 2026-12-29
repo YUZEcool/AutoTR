@@ -12,6 +12,7 @@ import android.media.Image;
 import android.media.ImageReader;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.view.Surface;
 
@@ -107,6 +108,7 @@ public class VdCore {
     private final Object frameLock = new Object();
     private Bitmap fbA, fbB;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private HandlerThread frameThread;
     private long capN = 0, capCostSum = 0, capCostMax = 0, capGapMax = 0, capStartAt = 0;
     private int curW = BASE_W, curH = BASE_H;
     private int curDpi = BASE_DPI;
@@ -191,6 +193,18 @@ public class VdCore {
         }
     }
 
+    /** 起一个长活进程：返回的 Process 由调用方持有，不用 destroy 就不结束 */
+    public Process shHold(String cmd) {
+        try {
+            java.lang.reflect.Method m = Shizuku.class.getDeclaredMethod(
+                    "newProcess", String[].class, String[].class, String.class);
+            m.setAccessible(true);
+            return (Process) m.invoke(null, new String[]{"sh", "-c", cmd}, null, null);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /** 用 shell 身份跑一条命令，返回 stdout+stderr */
     public String sh(String cmd) {
         Process p = null;
@@ -260,7 +274,14 @@ public class VdCore {
             Surface surface = reader.getSurface();
             lastFrame = null;
             frameCount = 0;
-            reader.setOnImageAvailableListener(r -> onFrame(r), new Handler(Looper.getMainLooper()));
+            /* 一帧 14MB，RGBA 转换 + 缩放要 30ms 上下：以前挂在主线程上，
+               主线程一忙（界面刷新、脚本判定）帧就掉到 5fps，判定还吃到旧帧。
+               这里单独开一条带 Looper 的线程专门做取帧。 */
+            if (frameThread == null) {
+                frameThread = new HandlerThread("vd-frames");
+                frameThread.start();
+            }
+            reader.setOnImageAvailableListener(r -> onFrame(r), new Handler(frameThread.getLooper()));
 
             /* PUBLIC is mandatory: a private display rejects injection while the owner
                app is in background, which would kill unattended play. On top of it we
@@ -313,8 +334,12 @@ public class VdCore {
                 return false;
             }
             displayId = vd.getDisplay().getDisplayId();
-            vdOwnFocus = (vd.getDisplay().getFlags() & DF_OWN_FOCUS) != 0;
+            int df = vd.getDisplay().getFlags();
+            /* OWN_FOCUS 在 Display.getFlags() 里的位号随版本挪过（1<<10 / 1<<11 都见过），
+               两位都看一遍，并把这串原始 flags 打进日志，下次就不用猜 */
+            vdOwnFocus = (df & DF_OWN_FOCUS) != 0 || (df & (1 << 10)) != 0;
             L("虚拟屏已建：id=" + displayId + "，尺寸 " + w + "x" + h + "，dpi " + dpi
+                    + "，displayFlags=0x" + Integer.toHexString(df)
                     + "，旋转 " + vd.getDisplay().getRotation()
                     + "，建屏方式=公有屏（PUBLIC），flags=0x" + Integer.toHexString(vdFlags)
                     + "（第 " + vdTier + " 档）" + why);
@@ -356,7 +381,7 @@ public class VdCore {
             capN++;
             capCostSum += cost;
             if (cost > capCostMax) capCostMax = cost;
-            if (gap > capGapMax) capGapMax = gap;
+            if (gap > 0 && gap < 10000 && gap > capGapMax) capGapMax = gap;
 
             /* 预览用 1/3 尺寸，省内存；截图与判定仍用原始帧 */
             int div = previewDiv;
@@ -1091,6 +1116,10 @@ public class VdCore {
         host = null;
         try { if (vd != null) vd.release(); } catch (Throwable ignored) {}
         try { if (reader != null) reader.close(); } catch (Throwable ignored) {}
+        if (frameThread != null) {
+            frameThread.quitSafely();
+            frameThread = null;
+        }
         vd = null;
         reader = null;
         displayId = -1;

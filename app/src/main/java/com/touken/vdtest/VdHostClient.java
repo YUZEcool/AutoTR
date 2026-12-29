@@ -1,8 +1,9 @@
 package com.touken.vdtest;
 
 import android.content.Context;
-import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -20,7 +21,6 @@ import java.nio.ByteBuffer;
  */
 final class VdHostClient {
 
-    private static final String SOCKET = "autotr_vd_sock";
     private static final String HOST_LOG = "/data/local/tmp/autotr_vd.log";
 
     final int displayId;
@@ -30,7 +30,8 @@ final class VdHostClient {
     final int tier;
     final boolean ownFocus;
 
-    private final LocalSocket sock;
+    private final Socket sock;
+    private final Process proc;
     private final DataInputStream in;
     private final OutputStream out;
     private final Thread pump;
@@ -38,10 +39,11 @@ final class VdHostClient {
 
     private final VdCore core;
 
-    private VdHostClient(VdCore core, LocalSocket sock, InputStream raw, OutputStream out,
+    private VdHostClient(VdCore core, Process proc, Socket sock, InputStream raw, OutputStream out,
                          int displayId, int width, int height, int flags, int tier,
                          boolean ownFocus) throws IOException {
         this.core = core;
+        this.proc = proc;
         this.sock = sock;
         this.in = new DataInputStream(raw);
         this.out = out;
@@ -63,50 +65,51 @@ final class VdHostClient {
         try {
             core.sh("pkill -f autotr_vd; rm -f " + HOST_LOG);
 
-            /* app_process 需要 boot classpath / 数据目录；Shizuku 的 shell 环境里通常有，
-               但环境被裁过时就会缺，所以先取一次再显式带上，避免宿主静默起不来。 */
+            int port = freePort();
+            if (port <= 0) {
+                core.L("提权宿主：找不到可用端口");
+                return null;
+            }
+
             String bp = core.sh("printf %s \"$BOOTCLASSPATH\"");
             if (bp.startsWith("[0] ")) bp = bp.substring(4).trim();
             else if (bp.startsWith("[0]")) bp = bp.substring(3).trim();
             if (bp.contains("ERR:") || bp.contains(" ")) bp = "";
             String env = "export ANDROID_ROOT=/system; export ANDROID_DATA=/data;"
-                    + (bp.isEmpty() || bp.contains(" ") ? "" : " export BOOTCLASSPATH=" + bp + ";");
+                    + (bp.isEmpty() ? "" : " export BOOTCLASSPATH=" + bp + ";");
 
             String cls = VdShell.class.getName();
-            String prog = "/system/bin/app_process /system/bin --nice-name=autotr_vd " + cls
-                    + " --token=" + SOCKET + " --w=" + w + " --h=" + h + " --dpi=" + dpi;
-            /* setsid 让它脱离这次 shell 的会话，外层 sh 退出、甚至被 kill 都不会带走它 */
+            /* exec 让这条 sh 直接变成宿主进程：拿到的 Process 就是宿主本身，
+               外层 shell 不会中途退出，也不会把子进程带走。 */
             String cmd = env + " export CLASSPATH=" + act.getPackageCodePath()
-                    + "; (setsid " + prog + " </dev/null >>" + HOST_LOG + " 2>&1 &)";
-            String spawned = core.sh(cmd);
-            core.L("提权宿主已拉起：" + spawned);
+                    + "; exec /system/bin/app_process /system/bin --nice-name=autotr_vd " + cls
+                    + " --port=" + port + " --w=" + w + " --h=" + h + " --dpi=" + dpi
+                    + " </dev/null >>" + HOST_LOG + " 2>&1";
+            Process proc = core.shHold(cmd);
+            if (proc == null) {
+                core.L("提权宿主：Shizuku 不肯给进程");
+                return null;
+            }
+            core.L("提权宿主已拉起 pid=" + pidOf(proc) + " 端口=" + port);
 
             long deadline = System.currentTimeMillis() + 6000;
             IOException last = null;
             while (System.currentTimeMillis() < deadline) {
-                LocalSocket s = null;
+                Socket s = null;
                 try {
-                    s = new LocalSocket();
-                    s.connect(new LocalSocketAddress(SOCKET, LocalSocketAddress.Namespace.ABSTRACT));
+                    s = new Socket(InetAddress.getByName("127.0.0.1"), port);
                     s.setSoTimeout(4000);
                     InputStream raw = s.getInputStream();
                     OutputStream o = s.getOutputStream();
-                    int[] b = new int[]{-1, -1, -1, -1, -1};
-                    boolean own = false;
-                    /* Host talks first: log lines then a banner. Read byte-wise so the
-                       binary frame stream after the banner is not consumed by a buffer. */
                     for (String line = readLine(raw); line != null; line = readLine(raw)) {
                         if (line.startsWith("L ")) {
                             core.L("宿主 " + line.substring(2));
                         } else if (line.startsWith("B ")) {
                             String[] p = line.substring(2).trim().split(" ");
-                            b[0] = Integer.parseInt(p[0]);   /* display id */
-                            b[1] = Integer.parseInt(p[1]);   /* width */
-                            b[2] = Integer.parseInt(p[2]);   /* height */
-                            b[3] = Integer.parseInt(p[3]);   /* flags */
-                            b[4] = Integer.parseInt(p[4]);   /* tier */
-                            own = p.length > 5 && p[5].equals("1");
-                            VdHostClient c = new VdHostClient(core, s, raw, o, b[0], b[1], b[2], b[3], b[4], own);
+                            boolean own = p.length > 5 && p[5].equals("1");
+                            VdHostClient c = new VdHostClient(core, proc, s, raw, o,
+                                    Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]),
+                                    Integer.parseInt(p[3]), Integer.parseInt(p[4]), own);
                             s.setSoTimeout(0);
                             c.pump.start();
                             return c;
@@ -117,16 +120,40 @@ final class VdHostClient {
                 } catch (IOException e) {
                     last = e;
                     if (s != null) try { s.close(); } catch (Throwable ignored) {}
-                    try { Thread.sleep(200); } catch (Throwable ignored) {}
+                    if (!procAlive(proc)) break;
+                    try { Thread.sleep(300); } catch (Throwable ignored) {}
                 }
             }
-            core.L("提权宿主没起来（" + last + "），看宿主日志：");
-            core.L(core.sh("tail -n 15 " + HOST_LOG).trim());
+            core.L("提权宿主没起来（" + last + "），宿主进程还活着=" + procAlive(proc) + "，日志：");
+            core.L(core.sh("tail -n 20 " + HOST_LOG + " 2>&1").trim());
+            try { proc.destroy(); } catch (Throwable ignored) {}
             return null;
         } catch (Throwable t) {
             core.L("拉起提权宿主出错：" + t);
             return null;
         }
+    }
+
+    private static int freePort() {
+        for (int i = 0; i < 20; i++) {
+            try (ServerSocket probe = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+                return probe.getLocalPort();
+            } catch (Throwable ignored) {
+            }
+        }
+        return -1;
+    }
+
+    private static boolean procAlive(Process p) {
+        try { p.exitValue(); return false; } catch (Throwable t) { return true; }
+    }
+
+    private static int pidOf(Process p) {
+        try {
+            java.lang.reflect.Field f = p.getClass().getDeclaredField("pid");
+            f.setAccessible(true);
+            return f.getInt(p);
+        } catch (Throwable t) { return -1; }
     }
 
     private static String readLine(InputStream in) throws IOException {
@@ -183,5 +210,6 @@ final class VdHostClient {
         alive = false;
         try { out.write("Q\n".getBytes("UTF-8")); out.flush(); } catch (Throwable ignored) {}
         try { sock.close(); } catch (Throwable ignored) {}
+        try { proc.destroy(); } catch (Throwable ignored) {}
     }
 }
