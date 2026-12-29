@@ -477,6 +477,17 @@ public class Pilot {
         StringBuilder pl = new StringBuilder();
         for (int idx : PLAN) pl.append(pl.length() == 0 ? "" : " → ").append(pg[idx]);
         dt(cb, "列表顺序（可拖拽调整）：" + (ord.length() == 0 ? "-" : ord.toString()));
+        StringBuilder ho = new StringBuilder();
+        for (int idx : PLAN) {
+            if (idx == 1) continue;
+            if (ho.length() == 0) ho.append("本丸级任务顺序：");
+            else ho.append(" → ");
+            ho.append(pg[idx]).append("（计划第 ").append(taskIndexInPlan(idx)).append(" 项");
+            int so2 = taskIndexInPlan(1);
+            if (so2 > 0 && taskIndexInPlan(idx) > so2) ho.append("，排在出陣后面：等刷完一轮再做");
+            ho.append("）");
+        }
+        dt(cb, ho.length() == 0 ? "本丸级任务：无" : ho.toString());
         dt(cb, "本次执行计划：" + (pl.length() == 0 ? "无（没有可执行的页）" : pl.toString())
                 + (pre.length() == 0 ? "" : "　｜　前置步骤：" + pre)
                 + (skip.length() == 0 ? "" : "　｜　勾了但还没做执行器、本次跳过：" + skip));
@@ -650,7 +661,7 @@ public class Pilot {
         boolean did = false;
         for (int idx : PLAN) {
             if (idx == 1) continue;                 /* 部队出阵不是本丸级任务，走主出陣流程 */
-            if (idx == 5 && !rwDoneRound) {
+            if (idx == 5 && !rwDoneRound && homeTaskReady(idx)) {
                 rwDoneRound = true;
                 VdService.TASK_NOW = taskIndexInPlan(5);
                 rewardClaim(core, cb);
@@ -660,12 +671,27 @@ public class Pilot {
         return did;
     }
 
-    /** 本丸级任务还剩几项没做（按 PLAN 顺序数；出陣不算本丸级） */
+    /**
+     * 这一项现在轮到没有 —— 按界面列表拖拽出来的顺序判：
+     * 排在「部队出阵」前面 → 出陣之前就做；
+     * 排在「部队出阵」后面 → 先让出陣刷完一轮、回到本丸再做（否则顺序就反了）。
+     * 出陣是长循环（可以一直刷），所以不能等它整个结束，等到「本轮刷完一轮」就算轮到。
+     */
+    private static boolean homeTaskReady(int idx) {
+        int me = taskIndexInPlan(idx);
+        int so = taskIndexInPlan(1);
+        if (me <= 0) return false;                  /* 没进计划=没勾 */
+        if (so <= 0) return true;                   /* 没勾出陣，本丸级任务之间自己按顺序排 */
+        if (me < so) return true;                   /* 排在出陣前面 */
+        return ROUND_DONE >= 1;                     /* 排在出陣后面：等刷完一轮回本丸 */
+    }
+
+    /** 本丸级任务还剩几项「现在就能做」的没做（按 PLAN 顺序数；出陣不算本丸级） */
     private static int homeTasksLeft() {
         int n = 0;
         for (int idx : PLAN) {
             if (idx == 1) continue;
-            if (idx == 5 && !rwDoneRound) n++;
+            if (idx == 5 && !rwDoneRound && homeTaskReady(idx)) n++;
         }
         return n;
     }
