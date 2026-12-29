@@ -87,6 +87,7 @@ public class VdCore {
 
     private VirtualDisplay vd;
     private ImageReader reader;
+    private VdHostClient host;
     private int displayId = -1;
 
     /* 画面预览：把虚拟屏的帧实时画到 App 界面上 */
@@ -105,6 +106,7 @@ public class VdCore {
     private static final int FRAME_MS = 80;
     private final Object frameLock = new Object();
     private Bitmap fbA, fbB;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private long capN = 0, capCostSum = 0, capCostMax = 0, capGapMax = 0, capStartAt = 0;
     private int curW = BASE_W, curH = BASE_H;
     private int curDpi = BASE_DPI;
@@ -139,7 +141,7 @@ public class VdCore {
         this.log = l;
     }
 
-    private void L(String s) {
+    void L(String s) {
         /* 每次注入、每次轮询都打一行，只进详细日志（落盘那份），不刷运行日志面板 */
         if (s != null && (s.startsWith("注入 ") || s.startsWith("轮询 "))) {
             VdService.detail(s);
@@ -173,6 +175,18 @@ public class VdCore {
             return ok;
         } catch (Throwable t) {
             L("Shizuku 检查出错：" + t);
+            return false;
+        }
+    }
+
+    /** 只看 Shizuku 连没连上，不打日志（建屏前的探测用） */
+    private boolean shizukuPing() {
+        try {
+            if (!Shizuku.pingBinder()) return false;
+            if (Shizuku.isPreV11()) return false;
+            return Shizuku.checkSelfPermission()
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
             return false;
         }
     }
@@ -221,6 +235,27 @@ public class VdCore {
         try {
             release();
             this.curW = w; this.curH = h; this.curDpi = dpi;
+
+            /* OWN_FOCUS / TRUSTED 这些位要 ADD_TRUSTED_DISPLAY 特权，普通 App 建屏永远被拒
+               （MaaMeow 的建屏代码跑在 shell 身份的 app_process 里，所以它拿得到）。
+               这里先让提权宿主去建；起不来就静默退回下面原来那套 App 身份建屏。 */
+            if (shizukuPing()) {
+                host = VdHostClient.start(this, act, w, h, dpi);
+                if (host != null) {
+                    displayId = host.displayId;
+                    vdFlags = host.flags;
+                    vdTier = host.tier;
+                    vdOwnFocus = host.ownFocus;
+                    L("虚拟屏已建（shell 身份宿主）：id=" + displayId + "，尺寸 " + host.width + "x" + host.height
+                            + "，dpi " + dpi + "，flags=0x" + Integer.toHexString(vdFlags)
+                            + "（第 " + vdTier + " 档）");
+                    L("  隔离自检：独立焦点=" + (vdOwnFocus ? "是（键盘/别的 App 抢不走）" : "否（和主屏共用焦点）"));
+                    verifyDisplay();
+                    return true;
+                }
+                L("提权宿主不可用，退回 App 身份建屏（独立焦点仍然拿不到）");
+            }
+
             reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3);
             Surface surface = reader.getSurface();
             lastFrame = null;
@@ -488,7 +523,7 @@ public class VdCore {
 
     /** 截我们这块屏的一张图 */
     public File capture(String name) {
-        if (reader == null) { L("还没建屏，没法截图"); return null; }
+        if (reader == null && host == null) { L("还没建屏，没法截图"); return null; }
         try {
             Bitmap out = lastFrame;
             if (out == null || out.isRecycled()) {
@@ -753,6 +788,41 @@ public class VdCore {
 
     public int frameCount() { return frameCount; }
 
+
+    /** 提权宿主送来一帧原始 RGBA（2772x1280x4）：灌进复用缓冲后发布 */
+    boolean pushRawFrame(ByteBuffer bb, int w, int h, long ts) {
+        if (w != curW || h != curH) return false;
+        Bitmap target = nextTarget();
+        if (target == null) return false;
+        long t0 = System.nanoTime();
+        try {
+            bb.position(0);
+            target.copyPixelsFromBuffer(bb);
+        } catch (Throwable t) {
+            return false;
+        }
+        frameCount++;
+        lastFrameAt = System.currentTimeMillis();
+        synchronized (frameLock) { lastFrame = target; }
+
+        long cost = (System.nanoTime() - t0) / 1000000L;
+        capN++;
+        capCostSum += cost;
+        if (cost > capCostMax) capCostMax = cost;
+        if (capStartAt == 0) capStartAt = System.currentTimeMillis();
+
+        int div = previewDiv;
+        final Bitmap small = Bitmap.createScaledBitmap(
+                target, Math.max(1, curW / div), Math.max(1, curH / div), true);
+        /* 宿主帧是工作线程送来的，预览必须回主线程刷，否则 ImageView 可能报跨线程 */
+        mainHandler.post(() -> {
+            Preview p = preview;
+            if (p != null) p.frame(small);
+            else small.recycle();
+        });
+        return true;
+    }
+
     /**
      * 现抓一帧（走 shell screencap）。
      * 画面静止时这块虚拟屏不一定还吐帧，ImageReader 里那张 lastFrame 就会停在旧画面上；
@@ -1007,6 +1077,8 @@ public class VdCore {
     }
 
     public void release() {
+        try { if (host != null) host.stop(); } catch (Throwable ignored) {}
+        host = null;
         try { if (vd != null) vd.release(); } catch (Throwable ignored) {}
         try { if (reader != null) reader.close(); } catch (Throwable ignored) {}
         vd = null;

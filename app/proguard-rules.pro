@@ -17,6 +17,10 @@
 -keep class com.touken.vdtest.BlackoutActivity { *; }
 -keep class com.touken.vdtest.RemoteActivity { *; }
 -keep class com.touken.vdtest.Crash { *; }
+# 提权宿主进程的入口：由 app_process 按类名直接调用 main()，名字与 main 都不能丢
+-keep class com.touken.vdtest.VdShell { public static void main(java.lang.String[]); }
+-keepnames class com.touken.vdtest.VdShell
+
 
 # 系统隐藏 API 只做编译期警告屏蔽，不改名
 -dontwarn android.**
