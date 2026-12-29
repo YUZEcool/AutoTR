@@ -55,6 +55,7 @@ public class VdService extends Service {
     }
 
     private android.os.PowerManager.WakeLock wl;
+    private long lockAt = 0;      /* 上一次拿唤醒锁的时间：循环不限时，锁要在到期前续 */
 
     static volatile VdService INSTANCE;   /* 遮罩页要拿它取服务实例 */
     private static final java.util.List<String> PENDING = new java.util.ArrayList<>();
@@ -150,7 +151,8 @@ public class VdService extends Service {
             wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "touken:vd");
             wl.setReferenceCounted(false);
             wl.acquire(12L * 60 * 60 * 1000);
-            log("已持有常驻唤醒锁（12 小时），锁屏后 CPU 不会睡");
+            lockAt = System.currentTimeMillis();
+            log("已持有常驻唤醒锁（12 小时，到期自动续），锁屏后 CPU 不会睡");
         } catch (Throwable t) {
             log("唤醒锁失败：" + t);
         }
@@ -1038,6 +1040,19 @@ public class VdService extends Service {
 
     public static VdService me() { return INSTANCE; }
 
+    /** 循环不限时以后，唤醒锁必须续：12 小时的锁不续，跑到第 13 小时 CPU 就会睡、帧就停 */
+    private void renewLock() {
+        try {
+            if (wl == null) return;
+            if (wl.isHeld()) wl.release();
+            wl.acquire(12L * 60 * 60 * 1000);
+            lockAt = System.currentTimeMillis();
+            log("唤醒锁到期前已续上（再 12 小时）");
+        } catch (Throwable t) {
+            log("续唤醒锁失败：" + t);
+        }
+    }
+
     /** 每 10 秒打一行心跳：后台/锁屏期间帧还在不在更新，一眼能看出来 */
     private void startHeartbeat() {
         Thread t = new Thread(() -> {
@@ -1049,6 +1064,8 @@ public class VdService extends Service {
                 if (core == null) continue;
                 /* 只有任务真在跑时才打心跳、才让看门狗去唤游戏；待机就安静待着 */
                 if (!Pilot.running) { prev = -1; stall = 0; continue; }
+                /* 跑到第 10 小时就把 12 小时的唤醒锁续上，保证长时间挂机不缺锁 */
+                if (lockAt > 0 && System.currentTimeMillis() - lockAt > 10L * 3600_000L) renewLock();
                 int now = core.frameCount();
                 int delta = prev < 0 ? -1 : now - prev;
                 prev = now;

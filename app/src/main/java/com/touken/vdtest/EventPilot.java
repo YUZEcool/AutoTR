@@ -65,7 +65,9 @@ public class EventPilot {
     private static final int[] ENEMY_WIN = {146, 284, 58, 98};
 
     private static final double TH = 0.80;
-    private static final long ROUND_LIMIT_MS = 20L * 60_000L;   /* 单轮上限 20 分钟 */
+    /* 不是「单轮最多跑多久」的时间上限（活动/刷图的循环不限时，用户口径），
+       而是「卡住了多久」的保险丝：20 分钟既不记新场次、画面也不换，才算卡死。 */
+    private static final long STALL_LIMIT_MS = 20L * 60_000L;
     private static final int MAX_BATTLES = 10;                  /* 超難/乱 固定 10 場，多认的只点不计 */
 
 
@@ -238,7 +240,7 @@ public class EventPilot {
         } finally {
             String head;
             if (end != null) head = "已停止：" + end;
-            else if (Pilot.running) head = "已停止：跑到时间上限";
+            else if (Pilot.running) head = "已停止：流程中断";
             else head = "你点了停止";
             VdService.cardDone(CARD, head + " · 完成 " + ROUND_DONE + " 轮 · 累计 " + BATTLE_DONE + " 戦");
             VdService.notifySub(EV_NAME + " " + head);
@@ -519,8 +521,8 @@ public class EventPilot {
 
     /** 连战：行動選択点「現部隊で戦闘」，结算页间隔点下方跳过，回到活动页算这一轮结束 */
     private static boolean battleLoop(Pilot.Cb cb) {
-        long t0 = System.currentTimeMillis();
         long lastBottom = 0, lastTap = 0;
+        long lastProgress = System.currentTimeMillis();   /* 上一次有进展（记到场次/画面换页）的时间 */
         String lastSig = null, tappedSig = null;
         String lastPg = null;                  /* 只用于后台日志：画面切换时记一行 */
         int battleNo = 0;                      /* 本轮第几场 */
@@ -530,14 +532,18 @@ public class EventPilot {
         long lastCount = 0;                     /* 上一次计场次的时间，防止同一场被连计 */
         boolean clearSeen = false;             /* 见过结算页：之后的活动页才算真收尾 */
         int tappedNo = -1, tappedTimes = 0;    /* 这一场已经点过「現部隊で戦闘」几次 */
-        while (Pilot.running && System.currentTimeMillis() - t0 < ROUND_LIMIT_MS) {
+        while (Pilot.running && System.currentTimeMillis() - lastProgress < STALL_LIMIT_MS) {
             Bitmap f = CORE.snapshot();
             if (f == null) { sleep(250); continue; }
             int left = battleLeft(f);          /* 左上残敵数；读不出是 -1 */
             String pg = null;
             Pg p = lookOn(f, cb);
             if (p != null) pg = p.name;
-            if (pg != null && !pg.equals(lastPg)) { lastPg = pg; VdService.detail("  · 画面：" + pg); }
+            if (pg != null && !pg.equals(lastPg)) {
+                lastPg = pg;
+                lastProgress = System.currentTimeMillis();
+                VdService.detail("  · 画面：" + pg);
+            }
 
             if ("清算".equals(pg)) {
                 clearSeen = true;
@@ -611,6 +617,7 @@ public class EventPilot {
                     BATTLE_DONE += (no - battleNo);
                     battleNo = no;
                     lastCount = nowA;
+                    lastProgress = nowA;
                     VdService.cardLive(CARD, "第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo
                             + " 戦 · 累计 " + BATTLE_DONE + " 戦");
                     VdService.notifySub(EV_NAME + " · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦");
@@ -631,6 +638,7 @@ public class EventPilot {
                     if (battleNo < MAX_BATTLES) {
                         battleNo++;
                         BATTLE_DONE++;
+                        lastProgress = nowA;
                         VdService.cardLive(CARD, "第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo
                                 + " 戦 · 累计 " + BATTLE_DONE + " 戦");
                         VdService.notifySub(EV_NAME + " · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦");
@@ -668,7 +676,7 @@ public class EventPilot {
             VdService.detail("  ↳ 收到停止 → 本轮中断（不是超时，不存超时图）");
             return false;
         }
-        VdService.detail("  ↳ 战斗阶段超时 " + (ROUND_LIMIT_MS / 60000) + " 分钟还没回到活动页 → 停手存图");
+        VdService.detail("  ↳ 本轮卡住 " + (STALL_LIMIT_MS / 60000) + " 分钟（没记到新场次、画面也没换）→ 停手存图");
         saveShot("战斗超时");
         return false;
     }

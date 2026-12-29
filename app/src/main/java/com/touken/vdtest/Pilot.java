@@ -195,9 +195,8 @@ public class Pilot {
     static final double[] P_HOME = {0.9531, 0.6203};
     static final double[] P_HEAL = {0.8484, 0.6203};
     static int PT_GOAL = 20, ROUND_REST = 1, LOOP_TIMES = 2;
-    /** 单次「开始」最长跑多久：只当保险丝，正常靠轮数/用户点停止收尾（以前写死 240 秒，
-        8-4 打几个战斗点就到点，日志里又没有一行说明，看起来就是“莫名其妙停了”） */
-    static final long RUN_LIMIT_MS = 12L * 3600_000L;
+    /* 用户口径：活动和刷图的循环不设时间上限，一直跑到「轮数跑满」或「你点停止」为止。
+       以前这里有个 12 小时的保险丝，日志里会写「跑到 12 小时上限」，看着像程序自己乱停。 */
     static int PT_DONE = 0, ROUND_DONE = 0;
     /* 本轮交叉核对用：看到几次「戦闘結果」、计了哪些节点。两者差得多就说明有战斗没计到点。 */
     static int battleSeen = 0;
@@ -587,7 +586,7 @@ public class Pilot {
                 && !"帰城确认".equals(t.name)) pageTpls.add(t);
         dt(cb, "快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + pageTpls.size() + " 张");
         dt(cb, "自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH
-                    + "，最多跑 " + (RUN_LIMIT_MS / 3600000) + " 小时（随时点停止）");
+                    + "，不限时（跑到设定轮数或你点停止为止）");
         /* 来源水印：官方包只多这一行字，不改变任何流程；被重新打包的包会在这里露出来 */
         try {
             dt(cb, Official.stamp(ctx));
@@ -595,7 +594,7 @@ public class Pilot {
         /* 卡片在开跑的时候就开好：只勾「部队出阵」不勾「开始唤醒」时，以前这张卡永远不会出现 */
         if (CHK[1] && !booting) openSortieCard();
         try {
-            while (running && System.currentTimeMillis() - t0 < RUN_LIMIT_MS) {
+            while (running) {
                 /* 停手闸门：这一轮开始前先看一眼，停止后绝不再开新一轮去点页签/卡片 */
                 if (!running) {
                     dt(cb, "  ↳ 你点了停止 → 这一轮不再有任何点击");
@@ -1294,18 +1293,18 @@ public class Pilot {
                     String head;
                     if (endReason != null && endReason.contains("跑满")) head = "已跑满 " + LOOP_TIMES + " 轮";
                     else if (endReason != null) head = "已停止：" + endReason;
-                    else if (running) head = "已停止：跑到时间上限";
+                    else if (running) head = "已停止：流程中断";
                     else head = "你点了停止";
                     if ("sortie".equals(cc.key)) VdService.cardTitle(cc.key, sortieTitleFinal());
                     VdService.cardDone(cc.key, head + tail);
                 }
             } catch (Throwable ignored) {}
             VdService.setState("");
-            ky(endReason != null ? ("跑图结束：" + endReason) : (running ? "跑图结束：到时间上限" : "跑图结束：你点了停止"));
+            ky(endReason != null ? ("跑图结束：" + endReason)
+                    : (running ? "跑图结束：流程中断（上面最后一条日志就是原因）" : "跑图结束：你点了停止"));
             if (running) {
                 dt(cb, "自动驾驶结束：" + (endReason != null ? endReason
-                        : "跑到 " + (RUN_LIMIT_MS / 3600000) + " 小时上限（正常刷图不会碰到，"
-                        + "真碰到了说明循环卡在某一页）"));
+                        : "流程中断（上面最后一条日志就是原因）"));
             } else {
                 dt(cb, "自动驾驶已停止（点了停止、或已跑满设定轮数、或按规则主动停机 —— 上面最后一条日志就是原因）");
             }
