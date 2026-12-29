@@ -61,8 +61,8 @@ public class Pilot {
     public static volatile int[] PLAN = new int[0];
     /** 每个页的名字（日志里给用户看，和界面上写的一致） */
     static final String[] PG_NAME = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "报酬领取", "实时状态", "本丸资产"};
-    /** 本次计划里每一项做完没有：按 PLAN 顺序从上到下，做完打勾，游标自然移到下一项 */
-    public static volatile boolean[] MOD_DONE = new boolean[8];
+    /** 指针：本次计划正执行到第几项（0 开始，指 PLAN 的下标）；一项做完指针 +1，没有别的记账 */
+    public static volatile int PLAN_POS = 0;
     /** 出陣前手入（用户口径）：开关 / 一次最多修几把 / 修哪几档伤（位 1=軽 2=中 4=重）/ 用不用加速符 */
     public static volatile boolean REP_ON = false;
     public static volatile int REP_COUNT = 1;
@@ -451,7 +451,7 @@ public class Pilot {
         ptNodes.setLength(0);
         ROUND_DONE = 0;
         rwDoneRound = false;
-        MOD_DONE = new boolean[8];
+        PLAN_POS = 0;
         String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "报酬领取", "实时状态", "本丸资产"};
         StringBuilder ck = new StringBuilder();
         for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
@@ -652,11 +652,9 @@ public class Pilot {
     }
 
 
-    /** 按勾选列表顺序，下一项该做的是谁；全做完了返回 -1 */
+    /** 指针当前指着哪一项；指针走完就是全部做完，返回 -1 */
     static int dueModule() {
-        boolean[] d = MOD_DONE;
-        for (int idx : PLAN) if (idx >= 0 && idx < d.length && !d[idx]) return idx;
-        return -1;
+        return PLAN_POS >= 0 && PLAN_POS < PLAN.length ? PLAN[PLAN_POS] : -1;
     }
 
     static String planName(int idx) {
@@ -674,7 +672,7 @@ public class Pilot {
         dt(cb, "===== 任务 " + (pos > 0 ? pos : 1) + "/" + PLAN.length + "：" + planName(due)
                 + "（站在本丸就能做完，出陣不用先跑）=====");
         if (pos > 0) VdService.TASK_NOW = pos;
-        MOD_DONE[due] = true;            /* 先打勾：这一项跑不通也不要卡在它身上无限重试 */
+        PLAN_POS++;                      /* 这一项做完，指针移到下一项；跑不通也不卡在这一项上无限重试 */
         if (due == 5) {
             rwDoneRound = true;
             rewardClaim(core, cb);
@@ -973,7 +971,7 @@ public class Pilot {
                 if (!booting) {
                     int due = dueModule();
                     if (due < 0) {
-                        dt(cb, "勾选的任务都做完了（按列表顺序全部打过勾） → 自动结束");
+                        dt(cb, "勾选的任务都跑完了（按列表顺序，一项没剩） → 自动结束");
                         endReason = "勾选的任务都做完了";
                         break;
                     }
@@ -1510,7 +1508,7 @@ public class Pilot {
                             if (!Official.round(ctx)) dt(cb, Official.warning());
                         } catch (Throwable ignored) {}
                         if (LOOP_TIMES > 0 && ROUND_DONE >= LOOP_TIMES) {
-                            MOD_DONE[1] = true;      /* 部队出阵这一项做完了 → 游标移到下一项 */
+                            PLAN_POS++;              /* 部队出阵这一项做完了 → 指针移到下一项 */
                             dt(cb, "部队出阵：已跑满 " + LOOP_TIMES + " 轮 → 这一项完成");
                             int nd = dueModule();
                             if (nd < 0) {
@@ -1672,7 +1670,9 @@ public class Pilot {
             dt(cb, "自动驾驶出错：" + t);
         } finally {
             /* 限时活动（催物連隊戦）：部队出阵这一轮跑完（或本来就没勾）之后，交给自己那个独立模块跑 */
-            if (CHK[2] && running && !MOD_DONE[2]) {
+            /* 活动模块要是在计划里已经轮过（指针走过去了），这里就不重复跑 */
+            boolean evPassed = taskIndexInPlan(2) > 0 && taskIndexInPlan(2) <= PLAN_POS;
+            if (CHK[2] && running && !evPassed) {
                 try {
                     EventPilot.run(core, ctx, tpls, cb);
                 } catch (Throwable t) {
