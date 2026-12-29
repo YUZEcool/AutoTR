@@ -640,6 +640,15 @@ public class Pilot {
     }
 
 
+    /** 站不站在本丸主界面：只认「本丸」模板，分数放宽到 0.60（偏色/遮挡时也能过） */
+    private static boolean isHomePage(Bitmap f, List<Matcher.Tpl> tpls) {
+        List<Matcher.Tpl> h = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) if ("本丸".equals(t.name)) h.add(t);
+        if (h.isEmpty()) return false;
+        Matcher.Hit x = pick(Matcher.all(f, h, S), "本丸");
+        return x != null && x.score >= 0.60;
+    }
+
     /* ======================= 报酬领取（任務一覧） ======================= */
 
     private static int pxColor(Bitmap f, double rx, double ry) {
@@ -851,6 +860,7 @@ public class Pilot {
         long marchTapAt = 0;           /* 上一次点行軍的时间：没开自動行軍时每一步都要重按 */
         boolean armRound = false;      /* 本轮是否已完成过一次出陣：只有出陣过再回本丸才算一轮，回本丸后立刻解除，绝不重复计数 */
         boolean homed = false;         /* 出陣前归位做没做过：做一次就够，之后按逐页识别走 */
+        long rwOnlyAt = -1;            /* 只勾报酬领取时，开始等本丸画面的时间（20 秒兜底） */
         boolean inBattle = false;      /* 是否已经在出陣后的战斗段里（行軍/陣形選択/戦闘結果/会話）；
                                           陣形選択只在这一段处理：进战斗点之后、部队行军之前 */
         String endReason = null;       /* 循环靠 break 退出时记下真正原因，别再套用「12 小时上限」 */
@@ -903,12 +913,35 @@ public class Pilot {
                     dt(cb, "  ↳ 你点了停止 → 这一轮不再有任何点击");
                     break;
                 }
-                /* 勾选闸门：没勾「部队出阵」就只做唤醒，唤醒完成立刻停下 */
+                /* 勾选闸门：没勾「部队出阵」就只做唤醒，唤醒完成立刻停下。
+                   v0.479：但如果勾了「报酬领取」这类「在本丸就能做完」的任务，要先把它们跑掉再停，
+                   不能一进本丸就 break（那样勾了报酬领取也永远不会领）。 */
                 if (!CHK[1] && !booting) {
-                    dt(cb, "勾选里没有「部队出阵」→ 唤醒已完成，停在这里（不点目録、不刷图）");
+                    if (!rwDoneRound && taskIndexInPlan(5) > 0) {
+                        if (rwOnlyAt < 0) rwOnlyAt = System.currentTimeMillis();
+                        Bitmap gf = core.snapshot();
+                        boolean atHome = gf != null && isHomePage(gf, tpls);
+                        if (gf != null) gf.recycle();
+                        if (atHome) {
+                            rwDoneRound = true;
+                            VdService.TASK_NOW = taskIndexInPlan(5);
+                            dt(cb, "勾选里没有「部队出阵」，但勾了「报酬领取」→ 先在本丸把报酬领完，再停");
+                            rewardClaim(core, cb);
+                            sleep(400);
+                            continue;
+                        }
+                        if (System.currentTimeMillis() - rwOnlyAt > 20000) {
+                            dt(cb, "等本丸画面超过 20 秒还没认到 → 报酬领取这次做不了，直接停");
+                            endReason = "只勾了报酬领取（没勾部队出阵），但没认到本丸画面 → 停手";
+                            break;
+                        }
+                        sleep(500);
+                        continue;
+                    }
+                    dt(cb, "勾选里没有「部队出阵」→ 本丸能做的勾选任务都做完了，停在这里（不点目録、不刷图）");
                     /* 这一条是「只跑限时活动」的正常路径，必须留个原因：
                        以前 break 时不写原因，收尾就套成「跑到 12 小时上限」，看着像自己乱停。 */
-                    endReason = "只勾了限时活动（没勾部队出阵）→ 部队出阵不跑，交给限时活动模块";
+                    endReason = "只勾了限时活动 / 报酬领取（没勾部队出阵）→ 部队出阵不跑，交给对应模块";
                     break;
                 }
                 /* 归位：只要不是还在推启动链，就不管当前停在哪一屏，先点右上角「目録」再点「出陣」 */
