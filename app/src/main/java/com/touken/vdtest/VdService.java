@@ -127,6 +127,7 @@ public class VdService extends Service {
             log("锁屏兜底：监听锁屏状态失败 " + t);
         }
         if (core == null) core = new VdCore(this, this::log);   /* 复用界面先建好的那个 */
+        new Thread(this::healTimeout, "heal-timeout").start();
         synchronized (PENDING) {
             for (String p : PENDING) log(p);
             PENDING.clear();
@@ -477,8 +478,11 @@ public class VdService extends Service {
                    1) oneLine 会带「[0] 」前缀，直接拼进 settings put 是非法参数，写不进去；
                    2) 旧版本可能已经把系统值改成 2147483647（永不熄屏），这时读到的「原值」是假的，
                       再还原回去等于永远不熄屏 —— 所以超过 1 天的值一律不认。 */
+                /* 不再动系统「自动锁屏时间」这条全局设置。
+                   以前为了防锁屏把它写成 2147483647（永不），一旦进程被系统回收/被杀，
+                   这个值就永远留在系统里 —— 手机待机时再也不会自己熄屏（用户说的「又变常亮」）。
+                   现在常亮只靠下面那把屏幕唤醒锁：锁跟着进程走，进程一没，锁自动释放，不留后遗症。 */
                 if (origTimeout == null) origTimeout = resolveOrigTimeout();
-                core.sh("settings put system screen_off_timeout 2147483647");
             }
             if (screenWl == null) {
                 android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
@@ -494,6 +498,26 @@ public class VdService extends Service {
             log("不改系统方向设置（虚拟屏方向独立，不会影响其他 App）");
         } catch (Throwable t) {
             log("屏幕常亮失败：" + t);
+        }
+    }
+
+    /**
+     * 旧版本留下的坑：以前把系统「自动锁屏时间」写成「永不」，进程一死这个值就没人还原了，
+     * 手机待机永远不熄屏。服务一启动就顺手查一次，超过 1 天的一律视为脏值，改回 30 分钟。
+     * 不动用户自己设的合理值（1 天以内一律当用户的选择）。
+     */
+    private void healTimeout() {
+        try {
+            if (core == null) return;
+            String cur = VdCore.oneLine(core.sh("settings get system screen_off_timeout"));
+            Long v = null;
+            try { v = Long.parseLong(cur); } catch (Throwable ignored) {}
+            if (v == null || v < TO_MAX_SANE) return;
+            core.sh("settings put system screen_off_timeout 1800000");
+            log("⚠ 系统自动锁屏时间被旧版本写成了「永不」（" + v + "ms），已恢复为 30 分钟 —— "
+                    + "手机现在可以正常待机熄屏");
+        } catch (Throwable t) {
+            log("检查自动锁屏时间失败：" + t);
         }
     }
 
@@ -637,12 +661,13 @@ public class VdService extends Service {
     public static void onTaskStopped() {
         VdService i = INSTANCE;
         if (i == null) return;
-        if (i.blackoutOn) {
-            i.log("任务已停止：熄屏挂机还开着，屏幕先保持常亮");
-            return;
-        }
         new Thread(() -> {
             try {
+                /* 停止任务就是要停手：熄屏挂机遮罩也一起摘掉，否则它会一直把屏幕点亮着 */
+                if (i.blackoutOn) {
+                    i.log("任务已停止：顺手把熄屏挂机遮罩也摘掉（不然屏幕会一直常亮）");
+                    i.exitBlackout();
+                }
                 i.yieldScreen();
                 i.log("任务已停止：屏幕已交还系统");
             } catch (Throwable t) { i.log("停止任务后交还屏幕失败：" + t); }
@@ -941,7 +966,7 @@ public class VdService extends Service {
                         log("熄屏挂机：常亮锁丢了 → 重新拿回来");
                         screenOn();
                     }
-                    if (core != null) core.sh("settings put system screen_off_timeout 2147483647");
+                    /* 遮罩页自己有 FLAG_KEEP_SCREEN_ON，屏幕本来就不会自动关，不再动全局设置 */
                 }
             } catch (Throwable t) {
                 log("遮罩看门狗异常：" + t);
@@ -1009,7 +1034,14 @@ public class VdService extends Service {
                 }
             }
             blackHandler.removeCallbacks(blackKeepAwake);
-            log("已退出熄屏挂机，遮罩已摘；屏幕仍保持常亮，服务结束时才交还系统");
+            /* 遮罩一摘，常亮就没有理由继续占着了：App 在后台就立刻交还系统，
+               让手机能正常待机熄屏（以前这里一直留着，退出熄屏挂机后手机永远不熄屏）。 */
+            if (!APP_FG) {
+                yieldScreen();
+                log("已退出熄屏挂机，遮罩已摘；App 在后台 → 屏幕常亮已交还系统（手机可正常待机熄屏）");
+            } else {
+                log("已退出熄屏挂机，遮罩已摘；界面还在前台，屏幕保持常亮");
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -1133,6 +1165,13 @@ public class VdService extends Service {
                             + (APP_FG || blackoutOn ? "" : "（App 在后台，只动虚拟屏，不碰你的界面）"));
                     log("  " + core.revive());
                     cardLine("sortie", "已唤回游戏，继续执行");
+                }
+
+                /* 常亮对账（每 30 秒）：不在前台、也没开熄屏挂机，就不该占着常亮锁。
+                   哪条路径漏了交还（切后台、遮罩被系统杀掉、停止任务异常），这里兜回来。 */
+                if (!APP_FG && !blackoutOn && screenWl != null && screenWl.isHeld()) {
+                    log("常亮对账：App 在后台且没开熄屏挂机，却还占着常亮锁 → 立刻交还系统");
+                    yieldScreen();
                 }
 
                 /* 后台运行时每 30 秒记一次「系统焦点在谁身上」：

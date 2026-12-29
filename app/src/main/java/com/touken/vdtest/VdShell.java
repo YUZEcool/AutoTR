@@ -484,13 +484,10 @@ public final class VdShell {
     private static boolean userActivity(int id, boolean ownGroup) {
         long now = SystemClock.uptimeMillis();
         try {
+            /* 只走「按屏」这条路。全局 userActivity 是整机活动：一旦调下去，
+               主屏的自动熄屏计时会被顶掉 —— 手机就一直亮着（用户说的「待机被搞成常亮」）。 */
             if (mUserActivityDisplay != null) {
                 mUserActivityDisplay.invoke(pmObj, id, now, 0, 0);
-                return true;
-            }
-            /* 没有按屏版本时只在独享电源组时才动全局：动全局会把主屏一起点亮 */
-            if (ownGroup && mUserActivityGlobal != null) {
-                mUserActivityGlobal.invoke(pmObj, now, 0, 0);
                 return true;
             }
         } catch (Throwable ignored) {
@@ -521,6 +518,15 @@ public final class VdShell {
     }
 
     private static void powerKeepAlive(int id, boolean ownGroup) {
+        /* 续命只对「真正独立电源组」的虚拟屏才成立。
+           这块屏要是和主屏共用一个电源组，续命等于每 4 秒替主屏记一次活动 →
+           主屏永远不到自动熄屏时间，用户看到的「待机变常亮」就是这么来的。 */
+        if (id <= 0) { line("L 电源续命：display id=" + id + " 不是虚拟屏，跳过续命"); return; }
+        if (!ownGroup) {
+            line("L 电源续命：这块屏没有独立电源组（与主屏共用）→ 不续命，"
+                    + "宁可让屏先停一会儿也不点主屏（防手机待机常亮）");
+            return;
+        }
         powerRun = true;
         Thread t = new Thread(() -> {
             int tick = 0;
@@ -533,7 +539,7 @@ public final class VdShell {
                             + "，独立电源组=" + ownGroup);
                 }
                 if (tick > 0 && tick % 3 == 0 && !awakeOk(id)) {
-                    boolean woke = wakeDisplay(id);
+                    boolean woke = wakeDisplay(id);   /* 带 displayId：只唤这块屏，不点主屏 */
                     say("L 屏 " + id + " 睡着了 → 按屏唤醒 " + (woke ? "ok" : "失败"));
                 }
                 tick++;
