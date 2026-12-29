@@ -63,6 +63,11 @@ public class EventPilot {
 
     /* 左上「残敵数」数字框（基准 2772x1280）：深色小板里的白色数字，只把数字这一小段切进去读 */
     private static final int[] ENEMY_WIN = {146, 284, 58, 98};
+    /* 同一块数字板的放宽版：原窗口读不出时依次退让，只为把两位数的「10」完整框进来 */
+    private static final int[][] ENEMY_WINS = {
+            ENEMY_WIN, {120, 278, 112, 112}, {134, 268, 92, 124}};
+    /** 后台日志用：最近一次读到的原始串和窗口，读错时能一眼看出来 */
+    static String LAST_LEFT_RAW = "";
 
     private static final double TH = 0.80;
     /* 不是「单轮最多跑多久」的时间上限（活动/刷图的循环不限时，用户口径），
@@ -532,10 +537,17 @@ public class EventPilot {
         long lastCount = 0;                     /* 上一次计场次的时间，防止同一场被连计 */
         boolean clearSeen = false;             /* 见过结算页：之后的活动页才算真收尾 */
         int tappedNo = -1, tappedTimes = 0;    /* 这一场已经点过「現部隊で戦闘」几次 */
+        int baseLeft = -1;                     /* 本轮「残敵数」开局的基数（不写死 10：不同的图场数不一样） */
+        int pendLeft = -1, pendHits = 0;        /* 同一个数字连着读到几帧：去噪，单帧误读不采信 */
         while (Pilot.running && System.currentTimeMillis() - lastProgress < STALL_LIMIT_MS) {
             Bitmap f = CORE.snapshot();
             if (f == null) { sleep(250); continue; }
-            int left = battleLeft(f);          /* 左上残敵数；读不出是 -1 */
+            /* 残敵数：先读原始值，连续两帧读到同一个数才认（一帧抖动会把场次带跑） */
+            int leftRaw = battleLeft(f);
+            if (leftRaw > 0) {
+                if (leftRaw == pendLeft) pendHits++; else { pendLeft = leftRaw; pendHits = 1; }
+            } else { pendHits = 0; }
+            int left = pendHits >= 2 ? pendLeft : -1;
             String pg = null;
             Pg p = lookOn(f, cb);
             if (p != null) pg = p.name;
@@ -605,15 +617,27 @@ public class EventPilot {
                 return false;
             }
 
-            /* 场次口径（用户定）：左上「残敵数」= 还剩几场，开局 10、打完一场 −1，场次 = 11 − 残敵数。
-               这个数是游戏自己写的，比任何画面判据都稳；读得通就只认它，
-               读不通才退回旧的「离开行动選択屏再进来」判据。 */
+            /* 场次口径（用户定）：左上「残敵数」= 还剩几场，打完一场 −1。
+               真值取游戏自己写的这个数：场次 = 基数 + 1 − 残敵数，基数取本轮第一次读到的值
+               （以前写死 10，遇到不是 10 場的图（難/普 等）整轮场次全错）。
+               读得通就只认它，读不通才退回旧的「离开行动選択屏再进来」判据。 */
             if (left > 0) {
-                if (!useLeft) VdService.detail("  ↳ 残敵数首次读通 " + left + " → 本轮场次按 11 − 残敵数 算");
+                if (!useLeft) VdService.detail("  ↳ 残敵数首次读通 " + left + " → 场次按「基数 + 1 − 残敵数」算，不再写死 10");
                 useLeft = true;
-                int no = MAX_BATTLES + 1 - left;
+                if (baseLeft < 0) {
+                    baseLeft = left;
+                    VdService.detail("  ↳ 残敵数基数 = " + baseLeft + "（本轮这张图共 " + baseLeft + " 場）");
+                } else if (left > baseLeft) {
+                    VdService.detail("  ↳ 残敵数比基数还大（" + left + " > " + baseLeft + "）→ 基数改为 " + left);
+                    baseLeft = left;
+                }
+                int no = baseLeft + 1 - left;
                 long nowA = System.currentTimeMillis();
-                if (no > battleNo && no <= MAX_BATTLES && nowA - lastCount > 2500) {
+                if (no > battleNo && no <= baseLeft && nowA - lastCount > 2500) {
+                    if (no - battleNo > 1) {
+                        VdService.detail("  ↳ 跳场：第 " + battleNo + " → 第 " + no + "（中间 "
+                                + (no - battleNo - 1) + " 場的数字没读到，按残敵数一次补上）");
+                    }
                     BATTLE_DONE += (no - battleNo);
                     battleNo = no;
                     lastCount = nowA;
@@ -621,7 +645,7 @@ public class EventPilot {
                     VdService.cardLive(CARD, "第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo
                             + " 戦 · 累计 " + BATTLE_DONE + " 戦");
                     VdService.notifySub(EV_NAME + " · 第 " + (ROUND_DONE + 1) + " 轮 · 第 " + battleNo + " 戦");
-                    VdService.detail("  ↳ 残敵数 " + left + " → 第 " + battleNo + " 戦，点「現部隊で戦闘」("
+                    VdService.detail("  ↳ 残敵数 " + left + "（原始读数 " + LAST_LEFT_RAW + "）→ 第 " + battleNo + " 戦，点「現部隊で戦闘」("
                             + X(BATTLE_X) + "," + Y(BATTLE_Y) + ")，累计 " + BATTLE_DONE + " 戦");
                 }
             }
@@ -635,7 +659,8 @@ public class EventPilot {
                 if (!atAction) {
                     atAction = true;
                     tappedSig = sig;
-                    if (battleNo < MAX_BATTLES) {
+                    /* 兜底判据本来就会「同一场闪一下再记一场」，再加一道 3 秒闸门压一压 */
+                    if (nowA - lastCount > 3000 && battleNo < (baseLeft > 0 ? baseLeft : MAX_BATTLES)) {
                         battleNo++;
                         BATTLE_DONE++;
                         lastProgress = nowA;
@@ -649,7 +674,7 @@ public class EventPilot {
             }
             /* 点「現部隊で戦闘」：每场只点几下就停手（以前一直点，战斗演出里也在点，
                既刷日志又可能点到别的按钮）。到 10 场之后一律不再点这一屏。 */
-            if (actionUp && battleNo >= 1 && battleNo <= MAX_BATTLES) {
+            if (actionUp && battleNo >= 1 && battleNo <= (baseLeft > 0 ? baseLeft : MAX_BATTLES)) {
                 long nowA = System.currentTimeMillis();
                 if (tappedNo != battleNo) {
                     tappedNo = battleNo;
@@ -795,17 +820,28 @@ public class EventPilot {
      */
     private static int battleLeft(Bitmap f) {
         if (f == null || CTX == null) return -1;
-        String s;
-        try {
-            s = Ledger.readDigits(f, ENEMY_WIN, true, "残敵数", false, true);
-        } catch (Throwable t) {
-            return -1;
+        /* 三块窗口依次试：原窗口最紧、读得最干净；读不出再放宽一点，防止两位数的
+           「10」被切掉一位（那会把场次直接算成名次上限，一路错到底）。 */
+        for (int[] win : ENEMY_WINS) {
+            String s;
+            try {
+                s = Ledger.readDigits(f, win, true, "残敵数", false, true);
+            } catch (Throwable t) {
+                continue;
+            }
+            int v = parseLeft(s);
+            if (v > 0) { LAST_LEFT_RAW = s + "@" + win[0] + "," + win[2]; return v; }
         }
+        return -1;
+    }
+
+    /** 把读到的字符串转成残敵数；只认 1~2 位、1..上限 的数（不猜） */
+    private static int parseLeft(String s) {
         if (s == null) return -1;
         if (s.length() < 1 || s.length() > 2) return -1;
         int v;
         try { v = Integer.parseInt(s); } catch (Throwable t) { return -1; }
-        return (v >= 1 && v <= MAX_BATTLES) ? v : -1;
+        return (v >= 1 && v <= 99) ? v : -1;
     }
 
     /**
