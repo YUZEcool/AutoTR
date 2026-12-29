@@ -1013,6 +1013,47 @@ public class VdCore {
         return r;
     }
 
+    /** 绕开宿主、直接走 input 命令点一下（宿主注入被吞时用它对照） */
+    public String tapAtShell(int x, int y) {
+        if (displayId < 0) return "没建屏";
+        long t = System.currentTimeMillis();
+        String r;
+        try {
+            r = oneLine0(sh("input -d " + displayId + " tap " + x + " " + y));
+        } catch (Throwable e) {
+            r = "异常 " + e;
+        }
+        L("注入 tap(" + x + "," + y + ") → shell 直点"
+                + (ShellPilotNote() ? "" : "") + "，"
+                + (System.currentTimeMillis() - t) + "ms");
+        return r;
+    }
+
+    private static boolean ShellPilotNote() { return false; }
+
+    /** 一张图的便宜指纹：16x8 个采样点的亮度均值和方差，用来判断“画面到底有没有动” */
+    public static int[] frameSign(Bitmap b) {
+        if (b == null) return null;
+        int w = b.getWidth(), h = b.getHeight();
+        int[] out = new int[2];
+        long sum = 0, sum2 = 0;
+        int n = 0;
+        for (int i = 0; i < 16; i++) {
+            int bx = (int) ((i + 0.5) * w / 16);
+            for (int j = 0; j < 8; j++) {
+                int by = (int) ((j + 0.5) * h / 8);
+                int c = b.getPixel(bx, by);
+                int v = ((c >> 16 & 0xff) + (c >> 8 & 0xff) + (c & 0xff)) / 3;
+                sum += v;
+                sum2 += (long) v * v;
+                n++;
+            }
+        }
+        out[0] = (int) (sum / n);
+        out[1] = (int) Math.sqrt(Math.max(0, sum2 / n - (sum / n) * (sum / n)));
+        return out;
+    }
+
     /** 往虚拟屏注入一次滑动 */
     public String swipeAt(int x1, int y1, int x2, int y2, int ms) {
         if (displayId < 0) return "没建屏";

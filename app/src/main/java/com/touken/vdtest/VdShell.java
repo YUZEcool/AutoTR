@@ -57,6 +57,7 @@ public final class VdShell {
     private static final int F_NO_STEAL_TOP_FOCUS = 1 << 16;
 
     /* Display.getFlags() reports a different bit for "this display owns its focus". */
+    private static final int DF_OWN_DISPLAY_GROUP = 1 << 7;
     private static final int DF_OWN_FOCUS = 1 << 11;
 
     private static final int FRAME_MS = 80;   /* 12 fps, same cap as the app side */
@@ -170,6 +171,9 @@ public final class VdShell {
                 + " inject=" + (injectReady ? "in-host" : "unavailable"));
         sendLine("B " + id + " " + w + " " + h + " " + tiers[used] + " " + used
                 + " " + (ownFocus ? 1 : 0));
+        initPower(ctx);
+        /* 独享电源组：这块屏的开关由系统单独管，必须自己续命 */
+        powerKeepAlive(id, (eff & DF_OWN_DISPLAY_GROUP) != 0);
 
         /* Command reader: only "Q" matters, quitting takes the display down with it. */
         final Socket c = client;
@@ -182,7 +186,7 @@ public final class VdShell {
                     if (b == '\n') {
                         String line = sb.toString().trim();
                         sb.setLength(0);
-                        if (line.equals("Q")) break;
+                        if (line.equals("Q")) { powerRun = false; break; }
                         if (line.startsWith("T ") || line.startsWith("S ")) command(line);
                     } else if (b != '\r') {
                         sb.append((char) b);
@@ -321,6 +325,135 @@ public final class VdShell {
     private static void sendLine(String s) throws Exception {
         out.write((s + "\n").getBytes("UTF-8"));
         out.flush();
+    }
+
+    /* ===== 电源续命 =====
+       MaaMeow 的 PowerController 做两件事：每 4 秒 userActivity(displayId)（把这块屏的活动时间
+       往前推，别让它判定无人使用），以及这块屏的电源组睡着时按屏唤醒（SDK 36+ 才能按屏点亮）。
+       不做这一步，独立电源组的虚拟屏会自己进 POLICY_DIM/OFF：画面停在最后一帧、点击也进不去，
+       表现就是「游戏起不来、一直在原地」。这里按同样节奏跑一条守护线程。 */
+    private static volatile boolean powerRun = false;
+    private static Object pmObj;
+    private static java.lang.reflect.Method mUserActivityDisplay, mUserActivityGlobal;
+    private static java.lang.reflect.Method mWakeUpDisplay, mWakeUpGlobal;
+    private static java.lang.reflect.Method mIsScreenOnDisplay;
+
+    private static void initPower(Context ctx) {
+        try {
+            Object th = null;
+            try {
+                Class<?> at = Class.forName("android.app.ActivityThread");
+                java.lang.reflect.Method cur = at.getDeclaredMethod("currentActivityThread");
+                cur.setAccessible(true);
+                th = cur.invoke(null);
+            } catch (Throwable ignored) {
+            }
+            Context base = ctx;
+            if (th != null) {
+                try {
+                    java.lang.reflect.Method sm = th.getClass().getDeclaredMethod("systemMain");
+                    sm.setAccessible(true);
+                    base = (Context) sm.invoke(th);
+                } catch (Throwable ignored) {
+                }
+            }
+            pmObj = base.getSystemService("power");
+            if (pmObj == null) return;
+            Class<?> pc = Class.forName("android.os.PowerManager");
+            mUserActivityDisplay = find(pc, "userActivity", int.class, long.class, int.class, int.class);
+            mUserActivityGlobal = find(pc, "userActivity", long.class, int.class, int.class);
+            mWakeUpDisplay = find(pc, "wakeUp", long.class, String.class, int.class);
+            mWakeUpGlobal = find(pc, "wakeUp", long.class, String.class);
+            mIsScreenOnDisplay = find(pc, "isScreenOn", int.class);
+            say("L 电源续命就绪：userActivity(display)=" + (mUserActivityDisplay != null)
+                    + " userActivity(global)=" + (mUserActivityGlobal != null)
+                    + " wakeUp(display)=" + (mWakeUpDisplay != null)
+                    + " wakeUp(global)=" + (mWakeUpGlobal != null));
+        } catch (Throwable t) {
+            say("L 电源续命初始化失败：" + t);
+        }
+    }
+
+    /** sendLine 会抛 IOException，续命线程里只记不炸 */
+    private static void say(String line) {
+        try { sendLine(line); } catch (Throwable ignored) { }
+    }
+
+    private static java.lang.reflect.Method find(Class<?> c, String name, Class<?>... ps) {
+        try {
+            java.lang.reflect.Method m = c.getDeclaredMethod(name, ps);
+            m.setAccessible(true);
+            return m;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static boolean userActivity(int id, boolean ownGroup) {
+        long now = SystemClock.uptimeMillis();
+        try {
+            if (mUserActivityDisplay != null) {
+                mUserActivityDisplay.invoke(pmObj, id, now, 0, 0);
+                return true;
+            }
+            /* 没有按屏版本时只在独享电源组时才动全局：动全局会把主屏一起点亮 */
+            if (ownGroup && mUserActivityGlobal != null) {
+                mUserActivityGlobal.invoke(pmObj, now, 0, 0);
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static boolean awakeOk(int id) {
+        try {
+            if (mIsScreenOnDisplay != null) {
+                Object r = mIsScreenOnDisplay.invoke(pmObj, id);
+                return !(r instanceof Boolean) || (Boolean) r;
+            }
+        } catch (Throwable ignored) {
+        }
+        return true;
+    }
+
+    private static boolean wakeDisplay(int id) {
+        try {
+            if (mWakeUpDisplay != null) {
+                mWakeUpDisplay.invoke(pmObj, SystemClock.uptimeMillis(), "autotr", id);
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static void powerKeepAlive(int id, boolean ownGroup) {
+        powerRun = true;
+        Thread t = new Thread(() -> {
+            int tick = 0;
+            boolean said = false;
+            while (powerRun) {
+                boolean ok = userActivity(id, ownGroup);
+                if (tick == 0 && !said) {
+                    said = true;
+                    say("L 电源续命第一拍：userActivity " + (ok ? "已生效" : "没生效（方法缺失）")
+                            + "，独立电源组=" + ownGroup);
+                }
+                if (tick > 0 && tick % 3 == 0 && !awakeOk(id)) {
+                    boolean woke = wakeDisplay(id);
+                    say("L 屏 " + id + " 睡着了 → 按屏唤醒 " + (woke ? "ok" : "失败"));
+                }
+                tick++;
+                try {
+                    Thread.sleep(4000);
+                } catch (Throwable ignored) {
+                    break;
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
     }
 
     /** A Context good enough for DisplayManager: system context with shell identity. */

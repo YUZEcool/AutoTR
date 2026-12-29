@@ -60,6 +60,9 @@ public class Pilot {
     private static int SORTIE_CNT = 0;
     private static boolean battlePageDone = false;   /* 这一张结算页已经计过点了，离开前不再重复计 */
 
+    /** 启动阶段是怎么结束的（超时 / 你点了停止） */
+    public static volatile String BOOT_END_REASON = "";
+
     /** 要不要推启动链（界面「登录本丸」）：false 时只按当前画面开始，不点任何启动按钮 */
     public static volatile boolean BOOT_PUSH = true;
     /** 认不出按钮时，点完等多久再看（毫秒）。要让按钮来得及显出来，又不能等到它又淡出 */
@@ -83,6 +86,9 @@ public class Pilot {
         }
         long deadline = System.currentTimeMillis() + Math.max(15, BOOT_TIMEOUT_SEC) * 1000L;
         int round = 0;
+        int[] prevSign = null;
+        int still = 0;
+        boolean saidStill = false, saidBlack = false, useShellTap = false;
         while (running && System.currentTimeMillis() < deadline) {
             round++;
             Bitmap f = core.snapshot();
@@ -109,6 +115,31 @@ public class Pilot {
                 sleep(1200);
                 continue;
             }
+            /* 画面到底有没有在动：只看亮度均值/方差。一直不动就说明要么屏在睡（点不进去），
+               要么宿主注入被吞 —— 这两种以前都只能瞎猜，现在日志里直接写出来。 */
+            int[] sign = VdCore.frameSign(f);
+            if (sign != null) {
+                if (prevSign != null && Math.abs(sign[0] - prevSign[0]) <= 2
+                        && Math.abs(sign[1] - prevSign[1]) <= 2) still++;
+                else still = 0;
+                if (sign[0] < 12 && sign[1] < 6 && !saidBlack) {
+                    saidBlack = true;
+                    dt(cb, String.format(Locale.US,
+                            "启动阶段第 %d 轮：画面几乎全黑（亮度 %d，起伏 %d）→ 这块虚拟屏可能没在出图/在睡",
+                            round, sign[0], sign[1]));
+                }
+                prevSign = sign;
+                if (still >= 4 && !saidStill) {
+                    saidStill = true;
+                    dt(cb, String.format(Locale.US,
+                            "启动阶段第 %d 轮：画面连续 %d 轮一模一样（亮度 %d，起伏 %d）→ 点击像是没落到游戏上",
+                            round, still, sign[0], sign[1]));
+                }
+                if (still >= 6 && !useShellTap) {
+                    useShellTap = true;
+                    dt(cb, "  ↳ 改用 shell 直点对照（input -d），看是不是宿主注入被吞");
+                }
+            }
             f.recycle();
             /* 前几轮照旧点按钮位置；一直没进展（多半是公告/更新/活动弹窗盖住了画面）
                就改点屏幕最下方把它推掉 —— 全局规则「任何界面对话/演出点最下方」，比死点同一个点更容易过。 */
@@ -120,13 +151,22 @@ public class Pilot {
                     round, ttl == null ? "-" : String.format(Locale.US, "%.3f", ttl.score),
                     oni == null ? "-" : String.format(Locale.US, "%.3f", oni.score), bx, by)
                     + (pushDown ? "；这一轮点了 " + round + " 次还没进展 → 改点屏幕最下方 (" + tx + "," + ty + ") 推掉弹窗/演出" : ""));
-            core.tapAt(tx, ty);
+            if (useShellTap) core.tapAtShell(tx, ty); else core.tapAt(tx, ty);
             sleep(BOOT_WAKE_GAP);
+        }
+        if (!running) {
+            dt(cb, "启动阶段第 " + round + " 轮：你点了停止 → 停在启动阶段，没再往下点");
+            BOOT_END_REASON = "你点了停止（启动阶段第 " + round + " 轮，还没进本丸）";
+            Bitmap k0 = core.snapshot();
+            if (k0 != null) dt(cb, "  ↳ 已存图：" + core.saveFrame(k0, "停止时画面_"
+                    + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
+            return false;
         }
         dt(cb, "启动阶段等满 " + bootSecText(BOOT_TIMEOUT_SEC) + "（" + round + " 轮）还没进本丸 → 停下，把画面存下来");
         Bitmap k = core.snapshot();
         if (k != null) dt(cb, "  ↳ 已存图：" + core.saveFrame(k, "启动失败_"
                 + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
+        BOOT_END_REASON = "启动阶段等满 " + bootSecText(BOOT_TIMEOUT_SEC) + "还没进本丸（已存图）";
         return false;
     }
 
@@ -734,8 +774,10 @@ public class Pilot {
                          不在 → 点按钮所在的位置把它叫出来，0.6 秒后立刻再看 */
                     boolean ok = bootPush(core, tpls, cb);
                     if (!ok) {
-                        endReason = "启动阶段等满 " + bootSecText(BOOT_TIMEOUT_SEC) + "还没进本丸（画面停在某一页，已存图）";
-                        VdService.cardDone("wake", "没进本丸：等满 " + bootSecText(BOOT_TIMEOUT_SEC) + " 就停了");
+                        endReason = BOOT_END_REASON.isEmpty()
+                                ? "启动阶段没进本丸（已存图）" : BOOT_END_REASON;
+                        VdService.cardDone("wake", running ? ("没进本丸：等满 "
+                                + bootSecText(BOOT_TIMEOUT_SEC) + " 就停了") : "已停止：启动阶段还没进本丸");
                         break;
                     }
                     booting = false;
