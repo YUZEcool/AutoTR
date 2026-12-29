@@ -1789,6 +1789,20 @@ public class Ledger {
         card.addView(section(a, "貨幣", K_TS_CUR, CUR));
         card.addView(section(a, "札", K_TS_CARD, CARD));
         card.addView(section(a, "補給", K_TS_SUP, SUP));
+        /* 台账里所有数字统一用等宽数字（tnum）：资源/貨幣/札/補給的数值、審神者的 Lv、每张卡的「点検」时间。
+           0~9 各占同宽，含「1」的行不会被压窄、也不会显得字更小；汉字不受影响（只影响数字字形） */
+        tabular(host);
+    }
+
+    /** 整棵视图树里的数字都改成等宽字形，一次搞定，不用逐个控件去设 */
+    static void tabular(View v) {
+        if (v instanceof TextView) {
+            try { ((TextView) v).setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) tabular(g.getChildAt(i));
+        }
     }
 
     static View header(Activity a) {
