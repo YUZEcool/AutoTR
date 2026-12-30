@@ -21,6 +21,7 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
@@ -740,6 +741,39 @@ public class Realtime {
         return r;
     }
 
+    static boolean refreshing = false;
+
+    /** 手动刷新＝跟流程里轮到本项时一模一样的一次读数；流程在跑时不许手动，免得两边抢同一块虚拟屏 */
+    static void manualRefresh(final Activity a, final VdCore core) {
+        if (Pilot.running) {
+            Toast.makeText(a, "流程正在跑：轮到本项时会自动刷新", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (core == null) {
+            Toast.makeText(a, "服务还没连上，稍等再试", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (refreshing) return;
+        refreshing = true;
+        refresh();
+        VdService.logS("实时状态：手动刷新（不走任务计划）");
+        new Thread(() -> {
+            boolean ok = false;
+            try {
+                List<Matcher.Tpl> ts = Matcher.loadAll(a, VdService::logS);
+                ok = run(core, a.getApplicationContext(), ts, VdService::logS);
+            } catch (Throwable t) {
+                VdService.logS("实时状态：手动刷新出错：" + t);
+            }
+            final boolean r = ok;
+            refreshing = false;
+            a.runOnUiThread(() -> {
+                refresh();
+                Toast.makeText(a, r ? "已刷新" : "这次没读完，看日志", Toast.LENGTH_SHORT).show();
+            });
+        }, "rt-manual").start();
+    }
+
     public static View page(Activity a) {
         act = a;
         remOpen = a.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE)
@@ -783,13 +817,32 @@ public class Realtime {
         host.removeAllViews();
         final SharedPreferences sp = act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
 
-        /* 标题 16 加粗 + 右侧上次点検时刻 11 */
+        /* 标题 16 加粗 + 右侧「上次刷新时刻」11 + 刷新小按钮 */
         LinearLayout titleRow = new LinearLayout(act);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.addView(tx("实时状态", FS_TITLE, Theme.c(0xFF27272A), true),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        titleRow.addView(tx(tsText(), FS_SUB, C_SUB_LIKE(), false));
+
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.rightMargin = dp(8);
+        titleRow.addView(tx(tsText(), FS_SUB, Theme.disabled, false), tlp);
+
+        TextView btn = new TextView(act);
+        btn.setText(refreshing ? "刷新中…" : "刷新");
+        btn.setTextSize(FS_SUB + 1);
+        btn.setTextColor(Theme.primaryD);
+        btn.setGravity(Gravity.CENTER);
+        btn.setPadding(dp(12), dp(5), dp(12), dp(5));
+        GradientDrawable bg = round(Theme.c(0xFFFBEEF2), 9);
+        bg.setStroke(dp(1), Theme.c(0xFFF0DCE3));
+        btn.setBackground(bg);
+        btn.setEnabled(!refreshing);
+        btn.setAlpha(refreshing ? 0.5f : 1f);
+        btn.setOnClickListener(v -> manualRefresh(act, MainActivity.INSTANCE == null
+                ? null : MainActivity.INSTANCE.rtCore()));
+        titleRow.addView(btn);
         host.addView(titleRow);
         host.addView(tx("轮到本项时点「状況」读一次，读完点中间关掉并确认关好，接着下一项。",
                 FS_SUB, themeSub(), false, 0, 0, 0, 4));

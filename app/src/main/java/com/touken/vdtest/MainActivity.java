@@ -6553,6 +6553,11 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** 实时状态页要拿虚拟屏句柄做手动刷新 */
+    VdCore rtCore() {
+        return core;
+    }
+
     /** 打开总开关时补一次通知权限；已经给过就直接返回 */
     void askNotifyPermission() {
         if (Build.VERSION.SDK_INT < 33) return;
