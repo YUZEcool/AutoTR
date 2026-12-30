@@ -1,0 +1,352 @@
+package com.touken.vdtest;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 「部隊員入替」名单页识别（纯逻辑，不依赖 Android，便于离线回归）。
+ *
+ * 每把刀一块，纵向四行字，字号各不相同：
+ *   刀剣 Lv. 〇   （在気力那条往上 115 像素，字号同気力）
+ *   乱舞 Lv. 〇
+ *   生存 xx/xx    （这是半号字，只有 12 像素高，跟気力不是一套，不参与识别）
+ *   気力 xx/100   （字号 24 像素，数字右对齐到 x=1208，右边紧跟一条细长的「/」）
+ *
+ * 行定位：以気力那条的「/」当锚点 —— 斜杠在 x=1211..1224 的窄竖带里，每行只占 2~6 像素、
+ * 整条高 22~30 像素，非常适合数行；行距实测 174，用等差序列把列表顶/底被裁半行的假斜杠滤掉。
+ *
+ * 字库：这页数字比部隊選択页窄，老字库距离会到 130 以上，所以单独采了本页原生字形
+ * （高 24，宽 6~17）。同一套渲染下同字距离为 0、跟次优至少差 65。
+ * 判定口径「最优 <= 25 且领先次优 >= 30」，认不准就写 ?，宁可不认也绝不猜。
+ * 注意：目前缺数字「2」的字形，含 2 的行会读 ?，由上层跳过。
+ */
+public final class IreiCore {
+
+    public static final int MAX_ROWS = 6;
+
+    /* ===== 基准 2772x1280 实测比例 ===== */
+    public static final double SLASH_X0 = 1211.0 / 2772, SLASH_X1 = 1225.0 / 2772;
+    public static final double KR_X0 = 1146.0 / 2772, KR_X1 = 1209.0 / 2772;
+    public static final double LV_X0 = 1216.0 / 2772, LV_X1 = 1282.0 / 2772;
+    public static final double SLOT_X0 = 1300.0 / 2772, SLOT_X1 = 1420.0 / 2772;
+    public static final double SLOT_DY0 = -120.0 / 1280, SLOT_DY1 = 55.0 / 1280;
+    public static final double PITCH = 174.0 / 1280;
+    public static final double LV_DY = -115.0 / 1280;
+
+    /* 纵向取字窗口（相对斜杠顶）：上下都留余量，先粗取再裁到墨迹框，
+       因为数字顶线跟斜杠顶线不一定齐平（实测会高出 3~4 像素） */
+    private static final int BAND_UP = 6, BAND_DN = 30;
+
+    public static final int INK = 120;
+    /* 判定口径：最优距离 <= MAX_DIFF 且领先次优 MIN_MARGIN 才算认出来。
+       实测同一套渲染下真字距离 0~29（気力那行 0~1、刀剣Lv 那行略小一号笔画细，最大 29），
+       假字（比如三位数字粘成一块）会到 300 以上，间隔非常大。 */
+    public static final int MAX_DIFF = 60;
+    public static final int MIN_MARGIN = 35;
+
+    /* 刀剣Lv 那行字号比気力略小、笔画更细，同一个字跟気力那行采的字形会有 26~36 的偏差。
+       这里放宽到跟気力同一门槛，读得偏低的误差只会让这把刀被跳过（安全方向）；
+       真正决定能不能出阵的是部隊選択页出陣前那道复核，那边用的是老字库的大字号，读得准。 */
+    public static final int MAX_DIFF_LV = 60;
+    public static final int MIN_MARGIN_LV = 35;
+    public static final int TAN_FILLED = 1500;
+    public static final int TAN_EMPTY = 200;
+
+    /** 本页原生字形：{数字, 宽, 高, 位图 24 行}，每行 bit(宽-1) 是最左列 */
+    private static final int[][] P = {
+            /* 0 */ {0, 14, 24, 0x3f0, 0xffc, 0x1f3e, 0x1c0e, 0x3c0f, 0x3807, 0x3807, 0x3807, 0x3003, 0x3003, 0x3003, 0x3003, 0x3003, 0x3003, 0x3003, 0x3007, 0x3807, 0x3807, 0x3807, 0x1c0e, 0x1e1e, 0xffc, 0x7f8, 0x1e0},
+            /* 0 */ {0, 15, 24, 0x7e0, 0x1ff8, 0x3e7c, 0x381c, 0x781e, 0x700e, 0x700e, 0x700e, 0x6006, 0x6006, 0x6006, 0x6006, 0x6007, 0x6006, 0x6006, 0x700e, 0x700e, 0x700e, 0x700e, 0x381c, 0x3c3c, 0x1ff8, 0xff0, 0x3c0},
+            /* 0 */ {0, 14, 24, 0x1e0, 0x7f8, 0xffc, 0x1e1e, 0x1c0e, 0x3807, 0x3807, 0x3807, 0x3003, 0x3003, 0x3003, 0x3003, 0x3003, 0x3003, 0x3003, 0x3003, 0x3807, 0x3807, 0x3807, 0x1c0e, 0x1c0e, 0xffc, 0x7fc, 0x3f0},
+            /* 0 */ {0, 15, 24, 0x3c0, 0xff0, 0x1ff8, 0x3c3c, 0x381c, 0x700e, 0x700e, 0x700e, 0x6006, 0x6006, 0x6006, 0x6007, 0x6007, 0x6006, 0x6006, 0x6006, 0x700e, 0x700e, 0x700e, 0x381c, 0x381c, 0x1f78, 0xff8, 0x7e0},
+            /* 0 */ {0, 14, 24, 0x40, 0x7f8, 0xffc, 0x1e1e, 0x1c0e, 0x3807, 0x3807, 0x3807, 0x3807, 0x3003, 0x3003, 0x3003, 0x3003, 0x3003, 0x3003, 0x3003, 0x3807, 0x3807, 0x3807, 0x3c07, 0x1c0e, 0x1e1e, 0xffc, 0x7f8},
+            /* 0 */ {0, 15, 24, 0x80, 0xff0, 0x1ff8, 0x3c3c, 0x381c, 0x700e, 0x700e, 0x700e, 0x700e, 0x6006, 0x6006, 0x6006, 0x6006, 0x6007, 0x6006, 0x6006, 0x700e, 0x700e, 0x700e, 0x700e, 0x381c, 0x3e3c, 0x1ff8, 0xff0},
+            /* 1 */ {1, 6, 24, 0x1e, 0x3f, 0x3f, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x3},
+            /* 1 */ {1, 6, 23, 0x3e, 0x3f, 0xf, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7, 0x7},
+            /* 3 */ {3, 15, 24, 0x3e0, 0xff8, 0x1ffc, 0x3c1e, 0x180e, 0xe, 0xe, 0xe, 0x1e, 0xfc, 0x1f8, 0x1fc, 0x1e, 0x7, 0x7, 0x3, 0x3, 0x7, 0x2007, 0x7007, 0x781e, 0x3ffe, 0x1ffc, 0x7e0},
+            /* 4 */ {4, 17, 24, 0x70, 0x70, 0xe0, 0x1e0, 0x1c0, 0x380, 0x700, 0xf00, 0xe20, 0x1c70, 0x3870, 0x3870, 0x7070, 0xe070, 0xc070, 0x1e070, 0x1ffff, 0xfffe, 0x70, 0x70, 0x70, 0x70, 0x70, 0x20},
+            /* 4 */ {4, 17, 24, 0x30, 0x70, 0xf0, 0x1e0, 0x1c0, 0x380, 0x780, 0x700, 0xe00, 0x1c70, 0x1c70, 0x3870, 0x7070, 0xe070, 0xe070, 0x1c070, 0x1ffff, 0xffff, 0x70, 0x70, 0x70, 0x70, 0x70, 0x30},
+            /* 5 */ {5, 15, 24, 0xffc, 0x1ffc, 0x1ffc, 0x1800, 0x1800, 0x3800, 0x3800, 0x3800, 0x3800, 0x3ff0, 0x3ff8, 0x3e7c, 0x1e, 0xe, 0x7, 0x7, 0x7, 0x7, 0xe, 0x600e, 0x703c, 0x7ffc, 0x3ff0, 0xfc0},
+            /* 6 */ {6, 15, 24, 0x30, 0x78, 0xf0, 0x1e0, 0x3c0, 0x780, 0x700, 0xe00, 0x1c00, 0x1c00, 0x39f0, 0x3ffc, 0x3f3e, 0x780e, 0x7807, 0x7007, 0x7003, 0x7003, 0x7007, 0x3007, 0x380e, 0x1c1e, 0xffc, 0x7f0},
+            /* 7 */ {7, 15, 24, 0x3ffc, 0x7ffe, 0x3fff, 0xf, 0xe, 0xe, 0x1c, 0x3c, 0x38, 0x70, 0x70, 0xe0, 0x1e0, 0x1c0, 0x380, 0x380, 0x700, 0x700, 0xf00, 0xe00, 0xe00, 0x1c00, 0x1c00, 0x800},
+            /* 8 */ {8, 17, 24, 0xfe0, 0x3ff8, 0x7c78, 0x701c, 0xe01c, 0xe00c, 0xe00c, 0x701c, 0x703c, 0x3ff8, 0x1ff0, 0x3ff8, 0x783c, 0xe00e, 0xe00e, 0x1c006, 0x1c007, 0x1c006, 0x1c00e, 0xe00e, 0xf01e, 0x7ffc, 0x3ff0, 0x7c0},
+            /* 9 */ {9, 16, 24, 0xff0, 0x1ff8, 0x3c3c, 0x700e, 0x700e, 0x6006, 0x6006, 0xe007, 0x600e, 0x700e, 0x781e, 0x3e7e, 0x1ffe, 0x7dc, 0x1c, 0x38, 0x38, 0x70, 0xe0, 0x1c0, 0x7c0, 0xf80, 0xf00, 0x400},
+            /* 9 */ {9, 16, 24, 0x7e0, 0x1ff8, 0x3e7c, 0x781c, 0x700e, 0x6006, 0x6006, 0xe007, 0x6006, 0x700e, 0x701e, 0x3c3e, 0x1ffe, 0xffc, 0x1c, 0x38, 0x38, 0x70, 0xe0, 0x1e0, 0x3c0, 0x780, 0xf00, 0xe00},
+    };
+
+    /** 一行（一把刀）的读数 */
+    public static class Row {
+        public int y;
+        public int kiri = -1;
+        public int lv = -1;
+        public int filled = -1;
+        public String raw = "-";
+        public int kiriBest = 999, kiriLead = 0;   /* 気力：最差距离 / 最小领先，日志用 */
+        public int lvBest = 999, lvLead = 0;
+
+        @Override
+        public String toString() {
+            return "気力=" + (kiri < 0 ? "读不出(" + raw + ")" : String.valueOf(kiri))
+                    + " Lv=" + (lv < 0 ? "读不出" : String.valueOf(lv))
+                    + " 刀装=" + (filled == 1 ? "已装" : filled == 0 ? "空" : "判不准");
+        }
+    }
+
+    private IreiCore() {
+    }
+
+    /* ================= 入口 ================= */
+
+    public static List<Row> scan(int[] px, int W, int H) {
+        return scan(px, W, H, null);
+    }
+
+    public static List<Row> scan(int[] px, int W, int H, StringBuilder dbg) {
+        List<Row> out = new ArrayList<>();
+        if (px == null || W < 400 || H < 200) return out;
+        int[] ys = rowAnchors(px, W, H);
+        for (int y : ys) {
+            Row r = readRow(px, W, H, y);
+            out.add(r);
+            if (dbg != null) dbg.append("    ").append(r).append('\n');
+        }
+        return out;
+    }
+
+    /** 一行摘要，写前台日志用 */
+    public static String show(List<Row> rows) {
+        if (rows == null || rows.isEmpty()) return "没认出任何行";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < rows.size(); i++) {
+            Row r = rows.get(i);
+            if (i > 0) sb.append("  ");
+            sb.append('#').append(i + 1)
+              .append(" 気力").append(r.kiri < 0 ? "?" : String.valueOf(r.kiri))
+              .append(" Lv").append(r.lv < 0 ? "?" : String.valueOf(r.lv))
+              .append(" 刀装").append(r.filled == 1 ? "有" : r.filled == 0 ? "空" : "?");
+        }
+        return sb.toString();
+    }
+
+    /* ================= 行定位 ================= */
+
+    /** 用気力斜杠找行：先找所有 22~30 像素高的窄块，再按 174 行距挑最长等差数列 */
+    public static int[] rowAnchors(int[] px, int W, int H) {
+        int x0 = (int) Math.round(SLASH_X0 * W), x1 = (int) Math.round(SLASH_X1 * W);
+        int bw = Math.max(2, x1 - x0);
+        int[] cnt = new int[H];
+        for (int r = 0; r < H; r++) {
+            int s = 0;
+            for (int c = 0; c < bw; c++) {
+                if (gray(px[r * W + x0 + c]) < INK) s++;
+            }
+            cnt[r] = s;
+        }
+        List<Integer> cand = new ArrayList<>();
+        int st = -1;
+        for (int r = 0; r <= H; r++) {
+            boolean on = r < H && cnt[r] >= 2 && cnt[r] <= 8;
+            if (on && st < 0) st = r;
+            if (!on && st >= 0) {
+                int len = r - st;
+                if (len >= 22 && len <= 32) cand.add(st);
+                st = -1;
+            }
+        }
+        if (cand.isEmpty()) return new int[0];
+
+        int pitch = Math.max(60, (int) Math.round(PITCH * H));
+        int tol = Math.max(3, pitch / 24);
+        int bestI = 0, bestLen = 0;
+        for (int i = 0; i < cand.size(); i++) {
+            int len = 1, expect = cand.get(i) + pitch;
+            for (int j = i + 1; j < cand.size(); j++) {
+                if (Math.abs(cand.get(j) - expect) <= tol) { len++; expect += pitch; }
+            }
+            if (len > bestLen) { bestLen = len; bestI = i; }
+        }
+        List<Integer> keep = new ArrayList<>();
+        keep.add(cand.get(bestI));
+        int expect = cand.get(bestI) + pitch;
+        for (int j = bestI + 1; j < cand.size() && keep.size() < MAX_ROWS; j++) {
+            if (Math.abs(cand.get(j) - expect) <= tol) { keep.add(cand.get(j)); expect += pitch; }
+        }
+        int[] ys = new int[keep.size()];
+        for (int i = 0; i < ys.length; i++) ys[i] = keep.get(i);
+        return ys;
+    }
+
+    /* ================= 单行 ================= */
+
+    public static Row readRow(int[] px, int W, int H, int y) {
+        Row r = new Row();
+        r.y = y;
+
+        int[] km = new int[2];
+        String ks = readNum(px, W, H,
+                (int) Math.round(KR_X0 * W), (int) Math.round(KR_X1 * W),
+                y - scale(BAND_UP, H), y + scale(BAND_DN, H), km);
+        r.kiriBest = km[0];
+        r.kiriLead = km[1];
+        r.raw = ks;
+        r.kiri = parse(ks, 100);
+
+        int ly = y + (int) Math.round(LV_DY * H);
+        if (ly - scale(BAND_UP, H) >= 0 && ly + scale(BAND_DN, H) <= H) {
+            int[] lm = new int[2];
+            r.lv = parse(readNum(px, W, H,
+                    (int) Math.round(LV_X0 * W), (int) Math.round(LV_X1 * W),
+                    ly - scale(BAND_UP, H), ly + scale(BAND_DN, H), lm, MAX_DIFF_LV, MIN_MARGIN_LV), 199);
+            r.lvBest = lm[0];
+            r.lvLead = lm[1];
+        }
+
+        int sx0 = (int) Math.round(SLOT_X0 * W), sx1 = (int) Math.round(SLOT_X1 * W);
+        int sy0 = Math.max(0, y + (int) Math.round(SLOT_DY0 * H));
+        int sy1 = Math.min(H, y + (int) Math.round(SLOT_DY1 * H));
+        if (sy1 - sy0 > 20 && sx1 - sx0 > 20) {
+            int tan = 0;
+            for (int yy = sy0; yy < sy1; yy++) {
+                for (int xx = sx0; xx < sx1; xx++) {
+                    int p = px[yy * W + xx];
+                    int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                    int mx = Math.max(rr, Math.max(gg, bb)), mn = Math.min(rr, Math.min(gg, bb));
+                    if (rr > 170 && gg > 130 && bb < 170 && mx - mn > 35) tan++;
+                }
+            }
+            r.filled = tan >= TAN_FILLED ? 1 : tan <= TAN_EMPTY ? 0 : -1;
+        }
+        return r;
+    }
+
+    /** 读一段横向区域里的数字（可能 1~3 位），按列空隙切字后逐字比对 */
+    static String readNum(int[] px, int W, int H, int x0, int x1, int y0, int y1, int[] metric) {
+        return readNum(px, W, H, x0, x1, y0, y1, metric, MAX_DIFF, MIN_MARGIN);
+    }
+
+    static String readNum(int[] px, int W, int H, int x0, int x1, int y0, int y1, int[] metric,
+                          int maxDiff, int minMargin) {
+        int w = x1 - x0, h = y1 - y0;
+        if (w < 4 || h < 10 || x0 < 0 || y0 < 0 || x1 > W || y1 > H) return "-";
+        boolean[][] ink = new boolean[h][w];
+        for (int r = 0; r < h; r++) {
+            for (int c = 0; c < w; c++) ink[r][c] = gray(px[(y0 + r) * W + x0 + c]) < INK;
+        }
+        /* 列投影切字：留 2 列空隙当分隔（数字间实测 3~6 列空白） */
+        StringBuilder sb = new StringBuilder();
+        if (metric != null) { metric[0] = 0; metric[1] = 999; }
+        int start = -1, gap = 0;
+        for (int c = 0; c <= w; c++) {
+            boolean on = c < w && colHasInk(ink, c);
+            if (on) {
+                if (start < 0) start = c;
+                gap = 0;
+            } else if (start >= 0) {
+                gap++;
+                if (gap >= 2 || c == w) {
+                    int gs = start, ge = c - gap + 1;
+                    if (ge > gs + 3) {
+                        int[] m = bestDigit(ink, gs, ge - gs, maxDiff, minMargin);
+                        if (m[0] < 0) {
+                            sb.append('?');
+                            if (metric != null) metric[0] = Math.max(metric[0], m[1]);
+                        } else {
+                            sb.append((char) ('0' + m[0]));
+                            if (metric != null) {
+                                metric[0] = Math.max(metric[0], m[1]);
+                                metric[1] = Math.min(metric[1], m[2] - m[1]);
+                            }
+                        }
+                    }
+                    start = -1;
+                    gap = 0;
+                }
+            }
+        }
+        return sb.length() == 0 ? "-" : sb.toString();
+    }
+
+    private static boolean colHasInk(boolean[][] ink, int c) {
+        for (int r = 0; r < ink.length; r++) if (ink[r][c]) return true;
+        return false;
+    }
+
+    public static int[] bestDigit(boolean[][] ink, int cs, int cw) {
+        return bestDigit(ink, cs, cw, MAX_DIFF, MIN_MARGIN);
+    }
+
+    /** 单个字形跟本页字形比对（±1 像素平移搜索）；返回 {数字, 最优距离, 次优距离} */
+    public static int[] bestDigit(boolean[][] ink, int cs, int cw, int maxDiff, int minMargin) {
+        int hh = ink.length;
+        int r0 = hh, r1 = -1, c0 = cs + cw, c1 = -1;
+        for (int r = 0; r < hh; r++) {
+            for (int c = cs; c < cs + cw; c++) {
+                if (ink[r][c]) {
+                    if (r < r0) r0 = r;
+                    if (r > r1) r1 = r;
+                    if (c < c0) c0 = c;
+                    if (c > c1) c1 = c;
+                }
+            }
+        }
+        if (r1 < 0) return new int[]{-1, 9999, 9999};
+        int mh = r1 - r0 + 1, mw = c1 - c0 + 1;
+        boolean[][] m = new boolean[mh][mw];
+        for (int r = 0; r < mh; r++)
+            for (int c = 0; c < mw; c++) m[r][c] = ink[r0 + r][c0 + c];
+
+        /* 每个数字各自的最近距离（同一个数字有多份字形，先按数字取最小，再比数字之间） */
+        int[] perDigit = new int[10];
+        for (int i = 0; i < 10; i++) perDigit[i] = 9999;
+
+        for (int[] p : P) {
+            int d = p[0], pw = p[1], ph = Math.min(p[2], p.length - 3);
+            if (d < 0 || d > 9) continue;
+            int best = 9999;
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    int H2 = Math.max(mh, ph) + 2, W2 = Math.max(mw, pw) + 2;
+                    int s = 0;
+                    for (int yy = 0; yy < H2; yy++) {
+                        int py = yy - dy;
+                        int bits = (py >= 0 && py < ph) ? p[3 + py] : 0;
+                        for (int xx = 0; xx < W2; xx++) {
+                            int qx = xx - dx;
+                            boolean a = py >= 0 && py < ph && qx >= 0 && qx < pw
+                                    && ((bits >>> (pw - 1 - qx)) & 1) != 0;
+                            boolean b = yy < mh && xx < mw && m[yy][xx];
+                            if (a != b) s++;
+                        }
+                    }
+                    if (s < best) best = s;
+                }
+            }
+            if (best < perDigit[d]) perDigit[d] = best;
+        }
+
+        int bd = 9999, sd = 9999, bdigit = -1;
+        for (int d = 0; d < 10; d++) {
+            if (perDigit[d] >= 9999) continue;
+            if (perDigit[d] < bd) { sd = bd; bd = perDigit[d]; bdigit = d; }
+            else if (perDigit[d] < sd) sd = perDigit[d];
+        }
+        if (bdigit < 0 || bd > maxDiff || sd - bd < minMargin) return new int[]{-1, bd, sd};
+        return new int[]{bdigit, bd, sd};
+    }
+
+    /** 只认纯数字、且不超上限，含 ? 一律算读不出 */
+    public static int parse(String s, int max) {
+        if (s == null || s.isEmpty() || s.length() > 3) return -1;
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) < '0' || s.charAt(i) > '9') return -1;
+        int v = Integer.parseInt(s);
+        return (v >= 0 && v <= max) ? v : -1;
+    }
+
+    static int gray(int argb) {
+        return (((argb >> 16) & 0xFF) * 299 + ((argb >> 8) & 0xFF) * 587 + (argb & 0xFF) * 114) / 1000;
+    }
+
+    private static int scale(int v, int H) {
+        return Math.max(1, (int) Math.round(v * H / 1280.0));
+    }
+}

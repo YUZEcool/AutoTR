@@ -148,6 +148,38 @@ public class Fatigue {
         return String.valueOf(best);
     }
 
+    /**
+     * 复用给别的页面（例如「部隊員入替」名单）：字形已经按列切好，直接比对。
+     * 与 read() 的区别是只比前 w 列（字形实际宽度），因为那页数字比这边窄，
+     * 补零到 20 列会把距离抬到 130 上下；按实宽比就回到 20~90。
+     *
+     * @param ink 整块墨迹矩阵（行 0 是字形顶）
+     * @param r0  字形第一行
+     * @param cs  字形左列、ce 字形右列（不含）
+     * @return {最优数字, 最优距离, 次优距离}；一个都不像时数字给 -1
+     */
+    static int[] matchDigit(boolean[][] ink, int r0, int cs, int ce) {
+        int w = Math.min(MW, ce - cs);
+        int h = Math.min(MH, ink.length - r0);
+        if (w < 3 || h < MH) return new int[]{-1, 999, 999};
+        int b1 = -1, d1 = Integer.MAX_VALUE, d2 = Integer.MAX_VALUE;
+        for (int d = 0; d < 10; d++) {
+            int dist = 0;
+            for (int r = 0; r < MH; r++) {
+                int bits = 0;
+                for (int c = 0; c < w; c++) {
+                    boolean on = (cs + c) < ce && ink[r0 + r][cs + c];
+                    bits = (bits << 1) | (on ? 1 : 0);
+                }
+                int pr = PROTO[d][r] >>> (MW - w);
+                dist += Integer.bitCount(pr ^ bits);
+            }
+            if (dist < d1) { d2 = d1; d1 = dist; b1 = d; }
+            else if (dist < d2) d2 = dist;
+        }
+        return new int[]{b1, d1, d2};
+    }
+
     /** 从 "85/100" 这种串里取分子；有 ? 或没数字就 -1 */
     private static int num(String raw) {
         if (raw == null) return -1;
