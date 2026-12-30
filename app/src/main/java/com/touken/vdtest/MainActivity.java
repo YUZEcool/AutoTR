@@ -3140,7 +3140,7 @@ public class MainActivity extends Activity {
 
         /* 卡：刷几把刀（1–100，不能填 0，没有「全刷完」） */
         LinearLayout cCount = subCard();
-        cCount.addView(numRowInlineBare("刷几把刀", "flo_count", 12, 1, 100, true));
+        cCount.addView(numRowUnit("刷几把刀", "flo_count", 12, 1, 100, " 把"));
         cCount.addView(cardNote("填几就刷几把，1–100"));
         p.addView(cCount);
 
@@ -3224,6 +3224,69 @@ public class MainActivity extends Activity {
             t.setTypeface(null, Typeface.NORMAL);
         }
         t.setBackground(g);
+    }
+
+    /** 纯数字行：和比较条件行同款（12 号名称 + 14 号粗体数值胶囊），保证字号统一 */
+    private LinearLayout numRowUnit(final String label, final String key, final int def,
+                                    final int min, final int max, final String unit) {
+        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(0, dp(10), 0, dp(4));
+
+        LinearLayout line = new LinearLayout(this);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextSize(12);
+        l.setTextColor(C_TEXT);
+        line.addView(l, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView val = new TextView(this);
+        val.setTextSize(14);
+        val.setTypeface(null, Typeface.BOLD);
+        val.setTextColor(Theme.c(0xFF27272A));
+        val.setGravity(Gravity.CENTER);
+        GradientDrawable vg = new GradientDrawable();
+        vg.setColor(Theme.c(0xFFF6F2F3));
+        vg.setCornerRadius(dp(7));
+        vg.setStroke(dp(1), Theme.c(0xFFEDE3E6));
+        val.setBackground(vg);
+        val.setPadding(dp(10), dp(6), dp(10), dp(6));
+        line.addView(val);
+        r.addView(line);
+
+        final Runnable refresh = () -> {
+            int v = Math.max(min, Math.min(max, sp.getInt(key, def)));
+            val.setText(v + unit);
+        };
+        refresh.run();
+
+        val.setOnClickListener(v0 -> {
+            final android.widget.EditText et = new android.widget.EditText(this);
+            et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            et.setText(String.valueOf(Math.max(min, Math.min(max, sp.getInt(key, def)))));
+            et.setSelection(et.getText().length());
+            new AlertDialog.Builder(this)
+                    .setTitle(label + "（" + min + "–" + max + "）")
+                    .setView(et)
+                    .setPositiveButton("确定", (d2, w) -> {
+                        try {
+                            int n = Integer.parseInt(et.getText().toString().trim());
+                            sp.edit().putInt(key, Math.max(min, Math.min(max, n))).apply();
+                            refresh.run();
+                        } catch (Throwable t) {
+                            toast("请填数字");
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        });
+        return r;
     }
 
     /** 比较条件行：左侧名称 + 右侧「≥ N / > N」，点右侧弹「大于 / 大于等于 + 填数字」 */
