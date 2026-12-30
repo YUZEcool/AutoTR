@@ -50,6 +50,13 @@ public final class IreiCore {
        真正决定能不能出阵的是部隊選択页出陣前那道复核，那边用的是老字库的大字号，读得准。 */
     public static final int MAX_DIFF_LV = 60;
     public static final int MIN_MARGIN_LV = 35;
+    /* 每行右侧那颗「決定」：能选是红色，被远征/内番/别的部队占用时是灰色点不动。
+       位置固定跟行锚点走：中心在斜杠顶下方 44 像素，块宽 94、高 120。 */
+    public static final double DEC_X0 = 2348.0 / 2772, DEC_X1 = 2442.0 / 2772;
+    public static final double DEC_DY0 = -105.0 / 1280, DEC_DY1 = 15.0 / 1280;
+    public static final int DEC_RED_FULL = 2000;   /* 红到这个数以上 = 可点 */
+    public static final int DEC_RED_NONE = 300;    /* 红低于这个数 = 灰的，点不动 */
+
     public static final int TAN_FILLED = 1500;
     public static final int TAN_EMPTY = 200;
 
@@ -81,6 +88,8 @@ public final class IreiCore {
         public int kiri = -1;
         public int lv = -1;
         public int filled = -1;
+        /** 这颗「決定」能不能点：1=红的可点，0=灰的（远征/内番/别的部队占着），-1=判不准 */
+        public int canPick = -1;
         public String raw = "-";
         public int kiriBest = 999, kiriLead = 0;   /* 気力：最差距离 / 最小领先，日志用 */
         public int lvBest = 999, lvLead = 0;
@@ -89,7 +98,8 @@ public final class IreiCore {
         public String toString() {
             return "気力=" + (kiri < 0 ? "读不出(" + raw + ")" : String.valueOf(kiri))
                     + " Lv=" + (lv < 0 ? "读不出" : String.valueOf(lv))
-                    + " 刀装=" + (filled == 1 ? "已装" : filled == 0 ? "空" : "判不准");
+                    + " 刀装=" + (filled == 1 ? "已装" : filled == 0 ? "空" : "判不准")
+                    + " 決定=" + (canPick == 1 ? "可点" : canPick == 0 ? "灰的" : "?");
         }
     }
 
@@ -124,7 +134,8 @@ public final class IreiCore {
             sb.append('#').append(i + 1)
               .append(" 気力").append(r.kiri < 0 ? "?" : String.valueOf(r.kiri))
               .append(" Lv").append(r.lv < 0 ? "?" : String.valueOf(r.lv))
-              .append(" 刀装").append(r.filled == 1 ? "有" : r.filled == 0 ? "空" : "?");
+              .append(" 刀装").append(r.filled == 1 ? "有" : r.filled == 0 ? "空" : "?")
+              .append(r.canPick == 0 ? " 決定灰" : "");
         }
         return sb.toString();
     }
@@ -200,6 +211,22 @@ public final class IreiCore {
                     ly - scale(BAND_UP, H), ly + scale(BAND_DN, H), lm, MAX_DIFF_LV, MIN_MARGIN_LV), 199);
             r.lvBest = lm[0];
             r.lvLead = lm[1];
+        }
+
+        /* 決定按钮：红=可点，灰=别人占着（远征/内番/别的部队） */
+        int dx0 = (int) Math.round(DEC_X0 * W), dx1 = (int) Math.round(DEC_X1 * W);
+        int dy0 = Math.max(0, y + (int) Math.round(DEC_DY0 * H));
+        int dy1 = Math.min(H, y + (int) Math.round(DEC_DY1 * H));
+        if (dy1 - dy0 > 20 && dx1 - dx0 > 20) {
+            int red = 0;
+            for (int yy = dy0; yy < dy1; yy++) {
+                for (int xx = dx0; xx < dx1; xx++) {
+                    int p = px[yy * W + xx];
+                    int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                    if (rr > 140 && gg < 95 && bb < 95) red++;
+                }
+            }
+            r.canPick = red >= DEC_RED_FULL ? 1 : red <= DEC_RED_NONE ? 0 : -1;
         }
 
         int sx0 = (int) Math.round(SLOT_X0 * W), sx1 = (int) Math.round(SLOT_X1 * W);

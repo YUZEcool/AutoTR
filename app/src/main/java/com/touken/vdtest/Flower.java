@@ -3,8 +3,10 @@ package com.touken.vdtest;
 import android.graphics.Bitmap;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.text.SimpleDateFormat;
 
 /**
  * 一振刷花：只在「部隊選択」页干的那些活 —— 首轮编队准备、挑刀、装刀装、出陣前复核、
@@ -34,6 +36,11 @@ public final class Flower {
 
     /* ===== 运行态 ===== */
     public static int done = 0;              /* 已刷完的振数 */
+    /** 这次跑里「決定是灰的、点不动」的刀（远征/内番/别的部队占着）。
+        认不出刀名，就用「Lv/気力/刀装」当指纹记住，下次扫到同一振直接跳过，不再反复去点。 */
+    static final java.util.Set<String> GRAY = new java.util.HashSet<>();
+    static int graySkipped = 0;
+    static int grayShots = 0;   /* 「決定灰」存图张数上限，免得一张张堆满 */
     public static boolean prepped = false;   /* 首轮准备做过没有 */
     public static String endReason = null;
 
@@ -250,21 +257,39 @@ public final class Flower {
             return false;
         }
 
-        int tapped = scanAndDecide(core);
-        if (tapped < 0) {
-            endReason = Flower.lastScanNote;
+        boolean arrived = false;
+        for (int attempt = 0; attempt < 3 && !arrived; attempt++) {
+            String tappedPrint = lastPickFinger;
+            int tapped = scanAndDecide(core);
+            if (tapped < 0) {
+                endReason = Flower.lastScanNote;
+                return false;
+            }
+            log("  已点第 " + tapped + " 行的「決定」→ 等回部隊選択");
+            sleep(900);
+            if (waitPage(core, Page.TEAM, 8, 400)) {
+                arrived = true;
+                break;
+            }
+            if (page(core) == Page.LIST) {
+                /* 点下去没反应：多半是这振的「決定」也是灰的（只是颜色判不准），把它记成跳过 */
+                if (tappedPrint != null) GRAY.add(tappedPrint);
+                graySkipped++;
+                log("  ⚠「決定」点了没反应（这振也点不动，记成跳过）→ 回名单再找下一振");
+                continue;
+            }
+            endReason = "名单页点了「決定」后既没回部隊選択、也不在名单页 → 停手（请把这次的图发我）";
             return false;
         }
-        log("  已点第 " + tapped + " 行的「決定」→ 等回部隊選択");
-        sleep(900);
-        if (!waitPage(core, Page.TEAM, 8, 400)) {
-            endReason = "名单页点了「決定」没回部隊選択 → 停手";
+        if (!arrived) {
+            endReason = "连着 3 振「決定」都点不动（远征/内番占用）→ 本次没有能出陣的刀";
             return false;
         }
         return equip(core);
     }
 
     static String lastScanNote = "没有满足刷花条件的刀";
+    static String lastPickFinger = null;
 
     /**
      * 扫名单找第一振可用的：每屏只认「完整可见」的行，滑动时留重叠，
@@ -288,10 +313,32 @@ public final class Flower {
                 int decY = r.y - (int) Math.round(DEC_OFF_Y * H / 1280f);
                 if (decY < 0.16 * H || decY > 0.93 * H) continue;      /* 贴顶/贴底的行不点，等滑动 */
                 if (r.kiri < 0) continue;                              /* 気力读不出：跳过这振，不猜 */
+                if (r.canPick == 0) {                                  /* 決定是灰的：远征/内番占着，点了也白点 */
+                    String key = finger(r);
+                    if (GRAY.add(key)) {
+                        graySkipped++;
+                        /* 认不得刀名，就把这一屏存下来，方便你事后一眼看出是哪一振 */
+                        if (grayShots < 5) {
+                            grayShots++;
+                            Bitmap gs = core.snapshot();
+                            if (gs != null) {
+                                String p = core.saveFrame(gs, "flower_gray_"
+                                        + new SimpleDateFormat("MMdd_HHmmss", Locale.US).format(new Date()));
+                                gs.recycle();
+                                log("  ↳ 这振点不动，已存图：" + p);
+                            }
+                        }
+                    }
+                    log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力 " + r.kiri + "、Lv " + r.lv
+                            + " 的「決定」是灰的（人在远征/内番/别的部队）→ 记住这振、跳过（本次已跳过 "
+                            + graySkipped + " 振）");
+                    continue;
+                }
                 if (r.lv >= 0 && r.lv < LV) continue;                  /* 等级不够 */
                 if (EQ_EQUIP && !EQ_UNEQ && r.filled != 1) continue;    /* 要求装備 */
                 if (EQ_UNEQ && !EQ_EQUIP && r.filled != 0) continue;    /* 要求未装備 */
                 picked = r.y;
+                lastPickFinger = finger(r);
                 log("  → 选这行：気力 " + r.kiri + "、Lv " + r.lv + "、" + (r.filled == 1 ? "已装" : "空")
                         + "（距离 " + r.kiriBest + " 领先 " + r.kiriLead + "）");
                 break;
@@ -316,6 +363,10 @@ public final class Flower {
         }
         lastScanNote = "滑了 10 屏还没找到满足刷花条件的刀（" + progress() + "）";
         return -1;
+    }
+
+    private static String finger(IreiCore.Row r) {
+        return r.lv + "/" + r.kiri + "/" + r.filled;
     }
 
     /* ================= 装刀装 ================= */
