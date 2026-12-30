@@ -43,6 +43,13 @@ public final class Flower {
     static int grayShots = 0;   /* 「決定灰」存图张数上限，免得一张张堆满 */
     public static boolean prepped = false;
     public static boolean pickedFirst = false;   /* 首轮挑刀做过没有：部队解散后必须先挑一振 */
+    public static boolean sortied = false;       /* 这一振已经点过いざ出陣、正在打图 */
+    public static boolean busy = false;          /* 这一拍不在部隊選択页：让 Pilot 别点出陣，等回到部隊選択 */
+
+    /** Pilot 真点了いざ出陣 之后叫一下：之后这一振不再插手，直到回到部隊選択 */
+    public static void markSortied() {
+        sortied = true;
+    }
     static boolean cardUp = false;      /* 刷花卡是不是已经开出来了（只开一次） */   /* 首轮准备做过没有 */
     public static String endReason = null;
 
@@ -119,6 +126,22 @@ public final class Flower {
      */
     public static boolean step(VdCore core) {
         endReason = null;
+        busy = false;
+        /* 只有真站在部隊選択页才管这摊事：图里、过场、勝負あり 弹窗都不是我们该动的地方 */
+        Page pg = page(core);
+        if (sortied && pg == Page.TEAM) {
+            sortied = false;
+            log("已回到部隊選択（上一振打完）→ 接着排下一振");
+        }
+        if (pg != Page.TEAM) {
+            if (waitPage(core, Page.TEAM, 4, 400)) {
+                sortied = false;
+            } else {
+                busy = true;
+                log("现在不在部隊選択页（" + pg + "：" + pageDesc(core) + "）→ 这一拍不插手，等图里打完回部隊選択");
+                return true;
+            }
+        }
         if (!cardUp) {                       /* 真走到刷花这一步才开卡：先摊一轮参数，之后只留三行 */
             cardUp = true;
             VdService.cardOpen("flower", "刷花");

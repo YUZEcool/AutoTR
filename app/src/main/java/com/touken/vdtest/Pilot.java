@@ -1528,6 +1528,10 @@ public class Pilot {
                             f.recycle();
                             break;
                         }
+                        if (Flower.busy) {          /* 不在部隊選択页（多半在图里/过场）：这一拍不点出陣，接着抽帧 */
+                            f.recycle();
+                            continue;
+                        }
                     } else {
                         /* 出陣前先把六行気力读一遍：换队长开关关着也要读，卡片上要显示这一队的气力 */
                         FAT_ROW = readFatigueRow(core, cb);
@@ -1540,6 +1544,7 @@ public class Pilot {
                     }
                 }
                 if ("出陣".equals(page)) teamReady = false;
+                if ("本丸".equals(page)) Flower.sortied = false;   /* 回到本丸：刷花重新接管 */
                 if ("本丸".equals(page) && homing) {
                     homing = false;
                     dt(cb, "  ↳ 已回到本丸界面（回城耗时 " + ((System.currentTimeMillis() - homingAt) / 1000) + " 秒）");
@@ -1726,6 +1731,7 @@ public class Pilot {
                         if ("編成".equals(page)) {
                             sortieTapAt = System.currentTimeMillis();
                             armRound = true;   /* 真点了いざ出陣：回本丸时一定算一轮 */
+                            if (Flower.ON) Flower.markSortied();   /* 刷花：这一振交给出陣/战斗，别再来插手 */
                             SORTIE_CNT++;
                             dt(cb, "  ↳ 已出阵第 " + SORTIE_CNT + " 次"
                                     + (CHG_ON ? "，下次出阵" + ((SORTIE_CNT % CHG_EVERY == 0) ? "要" : "不要")
