@@ -1570,7 +1570,10 @@ public class MainActivity extends Activity {
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.HORIZONTAL);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
-        bottom.setPadding(0, dp(6), 0, dp(4));
+        /* 按钮自带落影，容器不能再裁子视图，否则影子会在底边被切平 */
+        bottom.setClipChildren(false);
+        bottom.setClipToPadding(false);
+        bottom.setPadding(0, dp(7), 0, dp(7));
 
         btnStart = new Button(this);
         btnStart.setText("开始任务");
