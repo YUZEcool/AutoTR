@@ -664,10 +664,42 @@ public final class Flower {
         int q = raw.indexOf('?');
         String num = q >= 0 ? raw.substring(0, q) : raw;
         int kiri = IreiCore.parse(num, 100);
+        /* 分子的位数按墨迹列分组数算：1 位≈15px、2 位≈33px、3 位≈43px。
+           打出 100 时两位数字那套原型容易把前两位并成一个认不出的块，只剩最后那个 0，
+           于是整格被读成 0 —— 所以三位一律按 100 处理（気力上限就是 100）。 */
+        int digits = colGroups(px, W,
+                (int) Math.round(868 * W / BW), (int) Math.round(908 * W / BW),
+                (int) Math.round(336 * H / BH), (int) Math.round(380 * H / BH));
+        if (digits >= 3) kiri = 100;
+        else if (digits > 0 && num.length() != digits && raw.indexOf('?') >= 0) kiri = -1;
         if (kiri < 0) log("  ⚠ 隊長位気力读数='" + raw + "'（距离 " + m[0] + "）→ 当读不出处理");
         int tan = tanCount(px, W, H, R_SLOT_TEAM);
         int filled = tan >= 2000 ? 1 : tan <= 500 ? 0 : -1;
         return new int[]{kiri, filled, m[0], m[1], tan};
+    }
+
+    /** 数某块区域里「数字」被切成几组：按列有没有墨迹，空隙 ≥2 列算断开 */
+    private static int colGroups(int[] px, int W, int x0, int x1, int y0, int y1) {
+        int n = 0, gap = 3, sx1 = Math.min(x1, W), sy1 = Math.min(y1, 1281);
+        boolean onPrev = false;
+        for (int x = Math.max(0, x0); x < sx1; x++) {
+            boolean on = false;
+            for (int y = Math.max(0, y0); y < sy1; y++) {
+                int p = px[y * W + x];
+                if (((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF) < 300) { on = true; break; }
+            }
+            if (on) {
+                if (!onPrev) n++;
+                gap = 0;
+            } else if (gap < 3) {
+                gap++;
+            } else {
+                onPrev = false;
+                continue;
+            }
+            onPrev = on;
+        }
+        return n;
     }
 
     private static String teamDesc(int[] tr) {
