@@ -239,6 +239,28 @@ public final class Flower {
         return true;
     }
 
+    /** 补点一次「いざ出陣!!」（第一下被过场/黑屏吞掉时用） */
+    public static void tapSortieAgain(VdCore core) {
+        tapRatio(core, SORTIE_X, SORTIE_Y);
+    }
+
+    /** 这一帧是不是基本全黑（出陣过场/加载中）：黑帧上认出来的页面一律不算数 */
+    public static boolean mostlyDark(Bitmap b) {
+        if (b == null) return false;
+        int W = b.getWidth(), H = b.getHeight();
+        long sum = 0;
+        int n = 0;
+        for (int y = H / 10; y < H * 9 / 10; y += Math.max(1, H / 40)) {
+            for (int x = W / 10; x < W * 9 / 10; x += Math.max(1, W / 40)) {
+                int p = b.getPixel(x, y);
+                int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, bl = p & 0xFF;
+                sum += (r + g + bl) / 3;
+                n++;
+            }
+        }
+        return n > 0 && sum / n < 26;
+    }
+
     /** 点了「いざ出陣!!」没进图 → 这振出不了阵：换下一振（不算刷完），返回 false 表示该收工 */
     public static boolean swapAfterBlocked(VdCore core) {
         log("这振出不了阵 → 去「部隊員入替」换下一振（不计入刷完数）");
@@ -397,6 +419,17 @@ public final class Flower {
 
     /** 队长位「入替」→ 部隊員入替 名单页：先按黑块定位按钮，点不进去再按固定点补点，每点完都回读页面 */
     private static boolean enterList(VdCore core) {
+        /* 已经在「部隊員入替」名单页：直接挑刀，别再去乱点「入替」黑块
+           （以前从「出不了阵」这条路进来时人已经在名单页，黑块扫到的是行里的黑按钮，一点就乱） */
+        if (page(core) == Page.LIST) {
+            log("  已经在「部隊員入替」名单页 → 直接按参数挑刀");
+            return true;
+        }
+        /* 不在部隊選択页（还在过场/黑屏/别的页）就先等它稳下来再说 */
+        if (!waitPage(core, Page.TEAM, 6, 400) && page(core) == Page.LIST) {
+            log("  等到稳定时已经在「部隊員入替」名单页 → 直接按参数挑刀");
+            return true;
+        }
         log("  「入替」前页面=" + page(core) + "（" + pageDesc(core) + "）");
         int[] btn = findInBtn(core);
         if (btn != null) log("  在部隊選択页找到「入替」按钮中心（" + btn[0] + "," + btn[1] + "），高 " + btn[2]);
@@ -436,12 +469,29 @@ public final class Flower {
     private static boolean pick(VdCore core) {
         if (!enterList(core)) return false;
         log("  已进部隊員入替 → 点「絞込/並び」按参数筛刀");
-        tapRatio(core, LIST_FILTER_X, LIST_FILTER_Y);
-        sleep(900);
-        if (!waitPage(core, Page.DIALOG, 6, 400)) {
-            endReason = "絞込/並び 弹窗没出来 → 停手";
+        /* 弹窗开没开，用弹窗里那颗大绿「決定」来证：名单页上没有这么一大块绿。
+           开不出来就连点 3 次，还开不出就停手，绝不在没弹窗的情况下乱点胶囊 */
+        boolean dlg = false;
+        int okGreen = 0;
+        for (int i = 0; i < 3 && !dlg; i++) {
+            tapRatio(core, LIST_FILTER_X, LIST_FILTER_Y);
+            sleep(900);
+            for (int w = 0; w < 4 && !dlg; w++) {
+                Bitmap fb = grab(core);
+                okGreen = greenCount(fb, R_OKGREEN);
+                if (fb != null) fb.recycle();
+                dlg = okGreen >= 3000;
+                if (!dlg) sleep(350);
+            }
+            if (!dlg) log("  ↳ 点了「絞込/並び」但弹窗没开（決定绿块 " + okGreen + "）→ 再点一次");
+        }
+        if (!dlg) {
+            shoot(core, "flower_no_filter_dialog");
+            endReason = "「絞込/並び」点了 3 次弹窗都没开（決定绿块 " + okGreen
+                    + "）→ 停手（已存图，请把这次的图发我）";
             return false;
         }
+        if (!waitPage(core, Page.DIALOG, 4, 300)) log("  ↳ 弹窗已开（決定绿块 " + okGreen + "），页面判定没跟上，继续按弹窗处理");
 
         /* 弹窗里每一项都点一次 + 回读确认：全灭 → 按参数点亮 → 该灭的灭掉。
            任何一项点不亮就停手报错，绝不再拿着没筛过的名单往下挑。 */

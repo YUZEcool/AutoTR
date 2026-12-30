@@ -1463,10 +1463,24 @@ public class Pilot {
                     f.recycle();
                     continue;
                 }
-                /* 刷花：上一次点了「いざ出陣!!」画面没往前走 → 这振出不了阵（重伤/被拦），
-                   不再重复点它，直接换下一振（这振不算刷完）。 */
+                /* 刷花：点了「いざ出陣!!」画面还在「編成」——第一下可能被出陣过场/黑屏吞掉，
+                   先原地补点一次；还不动才认定这振出不了阵。 */
                 if (Flower.ON && "編成".equals(page) && pageHits == 2) {
-                    dt(cb, "  ↳ 点了「いざ出陣!!」没进图（这振出不了阵）→ 换下一振");
+                    if (Flower.mostlyDark(f)) {
+                        dt(cb, "  ↳ 画面基本全黑（出陣过场/加载中）→ 这一下不算没进图，先等");
+                        f.recycle();
+                        sleep(1200);
+                        continue;
+                    }
+                    dt(cb, "  ↳ 还在「編成」页 → 补点一次「いざ出陣!!」（第一下可能被过场吞掉）");
+                    Flower.tapSortieAgain(core);
+                    sleep(1500);
+                    f.recycle();
+                    continue;
+                }
+                /* 补点后仍没进图 → 这振真的出不了阵（重伤/被拦）：换下一振，不算刷完 */
+                if (Flower.ON && "編成".equals(page) && pageHits >= 3) {
+                    dt(cb, "  ↳ 补点后仍没进图（这振出不了阵）→ 换下一振");
                     boolean ok;
                     try {
                         ok = Flower.swapAfterBlocked(core);
