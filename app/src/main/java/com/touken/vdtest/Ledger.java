@@ -1880,7 +1880,8 @@ public class Ledger {
 
         TextView t = new TextView(a);
         t.setText(title);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(44));
+        /* 卡片左上角的分区名（資源/貨幣/札/補給）字号对齐「报酬领取」页那行标题：16sp 粗体 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         t.setTypeface(null, Typeface.BOLD);
         t.setTextColor(Theme.title);
         head.addView(t);
