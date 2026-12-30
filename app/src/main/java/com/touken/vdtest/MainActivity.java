@@ -397,7 +397,7 @@ public class MainActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         box.addView(title);
 
-        box.addView(qLabel("快捷选项"));
+        box.addView(qLabel("快捷操作"));
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
