@@ -638,8 +638,44 @@ public class Realtime {
         int lockedN = 0;
         for (int i = 0; i < 14; i++) if (locked[i]) lockedN++;
         if (total > 0) {
-            cb.log("实时状态：对表 " + lockedN + "/" + total + " 行抓到减一的瞬间"
-                    + (lockedN < total ? "（其余按面板数字兜底，误差最多 1 秒内）" : "，跟游戏同一拍"));
+            cb.log("实时状态：对表 " + lockedN + "/" + total + " 行抓到减一的瞬间");
+        }
+
+        /* 5) 校验：拿算出来的目标时刻预演一次，再抓一帧跟游戏对答案。
+           这一行预演出来的数比游戏多一秒（我们慢了）或少一秒（我们快了），整行挪 ±1 秒。
+           同一个方向连着两轮都成立才动手，免得刚好卡在秒边界上来回抖。 */
+        int adjustN = 0;
+        int[] lastD = new int[14];
+        for (int pass = 0; pass < 4 && total > 0; pass++) {
+            sleep(280);
+            long tS = System.currentTimeMillis();
+            Bitmap c3 = shot(core);
+            if (c3 == null) break;
+            boolean changed = false;
+            for (int i = 0; i < 14; i++) {
+                if (zero[i] <= 0) continue;
+                int got = hmsSecs(readRowAt(c3, i));
+                if (got < 0) continue;
+                long pred = (zero[i] - tS + 999) / 1000;   /* 我们自己这一瞬会显示的数 */
+                int d = 0;
+                if (pred == got + 1) d = 1;
+                else if (pred == got - 1) d = -1;
+                if (d == 0) { lastD[i] = 0; continue; }
+                if (lastD[i] == d) {
+                    zero[i] -= d * 1000L;                 /* 多一秒就往前挪，少一秒就往后挪 */
+                    lastD[i] = 0;
+                    adjustN++;
+                    changed = true;
+                } else {
+                    lastD[i] = d;
+                }
+            }
+            c3.recycle();
+            if (!changed) break;
+        }
+        if (total > 0) {
+            cb.log("实时状态：跟游戏对答案 " + (adjustN == 0 ? "一次就对齐（没有偏一秒的行）"
+                    : "修正 " + adjustN + " 行（偏一秒的行已挪回）"));
         }
 
         StringBuilder lg = new StringBuilder("实时状态：读得 ");
