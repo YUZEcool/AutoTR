@@ -3132,7 +3132,7 @@ public class MainActivity extends Activity {
         /* 卡：刀剑种类（刀种，多选；全勾=不筛选） */
         LinearLayout cType = subCard();
         cType.addView(cardTitle("刀剑种类"));
-        cType.addView(pillGroup(
+        cType.addView(pillColumns(
                 new String[]{"短刀", "脇差", "打刀", "太刀", "大太刀", "薙刀", "槍", "剣"},
                 new String[]{"flo_tp0", "flo_tp1", "flo_tp2", "flo_tp3",
                         "flo_tp4", "flo_tp5", "flo_tp6", "flo_tp7"}, true, 3));
@@ -3170,54 +3170,88 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 胶囊勾选组：字在胶囊里，选中=实心；同一组至少留一个，防止看着像只读 */
+    /** 造一颗胶囊：固定尺寸、单行不换行，字居中 */
+    private TextView makePill(final String name, final String key, final boolean def,
+                              final java.util.List<TextView> pills) {
+        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        final TextView pill = new TextView(this);
+        pill.setText(name);
+        pill.setTextSize(12);
+        pill.setSingleLine(true);
+        pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(6), 0, dp(6), 0);
+        pill.setLayoutParams(new LinearLayout.LayoutParams(dp(58), dp(30)));
+        boolean on = sp.getBoolean(key, def);
+        pill.setSelected(on);
+        paintPill(pill, on);
+        pills.add(pill);
+        pill.setOnClickListener(v -> {
+            boolean cur = pill.isSelected();
+            if (cur) {
+                int cnt = 0;
+                for (TextView t : pills) if (t.isSelected()) cnt++;
+                if (cnt <= 1) {
+                    toast("这组至少要留一个：点一下别的再取消这项");
+                    return;
+                }
+            }
+            boolean n = !cur;
+            pill.setSelected(n);
+            paintPill(pill, n);
+            sp.edit().putBoolean(key, n).apply();
+        });
+        return pill;
+    }
+
+    /** 胶囊横排一行（两三颗的时候用） */
     private LinearLayout pillGroup(final String[] names, final String[] keys,
                                    final boolean def, final int perRow) {
-        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
-        final java.util.List<TextView> pills = new java.util.ArrayList<>();
-
+        final java.util.List<TextView> all = new java.util.ArrayList<>();
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(0, dp(2), 0, dp(2));
-
         LinearLayout row = null;
         for (int i = 0; i < names.length; i++) {
             if (i % perRow == 0) {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setPadding(0, dp(3), 0, dp(3));
+                row.setPadding(0, dp(3), 0, dp(2));
                 wrap.addView(row);
             }
-            final String key = keys[i];
-            final TextView pill = new TextView(this);
-            pill.setText(names[i]);
-            pill.setTextSize(12);
-            pill.setGravity(Gravity.CENTER);
-            pill.setPadding(dp(12), dp(6), dp(12), dp(6));
-            boolean on = sp.getBoolean(key, def);
-            pill.setSelected(on);
-            paintPill(pill, on);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            TextView pill = makePill(names[i], keys[i], def, all);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) pill.getLayoutParams();
             lp.setMargins(0, 0, dp(8), 0);
             pill.setLayoutParams(lp);
-            pills.add(pill);
-            pill.setOnClickListener(v -> {
-                boolean cur = pill.isSelected();
-                if (cur) {
-                    int cnt = 0;
-                    for (TextView t : pills) if (t.isSelected()) cnt++;
-                    if (cnt <= 1) {
-                        toast("这组至少要留一个：点一下别的再取消这项");
-                        return;
-                    }
-                }
-                boolean n = !cur;
-                pill.setSelected(n);
-                paintPill(pill, n);
-                sp.edit().putBoolean(key, n).apply();
-            });
             row.addView(pill);
+        }
+        return wrap;
+    }
+
+    /** 胶囊按列竖排（项多时用，避免横向挤到换行）：先填满第一列再填第二列 */
+    private LinearLayout pillColumns(final String[] names, final String[] keys,
+                                     final boolean def, final int cols) {
+        final java.util.List<TextView> all = new java.util.ArrayList<>();
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setPadding(0, dp(2), 0, dp(2));
+        int per = (names.length + cols - 1) / cols;
+        for (int c = 0; c < cols; c++) {
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.setMargins(0, 0, dp(8), 0);
+            col.setLayoutParams(clp);
+            for (int r = 0; r < per; r++) {
+                int i = c * per + r;
+                if (i >= names.length) break;
+                TextView pill = makePill(names[i], keys[i], def, all);
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) pill.getLayoutParams();
+                lp.setMargins(0, 0, 0, dp(6));
+                pill.setLayoutParams(lp);
+                col.addView(pill);
+            }
+            wrap.addView(col);
         }
         return wrap;
     }
