@@ -5065,7 +5065,6 @@ public class MainActivity extends Activity {
             VdService.logS(wasRunning ? "已点停止：驾驶循环停止中" : "已取消启动：启动过程作废");
             paintChip("已停止", C_BAD);
             paintStartBtn();
-            pulseStartButton();
             if (wasRunning && getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(Q_KILL_ON_END, true)) {
                 runBg(() -> {
                     try {
@@ -5085,7 +5084,6 @@ public class MainActivity extends Activity {
         everStarted = true;
         paintChip("启动中", C_WARN);
         paintStartBtn();
-        pulseStartButton();
         ui.post(() -> switchMain(3));   /* 自动跳到日志页，能直接看运行情况 */
         VdService.logS("开始任务：按钮已切到「停止任务」（加载中也能点它取消）");
 
@@ -5260,28 +5258,14 @@ public class MainActivity extends Activity {
                 .start();
     }
 
-    /** 开始/停止切换时的短动画：轻微缩一下再弹回，配合淡入 */
-    private void pulseStartButton() {
-        if (btnStart == null) return;
-        btnStart.animate().cancel();
-        btnStart.setScaleX(0.93f);
-        btnStart.setScaleY(0.93f);
-        btnStart.setAlpha(0.55f);
-        btnStart.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                .setDuration(190)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                .start();
-    }
-
     /** 本次打开 App 后是否真正点过「开始任务」，没点过就显示「待机中」而不是「已停止」 */
     private boolean everStarted = false;
 
     private void refreshRuntime() {
         boolean active = Pilot.running || starting;
-        if (active != lastRunning) {
-            lastRunning = active;
-            pulseStartButton();
-        }
+        /* 开始/停止切换不再做任何缩放弹动：上一次的「抖两下」就是这里和 togglePilot
+           各自弹了一次，同一帧里被取消重放，看上去缩了两下 */
+        lastRunning = active;
         if (Pilot.running) paintChip("运行中", C_OK);
         else if (starting) paintChip("启动中", C_WARN);
         else if (everStarted) paintChip("已停止", C_BAD);
