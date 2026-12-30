@@ -3132,10 +3132,10 @@ public class MainActivity extends Activity {
         /* 卡：刀剑种类（刀种，多选；全勾=不筛选） */
         LinearLayout cType = subCard();
         cType.addView(cardTitle("刀剑种类"));
-        cType.addView(pillColumns(
-                new String[]{"短刀", "脇差", "打刀", "太刀", "薙刀", "大太刀", "槍", "剣"},
+        cType.addView(pillRows(
+                new String[]{"短刀", "脇差", "打刀", "太刀", "大太刀", "槍", "薙刀", "剣"},
                 new String[]{"flo_tp0", "flo_tp1", "flo_tp2", "flo_tp3",
-                        "flo_tp5", "flo_tp4", "flo_tp6", "flo_tp7"}, true, 3));
+                        "flo_tp4", "flo_tp5", "flo_tp6", "flo_tp7"}, true, 3));
         p.addView(cType);
 
         /* 卡：刷几把刀（1–100，不能填 0，没有「全刷完」） */
@@ -3227,33 +3227,45 @@ public class MainActivity extends Activity {
         return wrap;
     }
 
-    /** 胶囊按列竖排（项多时用，避免横向挤到换行）：先填满第一列再填第二列 */
-    private LinearLayout pillColumns(final String[] names, final String[] keys,
-                                     final boolean def, final int cols) {
+    /** 胶囊按行横排（游戏刀种顺序）：每行 cols 个，格宽等分，胶囊在格里撑满 */
+    private LinearLayout pillRows(final String[] names, final String[] keys,
+                                  final boolean def, final int cols) {
         final java.util.List<TextView> all = new java.util.ArrayList<>();
         LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(0, dp(2), 0, dp(2));
-        int per = (names.length + cols - 1) / cols;
-        for (int c = 0; c < cols; c++) {
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            /* 列宽按权重等分，胶囊在列里撑满：不管机型多宽都不会被裁到 */
+
+        LinearLayout row = null;
+        for (int i = 0; i < names.length; i++) {
+            int c = i % cols;
+            if (c == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setPadding(0, dp(2), 0, dp(2));
+                wrap.addView(row);
+            }
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             clp.setMargins(0, 0, c == cols - 1 ? 0 : dp(6), 0);
-            col.setLayoutParams(clp);
-            for (int r = 0; r < per; r++) {
-                int i = c * per + r;
-                if (i >= names.length) break;
-                TextView pill = makePill(names[i], keys[i], i == 0, all);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, dp(28));
-                lp.setMargins(0, 0, 0, dp(5));
-                pill.setLayoutParams(lp);
-                col.addView(pill);
+            cell.setLayoutParams(clp);
+            TextView pill = makePill(names[i], keys[i], i == 0, all);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(28));
+            pill.setLayoutParams(lp);
+            cell.addView(pill);
+            row.addView(cell);
+            /* 这一行最后不满格时，补空位保持宽度一致 */
+            if (c == cols - 1 || i == names.length - 1) {
+                int filled = (i - (i / cols) * cols) + 1;
+                for (int k = filled; k < cols; k++) {
+                    LinearLayout blank = new LinearLayout(this);
+                    blank.setLayoutParams(new LinearLayout.LayoutParams(0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                    row.addView(blank);
+                }
             }
-            wrap.addView(col);
         }
         return wrap;
     }
