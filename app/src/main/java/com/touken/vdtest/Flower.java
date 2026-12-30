@@ -41,7 +41,8 @@ public final class Flower {
     static final java.util.Set<String> GRAY = new java.util.HashSet<>();
     static int graySkipped = 0;
     static int grayShots = 0;   /* 「決定灰」存图张数上限，免得一张张堆满 */
-    public static boolean prepped = false;   /* 首轮准备做过没有 */
+    public static boolean prepped = false;
+    static boolean cardUp = false;      /* 刷花卡是不是已经开出来了（只开一次） */   /* 首轮准备做过没有 */
     public static String endReason = null;
 
     private Flower() {
@@ -80,6 +81,16 @@ public final class Flower {
     private static final double F_EQ_ON_X = 575 / BW, F_EQ_ON_Y = 939 / BH;    /* 刀装装備 */
     private static final double F_EQ_OFF_X = 1815 / BW, F_EQ_OFF_Y = 939 / BH; /* 未装備 */
 
+    /* 弹窗里每颗胶囊的状态：选中会被整颗填成黄绿色，没选是灰的。
+       点完必须回读确认 —— 弹窗没开、点歪了都靠这个当场发现（v0.563 就是没回读才翻车的）。 */
+    private static final double[][] F_PILL = {
+            {577 / BW, 403 / BH}, {887 / BW, 403 / BH}, {1197 / BW, 403 / BH}, {1507 / BW, 403 / BH},
+            {1817 / BW, 403 / BH}, {577 / BW, 537 / BH}, {887 / BW, 537 / BH}, {1197 / BW, 537 / BH},
+            {576 / BW, 803 / BH}, {886 / BW, 803 / BH},
+            {575 / BW, 939 / BH}, {1815 / BW, 939 / BH}};
+    private static final int PI_INIT = 8, PI_KAI = 9, PI_EQ_ON = 10, PI_EQ_OFF = 11;
+    private static final int PILL_ON = 3000, PILL_OFF = 500;
+
     /* 装備変更页 */
     private static final double EQ_OMAKASE_X = 1346 / BW, EQ_OMAKASE_Y = 170 / BH;  /* 刀装おまかせ */
     private static final double EQ_BACK_X = 270 / BW, EQ_BACK_Y = 49 / BH;          /* 左上返回 */
@@ -106,6 +117,17 @@ public final class Flower {
      */
     public static boolean step(VdCore core) {
         endReason = null;
+        if (!cardUp) {                       /* 真走到刷花这一步才开卡：先摊一轮参数，之后只留三行 */
+            cardUp = true;
+            VdService.cardOpen("flower", "刷花");
+            VdService.cardLine("flower", "出陣固定 1-1（過去 → 时代第一张 → 地図第一张）");
+            VdService.cardLine("flower", "部队 第 " + (TEAM + 1) + " 队"
+                    + " · 刀种 " + tpText() + " · 极化 " + polText());
+            VdService.cardLine("flower", "刀装 " + eqText() + " · 刀剑等级 ≥ " + LV + " · 気力 ≥ " + KR);
+            VdService.cardLine("flower", "目标刷 " + COUNT + " 振（按刷完的振数计）· 手动停或名单到底就收工");
+            live();
+            sleep(900);                      /* 让参数露一下脸 */
+        }
         live();
         if (!prepped) {
             prep(core);
@@ -113,6 +135,13 @@ public final class Flower {
         int[] tr = readTeam(core);
         log("隊長位复核：" + teamDesc(tr));
 
+        if (tr[0] < 0) {                       /* 先重读两拍：刚切页/刚换视图时抓到的可能是过渡帧 */
+            for (int i = 0; i < 2 && tr[0] < 0; i++) {
+                sleep(600);
+                tr = readTeam(core);
+                log("  隊長位再读一次：" + teamDesc(tr));
+            }
+        }
         if (tr[0] < 0) {
             log("隊長位读不到気力（空位或半行）→ 去「部隊員入替」挑一振");
             if (!pick(core)) return false;
@@ -209,6 +238,65 @@ public final class Flower {
         prepped = true;
     }
 
+    static String lastPillFail = "-";
+
+    /** 一次抓帧把 12 颗胶囊的黄绿像素都数出来（选中≈17000，没选≈0） */
+    private static int[] pillCounts(VdCore core) {
+        Bitmap b = core.snapshot();
+        if (b == null) return null;
+        int W = b.getWidth(), H = b.getHeight();
+        int[] px = new int[W * H];
+        b.getPixels(px, 0, W, 0, 0, W, H);
+        b.recycle();
+        int hw = (int) Math.round(115 * W / BW), hh = (int) Math.round(55 * H / BH);
+        int[] out = new int[F_PILL.length];
+        for (int i = 0; i < F_PILL.length; i++) {
+            int cx = (int) Math.round(F_PILL[i][0] * W), cy = (int) Math.round(F_PILL[i][1] * H);
+            int n = 0;
+            for (int y = Math.max(0, cy - hh); y < Math.min(H, cy + hh); y++) {
+                for (int x = Math.max(0, cx - hw); x < Math.min(W, cx + hw); x++) {
+                    int p = px[y * W + x];
+                    int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                    if (gg - rr > 25 && gg - bb > 25 && gg > 100) n++;
+                }
+            }
+            out[i] = n;
+        }
+        return out;
+    }
+
+    /** 把弹窗第 idx 项弄成想要的状态（亮/灭），点完回读确认，最多试 3 次 */
+    private static boolean setPill(VdCore core, int idx, boolean want, String name) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            int[] c = pillCounts(core);
+            if (c == null) { sleep(300); continue; }
+            boolean now = c[idx] >= PILL_ON;
+            if (now == want) return true;
+            if (attempt > 0) log("  ↳「" + name + "」状态不对（绿像素 " + c[idx] + "）→ 再点一次");
+            tapRatio(core, F_PILL[idx][0], F_PILL[idx][1]);
+            sleep(500);
+        }
+        int[] c = pillCounts(core);
+        boolean now = c != null && c[idx] >= PILL_ON;
+        if (now == want) return true;
+        lastPillFail = name + (want ? " 该亮却一直是灭的" : " 该灭却一直是亮的")
+                + "（绿像素 " + (c == null ? -1 : c[idx]) + "）";
+        log("  ⚠ " + lastPillFail);
+        return false;
+    }
+
+    /** 出事存一屏图，方便事后核对 */
+    private static void shoot(VdCore core, String tag) {
+        try {
+            Bitmap b = core.snapshot();
+            if (b == null) return;
+            String p = core.saveFrame(b, tag + "_"
+                    + new SimpleDateFormat("MMdd_HHmmss", Locale.US).format(new Date()));
+            b.recycle();
+            log("  ↳ 已存图：" + p);
+        } catch (Throwable ignored) { }
+    }
+
     private static void tab(VdCore core, int idx) {
         tapRatio(core, TAB_X[Math.max(0, Math.min(4, idx))], TAB_Y);
     }
@@ -231,20 +319,26 @@ public final class Flower {
             return false;
         }
 
+        /* 弹窗里每一项都点一次 + 回读确认：全灭 → 按参数点亮 → 该灭的灭掉。
+           任何一项点不亮就停手报错，绝不再拿着没筛过的名单往下挑。 */
         tapRatio(core, F_CLEAR_X, F_CLEAR_Y);
-        sleep(300);
+        sleep(500);
         boolean[] tp = {TP0, TP1, TP2, TP3, TP4, TP5, TP6, TP7};
+        boolean okPick = true;
+        for (int i = 0; i < 8 && okPick; i++) okPick = setPill(core, i, tp[i], tpName(i));
+        if (okPick) okPick = setPill(core, PI_INIT, POL_INIT, "初");
+        if (okPick) okPick = setPill(core, PI_KAI, POL_KAI, "極");
+        if (okPick) okPick = setPill(core, PI_EQ_ON, EQ_EQUIP && !EQ_UNEQ, "装備");
+        if (okPick) okPick = setPill(core, PI_EQ_OFF, EQ_UNEQ && !EQ_EQUIP, "未装備");
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < 8; i++) {
-            if (!tp[i]) continue;
-            tapRatio(core, F_TP[i][0], F_TP[i][1]);
-            sb.append(sb.length() == 0 ? "" : "/").append(tpName(i));
-            sleep(200);
+        for (int i = 0; i < 8; i++) if (tp[i]) sb.append(sb.length() == 0 ? "" : "/").append(tpName(i));
+        if (!okPick) {
+            shoot(core, "flower_filter_fail");
+            endReason = "絞込弹窗里有一项点不亮（" + lastPillFail + "）→ 停手，没有硬着头皮挑";
+            return false;
         }
-        if (POL_INIT) { tapRatio(core, F_INIT_X, F_INIT_Y); sleep(200); }
-        if (POL_KAI) { tapRatio(core, F_KAI_X, F_KAI_Y); sleep(200); }
-        if (EQ_EQUIP && !EQ_UNEQ) { tapRatio(core, F_EQ_ON_X, F_EQ_ON_Y); sleep(200); }
-        else if (EQ_UNEQ && !EQ_EQUIP) { tapRatio(core, F_EQ_OFF_X, F_EQ_OFF_Y); sleep(200); }
+        log("  絞込已点亮并回读确认：刀种 " + (sb.length() == 0 ? "不限" : sb)
+                + "，极化 " + polText() + "，刀装 " + eqText());
         log("  絞込条件：刀种 " + (sb.length() == 0 ? "不限" : sb)
                 + "，极化 " + (POL_KAI && !POL_INIT ? "極" : POL_INIT && !POL_KAI ? "初" : "不限")
                 + "，刀装 " + (EQ_EQUIP && !EQ_UNEQ ? "装備" : EQ_UNEQ && !EQ_EQUIP ? "未装備" : "不限")
@@ -271,14 +365,23 @@ public final class Flower {
                 arrived = true;
                 break;
             }
-            if (page(core) == Page.LIST) {
+            /* 页面判不准时先多等几拍：点在按钮边缘、或界面在过场，4 秒不够看 */
+            Page now = page(core);
+            for (int w = 0; w < 3 && now == Page.UNKNOWN; w++) {
+                sleep(800);
+                now = page(core);
+            }
+            if (now == Page.LIST) {
                 /* 点下去没反应：多半是这振的「決定」也是灰的（只是颜色判不准），把它记成跳过 */
                 if (tappedPrint != null) GRAY.add(tappedPrint);
                 graySkipped++;
                 log("  ⚠「決定」点了没反应（这振也点不动，记成跳过）→ 回名单再找下一振");
                 continue;
             }
-            endReason = "名单页点了「決定」后既没回部隊選択、也不在名单页 → 停手（请把这次的图发我）";
+            if (now == Page.TEAM) { arrived = true; break; }
+            shoot(core, "flower_after_decide_" + now);
+            endReason = "名单页点了「決定」后既没回部隊選択、也不在名单页（当前判成 " + now
+                    + "）→ 停手（图已存，请把这次的图发我）";
             return false;
         }
         if (!arrived) {
@@ -339,7 +442,8 @@ public final class Flower {
                             + graySkipped + " 振）");
                     continue;
                 }
-                if (r.lv >= 0 && r.lv < LV) continue;                  /* 等级不够 */
+                if (r.lv < 0) continue;                                /* 等级读不出：不猜，跳过 */
+                if (r.lv < LV) continue;                               /* 等级不够 */
                 if (KR > 0 && r.kiri >= KR) continue;                  /* 気力已经到设定值：这振不用刷了，别浪费轮次 */
                 if (EQ_EQUIP && !EQ_UNEQ && r.filled != 1) continue;    /* 要求装備 */
                 if (EQ_UNEQ && !EQ_EQUIP && r.filled != 0) continue;    /* 要求未装備 */
@@ -592,5 +696,26 @@ public final class Flower {
         String t = "目标 " + COUNT + " 振，完成 " + done + " 振";
         VdService.cardLive("flower", t);
         VdService.notifySub(t);
+    }
+
+    static String tpText() {
+        boolean[] tp = {TP0, TP1, TP2, TP3, TP4, TP5, TP6, TP7};
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 8; i++) if (tp[i]) sb.append(sb.length() == 0 ? "" : "/").append(tpName(i));
+        return sb.length() == 0 ? "不限" : sb.toString();
+    }
+
+    static String polText() {
+        if (POL_INIT && POL_KAI) return "初＋極";
+        if (POL_INIT) return "初";
+        if (POL_KAI) return "極";
+        return "不限";
+    }
+
+    static String eqText() {
+        if (EQ_EQUIP && EQ_UNEQ) return "不限";
+        if (EQ_EQUIP) return "装備";
+        if (EQ_UNEQ) return "未装備";
+        return "不限";
     }
 }

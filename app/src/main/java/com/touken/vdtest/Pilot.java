@@ -494,24 +494,18 @@ public class Pilot {
                     + "刷 " + Flower.COUNT + " 把刀、刀剑等级 ≥ " + Flower.LV + "、気力 ≥ " + Flower.KR
                     + "、刀种 " + flowerTpText() + "、极化 " + flowerPolText()
                     + "、刀装 " + flowerEqText() + "（刷花模块独占本次任务，其余页本次不跑）");
-            /* 前台卡：先把这一轮的参数摊出来（一段），跑起来之后固定三行
-               第一行「刷花 · 运行中」/ 第二行「目标 N 振，完成 n 振」/ 第三行 动态日志 */
-            VdService.cardOpen("flower", "刷花");
-            VdService.cardLine("flower", "出陣固定 1-1（過去 → 时代第一张 → 地図第一张）");
-            VdService.cardLine("flower", "部队 第 " + (Flower.TEAM + 1) + " 队"
-                    + " · 刀种 " + flowerTpText() + " · 极化 " + flowerPolText());
-            VdService.cardLine("flower", "刀装 " + flowerEqText() + " · 刀剑等级 ≥ " + Flower.LV
-                    + " · 気力 ≥ " + Flower.KR);
-            VdService.cardLine("flower", "目标刷 " + Flower.COUNT + " 振（按刷完的振数计）· 手动停或名单到底就收工");
-            VdService.cardLine("flower", "首轮先做一次：切部队页签 → 刀装视图 → 部隊解散 → 挑第一振");
-            VdService.cardLive("flower", "目标 " + Flower.COUNT + " 振，完成 0 振");
-            VdService.notifySub("目标 " + Flower.COUNT + " 振，完成 0 振");
+            /* 刷花卡不在这里开：等真的进到刷花那一步（部隊選択页）才开，
+               免得唤醒来还没走到刷花，卡上就先挂着刷花的参数 */
         }
         String[] pg = PG_NAME;
         StringBuilder ck = new StringBuilder();
         for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
-        dt(cb, "勾选页：" + (ck.length() == 0 ? "一个都没勾" : ck.toString())
-                + (CHK[1] ? "" : "　→ 没勾「部队出阵」：只跑本丸级任务，做完就停"));
+        if (Flower.ON) {
+            dt(cb, "勾选页：开始唤醒 / 一振刷花　→　刷花独占本次任务，其它页一律不跑");
+        } else {
+            dt(cb, "勾选页：" + (ck.length() == 0 ? "一个都没勾" : ck.toString())
+                    + (CHK[1] ? "" : "　→ 没勾「部队出阵」：只跑本丸级任务，做完就停"));
+        }
 
         /* 执行顺序 = 界面列表拖拽出来的顺序（pages_<配置号>），不是代码里写死的顺序。
            只在「勾了」且「有执行器」的页里排；现在有执行器的只有部队出阵，其余页会在日志里标成跳过。 */
@@ -544,24 +538,29 @@ public class Pilot {
             ho.append(pg[idx]).append("（第 ").append(taskIndexInPlan(idx)).append(" 项）");
         }
         dt(cb, ho.length() == 0 ? "执行顺序：无" : (ho + "　｜　一项做完自动接着下一项"));
-        dt(cb, "本次执行计划：" + (pl.length() == 0 ? "无（没有可执行的页）" : pl.toString())
+        dt(cb, "本次执行计划：" + (Flower.ON ? "一振刷花" : pl.length() == 0 ? "无（没有可执行的页）" : pl.toString())
                 + (pre.length() == 0 ? "" : "　｜　前置步骤：" + pre)
                 + (skip.length() == 0 ? "" : "　｜　勾了但还没做执行器、本次跳过：" + skip));
-        dt(cb, "本次流程顺序：归位（不管在哪一屏 → 右上角目録 → 出陣）→ 合戦場 → 過去/異去 → 时代卡 → 決定 → 地域卡"
-                + " → 部隊選択 → 编成（换队长）→ いざ出陣 → 行軍 → 陣形選択 → 战斗 → 回城 → 轮间休息");
-        dt(cb, "作战目标：出阵区域「" + (MODE == 1 ? "異去" : "過去") + "」／时代第 " + (ERA + 1)
-                + " 张卡 / 地图第 " + (MAP + 1) + " 张卡 / 部队第 " + (TEAM + 1) + " 队"
-                + "（设置里读到的原始值 era=" + ERA_RAW + "、map=" + MAP_RAW + "）"
-                + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
-        dt(cb, CHG_ON
-                ? "换队长：出阵前按気力换（每 " + CHG_EVERY + " 次出阵换一次，第 1 次出阵必换）"
-                : "换队长：开关关着，出阵前不做这一步");
-        dt(cb, "流程：轮数按「回到本丸」算，每轮打满 " + PT_GOAL + " 个战斗点就点本丸へ帰城；"
-                + (LOOP_TIMES == 0 ? "一直循环到你点停止" : "循环 " + LOOP_TIMES + " 轮")
-                + (ROUND_REST > 0 ? "，轮间休息 " + ROUND_REST + " 秒" : ""));
-        dt(cb, KASOU == 0
-                ? "刀装不全警告：照常出阵 → 点右边那颗 (1639,911)"
-                : "刀装不全警告：取消并暂停 → 点左边那颗 (1129,912) 后停机");
+        if (!Flower.ON) {
+            dt(cb, "本次流程顺序：归位（不管在哪一屏 → 右上角目録 → 出陣）→ 合戦場 → 過去/異去 → 时代卡 → 決定 → 地域卡"
+                    + " → 部隊選択 → 编成（换队长）→ いざ出陣 → 行軍 → 陣形選択 → 战斗 → 回城 → 轮间休息");
+            dt(cb, "作战目标：出阵区域「" + (MODE == 1 ? "異去" : "過去") + "」／时代第 " + (ERA + 1)
+                    + " 张卡 / 地图第 " + (MAP + 1) + " 张卡 / 部队第 " + (TEAM + 1) + " 队"
+                    + "（设置里读到的原始值 era=" + ERA_RAW + "、map=" + MAP_RAW + "）"
+                    + "（在 App 界面「作战目标」里改，改完重开自动驾驶才生效）");
+            dt(cb, CHG_ON
+                    ? "换队长：出阵前按気力换（每 " + CHG_EVERY + " 次出阵换一次，第 1 次出阵必换）"
+                    : "换队长：开关关着，出阵前不做这一步");
+            dt(cb, "流程：轮数按「回到本丸」算，每轮打满 " + PT_GOAL + " 个战斗点就点本丸へ帰城；"
+                    + (LOOP_TIMES == 0 ? "一直循环到你点停止" : "循环 " + LOOP_TIMES + " 轮")
+                    + (ROUND_REST > 0 ? "，轮间休息 " + ROUND_REST + " 秒" : ""));
+            dt(cb, KASOU == 0
+                    ? "刀装不全警告：照常出阵 → 点右边那颗 (1639,911)"
+                    : "刀装不全警告：取消并暂停 → 点左边那颗 (1129,912) 后停机");
+        } else {
+            dt(cb, "本次流程顺序：唤起到本丸 → 出陣（固定 1-1）→ 部隊選択 → 首轮编队准备（页签/刀装视图/部隊解散）"
+                    + " → 挑刀（絞込 + 名前门）→ 刀装おまかせ → いざ出陣 → 行軍 → 战斗 → 回本丸 → 下一振");
+        }
         dt(cb, TAP_AUTO
                 ? "战斗连点：开，每 " + TAP_GAP_MS + " 毫秒点屏幕底部一次（把演出推过去）"
                 : "战斗连点：关，战斗动画只等不点");
