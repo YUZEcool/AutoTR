@@ -4811,7 +4811,6 @@ public class MainActivity extends Activity {
         bgRow.setOrientation(LinearLayout.HORIZONTAL);
         bgRow.setGravity(Gravity.CENTER_VERTICAL);
         bgRow.setPadding(0, 0, 0, dp(2));
-        bgRow.setClickable(true);
         TextView bgT = rowTitle("运行模式");
         bgRow.addView(bgT, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -4842,11 +4841,7 @@ public class MainActivity extends Activity {
         bgD.setPadding(0, dp(3), 0, 0);
         card4.addView(bgD);
 
-        /* 标题、说明、整行点哪都能切 */
-        View.OnClickListener flip = v -> bgSw.setChecked(!bgSw.isChecked());
-        bgRow.setOnClickListener(flip);
-        bgT.setOnClickListener(flip);
-        bgD.setOnClickListener(flip);
+        /* 只有开关本身能切，点标题或说明不动它 */
         c.addView(card4);
 
         TextView g2 = new TextView(this);
