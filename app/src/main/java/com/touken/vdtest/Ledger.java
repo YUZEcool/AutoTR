@@ -1836,34 +1836,37 @@ public class Ledger {
         sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), v0, sb.length(),
                 Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         t.setText(sb);
-        /* 字号对齐「报酬领取」页那行标题（16sp，这一行不跟着降）；名字长、Lv 三位时会放不下，
-           真放不下就自动降一档到 15sp，保证整排始终一行显示不折行 */
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        /* 字号 14sp；这一行后面还有眼睛、修改、刷新，绝不能加权重去抢宽度，
+           否则「審神者 名字 Lv」的尾巴（Lv）会被裁掉。
+           排版完成后按整排实测宽度逐档缩字（14→10），保证整行内容完整显示 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         t.setSingleLine(true);
-        /* 按自然宽度排，绝不加权重去抢剩余宽度：这一行后面还有眼睛、修改、刷新，
-           抢宽度会把「審神者 名字 Lv」的尾巴（Lv）裁掉。
-           真放不下时按整排实测宽度逐档缩，缩到装得下为止（16→11） */
         row.addView(t);
-        t.post(() -> {
-            try {
-                int avail = row.getWidth();
-                if (avail <= 0) return;
-                float size = 16f;
-                while (size > 11f) {
-                    float need = android.text.Layout.getDesiredWidth(t.getText(), t.getPaint());
-                    int others = 0;
-                    for (int i = 0; i < row.getChildCount(); i++) {
-                        View c = row.getChildAt(i);
-                        if (c == t || c.getVisibility() != View.VISIBLE) continue;
-                        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) c.getLayoutParams();
-                        others += c.getMeasuredWidth() + p.leftMargin + p.rightMargin;
+        final boolean[] fitted = {false};
+        t.addOnLayoutChangeListener((v, l, top, r, bt, ol, ot, or, ob) -> {
+            if (fitted[0]) return;
+            fitted[0] = true;
+            row.post(() -> {
+                try {
+                    int avail = row.getWidth();
+                    if (avail <= 0) { fitted[0] = false; return; }
+                    float size = 14f;
+                    while (size > 10f) {
+                        float need = android.text.Layout.getDesiredWidth(t.getText(), t.getPaint());
+                        int others = 0;
+                        for (int i = 0; i < row.getChildCount(); i++) {
+                            View c = row.getChildAt(i);
+                            if (c == t || c.getVisibility() != View.VISIBLE) continue;
+                            LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) c.getLayoutParams();
+                            others += c.getMeasuredWidth() + p.leftMargin + p.rightMargin;
+                        }
+                        if (others + need <= avail) break;
+                        size -= 1f;
+                        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+                        t.requestLayout();
                     }
-                    if (others + need <= avail) break;
-                    size -= 1f;
-                    t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
-                    t.requestLayout();
-                }
-            } catch (Throwable ignored) {}
+                } catch (Throwable ignored) {}
+            });
         });
 
         View eye = new EyeView(a);
