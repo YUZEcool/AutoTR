@@ -951,12 +951,18 @@ public class Realtime {
         final SharedPreferences sp = act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
 
         /* 一整行：标题 16 加粗 + 右侧「上次刷新时刻」11 + 末尾刷新小按钮；
-           三者同一行不换行，按钮点下去只变暗不可点，文字不变，行高就不会跳 */
+           标题按自己宽度、绝不被挤到换行，中间用弹性空格顶开，
+           按钮点下去只变暗不可点、文字不变，行高就不会跳 */
         LinearLayout titleRow = new LinearLayout(act);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(tx("实时状态", FS_TITLE, Theme.c(0xFF27272A), true),
-                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView head = tx("实时状态", FS_TITLE, Theme.c(0xFF27272A), true);
+        head.setSingleLine(true);
+        head.setMaxLines(1);
+        titleRow.addView(head, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        titleRow.addView(new android.view.View(act), new LinearLayout.LayoutParams(
+                0, 1, 1f));
 
         TextView stamp = tx(tsText(), FS_SUB, Theme.disabled, false);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
