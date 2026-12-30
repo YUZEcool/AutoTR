@@ -313,21 +313,12 @@ public final class Flower {
                 int decY = r.y - (int) Math.round(DEC_OFF_Y * H / 1280f);
                 if (decY < 0.16 * H || decY > 0.93 * H) continue;      /* 贴顶/贴底的行不点，等滑动 */
                 if (r.kiri < 0) continue;                              /* 気力读不出：跳过这振，不猜 */
-                /* 第一道：左侧竖排标签。有字就说明这振已经编在某个部队（一ノX / 三ノ二 / 五ノ一…），
-                   别的部队的一律挑不走（不动别人的队）；本部队（TEAM+1）的行照常按下面的按钮/参数再判 */
-                if (r.teamNo == -9 || (r.teamNo > 0 && r.teamNo != TEAM + 1)) {
-                    String key = "T" + finger(r);
-                    String where = r.teamNo > 0 ? ("部隊" + cn(r.teamNo) + " 里") : "某个部队里";
-                    String state = r.canPick == 0 ? "（那支部队在遠征/内番，按钮也是灰的）"
-                            : r.canPick == 1 ? "（待机中）" : "";
-                    if (GRAY.add(key)) graySkipped++;
-                    log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力 " + r.kiri + "、Lv " + r.lv
-                            + " 左侧标签有「" + (r.teamNo > 0 ? cn(r.teamNo) + "ノ…" : "部队号") + "」，已在 "
-                            + where + state + "→ 跳过（本次已跳过 " + graySkipped + " 振）");
-                    continue;
-                }
+                /* 左侧竖排标签只用来“说明这振在哪支部队”，挑不挑得动看按钮：
+                   标签是别的部队但「決定」是红的（那支部队遠征已结束、待机）→ 照样可以挑；
+                   「決定」灰 = 那支部队还在遠征/内番（或本部队队长位）→ 跳过 */
                 if (r.teamNo == -2) continue;                          /* 标签格没进画面：判不准，不点 */
-                if (r.canPick == 0) {                                  /* 第二道交叉验证：決定是灰的，点了也白点 */
+                if (r.teamNo > 0 && r.canPick != 1) continue;           /* 带标签的行只认红的按钮，判不准就不冒险 */
+                if (r.canPick == 0) {                                  /* 标签空、但按钮是灰的：也点不动 */
                     String key = finger(r);
                     if (GRAY.add(key)) {
                         graySkipped++;
@@ -344,7 +335,7 @@ public final class Flower {
                         }
                     }
                     log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力 " + r.kiri + "、Lv " + r.lv
-                            + " 的「決定」是灰的（人在远征/内番/别的部队）→ 记住这振、跳过（本次已跳过 "
+                            + " 的「決定」是灰的（人在手入/内番等占用）→ 记住这振、跳过（本次已跳过 "
                             + graySkipped + " 振）");
                     continue;
                 }
@@ -354,7 +345,8 @@ public final class Flower {
                 picked = r.y;
                 lastPickFinger = finger(r);
                 log("  → 选这行：気力 " + r.kiri + "、Lv " + r.lv + "、" + (r.filled == 1 ? "已装" : "空")
-                        + "（距离 " + r.kiriBest + " 领先 " + r.kiriLead + "）");
+                        + "（" + (r.teamNo > 0 ? "标签 部隊" + cn(r.teamNo) + " 待机中、" : "标签空、")
+                        + "按钮红的；距离 " + r.kiriBest + " 领先 " + r.kiriLead + "）");
                 break;
             }
             if (picked > 0) {
