@@ -950,7 +950,7 @@ public class Realtime {
         host.removeAllViews();
         final SharedPreferences sp = act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
 
-        /* 一整行：标题 16 加粗 + 右侧「上次刷新时刻」11 + 末尾刷新小按钮；
+        /* 标题行只留「实时状态 + 刷新按钮」；上次刷新时刻挪到「部隊」卡的右上角。
            标题按自己宽度、绝不被挤到换行，中间用弹性空格顶开，
            按钮点下去只变暗不可点、文字不变，行高就不会跳 */
         LinearLayout titleRow = new LinearLayout(act);
@@ -963,14 +963,6 @@ public class Realtime {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         titleRow.addView(new android.view.View(act), new LinearLayout.LayoutParams(
                 0, 1, 1f));
-
-        TextView stamp = tx(tsText(), FS_SUB, Theme.disabled, false);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        slp.rightMargin = dp(8);
-        stamp.setGravity(Gravity.CENTER);
-        stamp.setIncludeFontPadding(false);
-        titleRow.addView(stamp, slp);
 
         TextView btn = new TextView(act);
         btn.setText("刷新");
@@ -1045,7 +1037,7 @@ public class Realtime {
         long base = ts();
 
         /* 部隊 */
-        LinearLayout c1 = card("部隊", "");
+        LinearLayout c1 = card("部隊", tsText());
         for (int i = 0; i < 5; i++) {
             String v = sp.getString(K_TEAM[i], "");
             c1.addView(row("部隊" + cn(i), v, base, "已帰還"));
