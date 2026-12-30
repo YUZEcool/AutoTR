@@ -3133,9 +3133,9 @@ public class MainActivity extends Activity {
         LinearLayout cType = subCard();
         cType.addView(cardTitle("刀剑种类"));
         cType.addView(pillColumns(
-                new String[]{"短刀", "脇差", "打刀", "太刀", "大太刀", "薙刀", "槍", "剣"},
+                new String[]{"短刀", "脇差", "打刀", "太刀", "薙刀", "大太刀", "槍", "剣"},
                 new String[]{"flo_tp0", "flo_tp1", "flo_tp2", "flo_tp3",
-                        "flo_tp4", "flo_tp5", "flo_tp6", "flo_tp7"}, true, 3));
+                        "flo_tp5", "flo_tp4", "flo_tp6", "flo_tp7"}, true, 3));
         p.addView(cType);
 
         /* 卡：刷几把刀（1–100，不能填 0，没有「全刷完」） */
