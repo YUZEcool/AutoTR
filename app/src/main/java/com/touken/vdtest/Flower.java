@@ -235,6 +235,8 @@ public final class Flower {
         } else {
             log("  没弹解散确认框（队里只有隊長一振，按钮是灰的）→ 跳过解散");
         }
+        if (!waitPage(core, Page.TEAM, 5, 400)) log("  ⚠ 準備完没认出部隊選択页（" + page(core) + "：" + pageDesc(core) + "）");
+        else log("  準備完已回到部隊選択页");
         prepped = true;
     }
 
@@ -303,14 +305,90 @@ public final class Flower {
 
     /* ================= 挑刀 ================= */
 
+    /** 页面判据的读数，出错时写进日志，方便对着真机屏幕定位 */
+    private static String pageDesc(VdCore core) {
+        Bitmap b = core.snapshot();
+        if (b == null) return "抓不到帧";
+        int o = orangeCount(b, R_SORTIE), g = greenCount(b, R_OKGREEN);
+        int f = darkCount(b, R_FILTER), m = darkCount(b, R_OMAKASE);
+        b.recycle();
+        return "橙=" + o + " 绿=" + g + " 絞込暗=" + f + " おまかせ暗=" + m;
+    }
+
+    /** 在部隊選択页按黑块找最难位的「入替」按钮：入替是右列那块 97x129 的黑块，装備在它左边一列 */
+    private static int[] findInBtn(VdCore core) {
+        Bitmap b = core.snapshot();
+        if (b == null) return null;
+        int W = b.getWidth(), H = b.getHeight();
+        int[] px = new int[W * H];
+        b.getPixels(px, 0, W, 0, 0, W, H);
+        b.recycle();
+        int x0 = (int) Math.round(2030 * W / BW), x1 = (int) Math.round(2145 * W / BW);
+        int y0 = (int) Math.round(180 * H / BH), y1 = (int) Math.round(560 * H / BH);
+        int[] cnt = new int[y1 - y0];
+        for (int y = y0; y < y1; y++) {
+            int n = 0;
+            for (int x = x0; x < x1; x++) {
+                int p = px[y * W + x];
+                if (((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF) < 260) n++;
+            }
+            cnt[y - y0] = n;
+        }
+        int bestY0 = -1, bestY1 = -1;
+        int start = -1;
+        for (int i = 0; i <= cnt.length; i++) {
+            boolean on = i < cnt.length && cnt[i] > 40;
+            if (on && start < 0) start = i;
+            if (!on && start >= 0) {
+                int h = i - start;
+                if (h >= 90 && bestY0 < 0) { bestY0 = y0 + start; bestY1 = y0 + i - 1; }
+                start = -1;
+            }
+        }
+        if (bestY0 < 0) return null;
+        return new int[]{(x0 + x1) / 2, (bestY0 + bestY1) / 2, bestY1 - bestY0};
+    }
+
+    /** 队长位「入替」→ 部隊員入替 名单页：先按黑块定位按钮，点不进去再按固定点补点，每点完都回读页面 */
+    private static boolean enterList(VdCore core) {
+        log("  「入替」前页面=" + page(core) + "（" + pageDesc(core) + "）");
+        int[] btn = findInBtn(core);
+        if (btn != null) log("  在部隊選択页找到「入替」按钮中心（" + btn[0] + "," + btn[1] + "），高 " + btn[2]);
+        else log("  ⚠ 没在部隊選択页找到「入替」黑块 → 退回固定坐标");
+
+        int[][] points = new int[4][];
+        points[0] = btn != null ? new int[]{btn[0], btn[1]} : null;
+        points[1] = new int[]{(int) Math.round(ROW_IN_X * 2772), (int) Math.round(ROW1_Y * 1280)};
+        points[2] = new int[]{2087, 272};
+        points[3] = new int[]{2087, 322};
+
+        for (int i = 0; i < points.length; i++) {
+            if (points[i] == null) continue;
+            log("  点隊長位「入替」第 " + (i + 1) + " 次（" + points[i][0] + "," + points[i][1] + "）");
+            tap(core, points[i][0] * core.curWidth() / 2772, points[i][1] * core.curHeight() / 1280);
+            if (waitPage(core, Page.LIST, 7, 400)) {
+                log("  已进部隊員入替 名单页");
+                return true;
+            }
+            log("    点完还在 " + page(core) + "（" + pageDesc(core) + "）");
+            if (i == 0) {                     /* 第一下可能只把游戏窗口点醒，同一点再补一下 */
+                tap(core, points[i][0] * core.curWidth() / 2772, points[i][1] * core.curHeight() / 1280);
+                if (waitPage(core, Page.LIST, 7, 400)) {
+                    log("  补一下之后已进部隊員入替 名单页");
+                    return true;
+                }
+                log("    补点后仍在 " + page(core) + "（" + pageDesc(core) + "）");
+            }
+            sleep(300);
+        }
+        shoot(core, "flower_no_list");
+        endReason = "队长位「入替」点了 3 种位置都没进「部隊員入替」名单页 → 停手（已存图，发我看看页面停在哪）";
+        return false;
+    }
+
     /** 隊長位「入替」→ 絞込 → 扫名单点「決定」→ 回部隊選択 → 装刀装 */
     private static boolean pick(VdCore core) {
-        tapRatio(core, ROW_IN_X, ROW1_Y);
-        sleep(1000);
-        if (!waitPage(core, Page.LIST, 6, 400)) {
-            endReason = "点了隊長位「入替」但没进「部隊員入替」名单页 → 停手";
-            return false;
-        }
+        if (!enterList(core)) return false;
         log("  已进部隊員入替 → 点「絞込/並び」按参数筛刀");
         tapRatio(core, LIST_FILTER_X, LIST_FILTER_Y);
         sleep(900);
@@ -535,7 +613,11 @@ public final class Flower {
         int x0 = (int) Math.round(R_TEAMKR[0] * W / BW), x1 = (int) Math.round(R_TEAMKR[1] * W / BW);
         int y0 = (int) Math.round(R_TEAMKR[2] * H / BH), y1 = (int) Math.round(R_TEAMKR[3] * H / BH);
         String raw = IreiCore.readNum(px, W, H, x0, x1, y0, y1, m);
-        int kiri = IreiCore.parse(raw, 100);
+        /* 部隊選択页的気力写成「95/100」，斜杠会被读成 ?，取斜杠前的分子就够 */
+        int q = raw.indexOf('?');
+        String num = q >= 0 ? raw.substring(0, q) : raw;
+        int kiri = IreiCore.parse(num, 100);
+        if (kiri < 0) log("  ⚠ 隊長位気力读数='" + raw + "'（距离 " + m[0] + "）→ 当读不出处理");
         int tan = tanCount(px, W, H, R_SLOT_TEAM);
         int filled = tan >= 2000 ? 1 : tan <= 500 ? 0 : -1;
         return new int[]{kiri, filled, m[0], m[1], tan};
