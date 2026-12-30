@@ -422,7 +422,12 @@ public class Pilot {
             REP_STATES = gi(sp, "rep_states", 4);
             REP_TICKET = gb(sp, "rep_ticket", false);
             PT_GOAL = Math.max(1, Math.min(200, gi(sp, "battle_points", 20)));
-            ROUND_REST = Math.max(0, Math.min(60, gi(sp, "round_rest", 1)));
+            ROUND_REST = Math.max(0, Math.min(60, gi(sp, "round_rest", 0)));
+            /* 轮间休息默认从 1 秒改成 0 秒：本机要是存着旧默认的 1，这里一次性改成 0（只改这一次） */
+            if (!sp.getBoolean("round_rest_zeroed", false)) {
+                ROUND_REST = 0;
+                sp.edit().putInt("round_rest", 0).putBoolean("round_rest_zeroed", true).apply();
+            }
             LOOP_TIMES = Math.max(0, Math.min(999, gi(sp, "loop_times", 2)));
             TAP_AUTO = gb(sp, "tap_auto", true);
             long gapMs = Math.round(gf(sp, "tap_gap", 0.5f) * 1000);
