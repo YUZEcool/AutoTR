@@ -974,7 +974,7 @@ public class Realtime {
                 0, 1, 1f));
 
         TextView btn = new TextView(act);
-        btn.setText("刷新");
+        btn.setText("手动刷新");
         btn.setTextSize(FS_SUB + 1);
         btn.setTextColor(Theme.primaryD);
         btn.setGravity(Gravity.CENTER);
