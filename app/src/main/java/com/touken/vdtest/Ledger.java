@@ -11,14 +11,12 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.text.InputType;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -394,6 +392,7 @@ public class Ledger {
             if (a != null) a.runOnUiThread(() -> {
                 populate();
                 toast(ok ? "台账已更新" : (hint.isEmpty() ? "这次没读全，已停手（详见运行日志）" : hint));
+                if (sp(a).getString(K_NAME, "").isEmpty()) warnName(a);
             });
         }, "ledger-scan").start();
     }
@@ -1830,8 +1829,8 @@ public class Ledger {
         TextView t = new TextView(a);
         String nm = sp(a).getString(K_NAME, "");
         String lv = sp(a).getString(K_LV, "");
-        /* 名字：读到/手填过就按眼睛开关显示；一次都没有时写「未读」，别用 *** 冒充隐藏 */
-        String shown = nm.isEmpty() ? "未读" : (showName ? nm : "***");
+        /* 名字：读到就按眼睛开关显示；还没读到时直接打 ***，并在刷新结束后弹一次提醒 */
+        String shown = nm.isEmpty() || !showName ? "***" : nm;
         SpannableStringBuilder sb = new SpannableStringBuilder();
         sb.append("審神者 ");
         sb.setSpan(new ForegroundColorSpan(Theme.primaryD), 0, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -1888,18 +1887,14 @@ public class Ledger {
         elp.leftMargin = sx(28);
         eye.setLayoutParams(elp);
         press(eye, () -> {
-            if (sp(a).getString(K_NAME, "").isEmpty()) { toast("名字还没读到，先点「修改」输入一次"); return; }
+            if (sp(a).getString(K_NAME, "").isEmpty()) {
+                toast("審神者名暂时识别不到，点「刷新」会再试一次");
+                return;
+            }
             showName = !showName;
             populate();
         });
         row.addView(eye);
-
-        TextView edit = chip(a, "修改", Theme.primaryD);
-        LinearLayout.LayoutParams xlp = lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(84));
-        xlp.leftMargin = sx(44);
-        edit.setLayoutParams(xlp);
-        press(edit, () -> askName(a));
-        row.addView(edit);
 
         View sp0 = new View(a);
         row.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -2068,18 +2063,6 @@ public class Ledger {
         });
     }
 
-    static TextView chip(Activity a, String s, int color) {
-        TextView t = new TextView(a);
-        t.setText(s);
-        /* 按钮文字跟「審神者」这排同号（48），框高 84 留出上下余量 */
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(48));
-        t.setTextColor(color);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(sx(36), 0, sx(36), 0);
-        t.setBackground(round(Theme.card, sx(32), Math.max(1, sx(2)), color));
-        return t;
-    }
-
     static android.graphics.drawable.GradientDrawable round(int color, int radius, int stroke, int strokeColor) {
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setColor(color);
@@ -2088,21 +2071,19 @@ public class Ledger {
         return g;
     }
 
-    static void askName(Activity a) {
-        EditText e = new EditText(a);
-        e.setSingleLine(true);
-        e.setInputType(InputType.TYPE_CLASS_TEXT);
-        e.setText(sp(a).getString(K_NAME, ""));
-        new AlertDialog.Builder(a)
-                .setTitle("審神者名")
-                .setView(e)
-                .setPositiveButton("保存", (d, w) -> {
-                    sp(a).edit().putString(K_NAME, e.getText().toString().trim()).apply();
-                    showName = true;
-                    populate();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+    /** 名字读不到时提醒一次（同一次运行只弹一次，避免每次刷新都打扰） */
+    static boolean nameWarned = false;
+
+    static void warnName(Activity a) {
+        if (nameWarned) return;
+        nameWarned = true;
+        try {
+            new AlertDialog.Builder(a)
+                    .setTitle("審神者名暂时识别不到")
+                    .setMessage("顶栏名字这次没读准，先按 *** 显示。\n点「刷新」会再读一次；要是换了设备一直读不出来，多半是名字里有字库暂时没收录的字。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+        } catch (Throwable ignored) {}
     }
 
     static void toast(String s) {
