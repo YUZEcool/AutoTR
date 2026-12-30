@@ -3153,7 +3153,7 @@ public class MainActivity extends Activity {
         LinearLayout cStop = subCard();
         cStop.addView(cardTitle("刷到什么时候停"));
         cStop.addView(cmpRowInt("気力值", "flo_kr", "flo_kr_ge", 100, 50, 100, ""));
-        cStop.addView(cardNote("50–80 好调　81–100 绝好调　100 满花"));
+        cStop.addView(cardNote("好调：50–80；\n绝好调：81–100；\n满花：100"));
         p.addView(cStop);
     }
 
