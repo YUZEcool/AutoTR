@@ -68,12 +68,8 @@ public class MainActivity extends Activity {
     /* 界面配色统一从 Theme 色板取（浅色=现值不变，深色=另一套），只影响外观 */
     private static int C_BG, C_CARD, C_MAIN, C_MAIN_D, C_TITLE, C_TEXT, C_SUB, C_LINE;
 
-    /**
-     * 首页标题左边的小狐图标。现在用「简化版坐姿」，线条更粗、细节更少，28dp 下最清楚；
-     * 想换成细节更全的那版（眼下点纹、鼻梁灰纹、腮红都在）改这一行即可：
-     * LOGO_RES = R.drawable.logo_fox_detail
-     */
-    private static final int LOGO_RES = R.drawable.logo_fox;
+    /** 首页标题左边的小狐图标：用完整版（眼下点纹、鼻梁灰纹、腮红都在） */
+    private static final int LOGO_RES = R.drawable.logo_fox_detail;
 
     /* 资料页（内嵌网页）用到的字段与地址 */
     private static final String GUIDE_BASE = "https://mzh.moegirl.org.cn/";
