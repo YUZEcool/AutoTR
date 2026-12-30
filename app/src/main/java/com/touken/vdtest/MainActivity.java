@@ -3698,8 +3698,8 @@ public class MainActivity extends Activity {
 
         /* 卡片二：启动耐心 */
         LinearLayout c2 = subCard();
-        c2.addView(cardTitle("启动等待上限"));
-        final String[] opts = {"5 分钟", "10 分钟", "15 分钟", "20 分钟"};
+        c2.addView(cardTitle("启动等待上限（分钟）"));
+        final String[] opts = {"5", "10", "15", "20"};   /* 单位写在卡片标题里，按钮上只留数字 */
         final int[] secs = {300, 600, 900, 1200};
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -3715,7 +3715,7 @@ public class MainActivity extends Activity {
                 getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt("wake_timeout", k).apply();
                 Pilot.BOOT_TIMEOUT_SEC = secs[k];
                 hotSaveCfg();
-                VdService.logS("开始唤醒：启动等待上限 = " + opts[k]
+                VdService.logS("开始唤醒：启动等待上限 = " + opts[k] + " 分钟"
                         + "（已热保存到「" + cfgCurName() + "」）");
             });
             btns[i] = b;
