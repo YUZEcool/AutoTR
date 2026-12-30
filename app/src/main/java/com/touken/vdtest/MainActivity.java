@@ -4802,13 +4802,16 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         card3.addView(thRow);
         card3.addView(themeSeg());
+        c.addView(card3);
 
-        /* 运行模式（原首页那张卡搬进来）：开＝允许切后台/息屏继续跑；关＝只允许前台，切走或熄屏即停 */
-        card3.addView(divider());
+        /* ===== 运行模式：单独一张卡，就在「外观」下面 =====
+           开＝允许切后台/息屏继续跑；关＝只允许前台，切走或熄屏即停 */
+        LinearLayout card4 = card();
         LinearLayout bgRow = new LinearLayout(this);
         bgRow.setOrientation(LinearLayout.HORIZONTAL);
         bgRow.setGravity(Gravity.CENTER_VERTICAL);
-        bgRow.setPadding(0, dp(10), 0, dp(2));
+        bgRow.setPadding(0, 0, 0, dp(2));
+        bgRow.setClickable(true);
         TextView bgT = rowTitle("运行模式");
         bgRow.addView(bgT, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -4818,7 +4821,7 @@ public class MainActivity extends Activity {
         bgSw.setOnCheckedChangeListener((v, checked) -> {
             spBg.edit().putBoolean(KEY_BG_MODE, checked).apply();
             if (checked) {
-                VdService.logS("后台模式开启：允许切到后台、允许息屏继续跑");
+                VdService.logS("后台模式开启：允许切到后台、允许熄屏继续跑");
             } else {
                 VdService.exitBlackoutS(getApplicationContext());
                 if (Pilot.running) {
@@ -4829,17 +4832,22 @@ public class MainActivity extends Activity {
             }
         });
         bgRow.addView(bgSw);
-        bgRow.setOnClickListener(v -> bgSw.setChecked(!bgSw.isChecked()));
-        card3.addView(bgRow);
+        card4.addView(bgRow);
+
         TextView bgD = new TextView(this);
         bgD.setText("开着＝切到后台、熄屏也能继续跑；关掉＝只允许前台，切走或熄屏立刻停。");
         bgD.setTextSize(11);
         bgD.setTextColor(C_SUB);
         bgD.setLineSpacing(dp(2), 1f);
-        bgD.setPadding(0, 0, 0, dp(4));
-        card3.addView(bgD);
+        bgD.setPadding(0, dp(3), 0, 0);
+        card4.addView(bgD);
 
-        c.addView(card3);
+        /* 标题、说明、整行点哪都能切 */
+        View.OnClickListener flip = v -> bgSw.setChecked(!bgSw.isChecked());
+        bgRow.setOnClickListener(flip);
+        bgT.setOnClickListener(flip);
+        bgD.setOnClickListener(flip);
+        c.addView(card4);
 
         TextView g2 = new TextView(this);
         g2.setText("关于");
