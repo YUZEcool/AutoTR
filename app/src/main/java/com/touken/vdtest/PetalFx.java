@@ -24,9 +24,27 @@ public class PetalFx extends View {
     private static final ArrayList<PetalFx> ACTIVE = new ArrayList<>();
     private static int tapSeen = 0, noCanvas = 0;
 
-    public static void attach(PetalFx v) {
+    public static void attach(final PetalFx v) {
         if (v == null || ACTIVE.contains(v)) return;
         ACTIVE.add(v);
+        /* 自检：挂上 700ms 后在这块预览正中炸一把淡花 —— 一进「任务」页就能看出这层到底画不画 */
+        v.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (v.getWidth() <= 0) {
+                    VdService.logS("⚠ 点击特效自检：预览层没有尺寸（" + v.getWidth() + "x" + v.getHeight() + "）");
+                    return;
+                }
+                v.selfTest();
+                VdService.logS("点击特效自检：已在预览上炸一把（" + v.getWidth() + "x" + v.getHeight()
+                        + "）→ 看不到花瓣就是这层没画出来");
+            }
+        }, 700);
+    }
+
+    /** 自检用：在画面正中炸一小把，不依赖注入 */
+    void selfTest() {
+        burst((int) (getWidth() * 0.5f), (int) (getHeight() * 0.5f), getWidth(), getHeight());
     }
 
     public static void detach(PetalFx v) {
@@ -141,11 +159,11 @@ public class PetalFx extends View {
             p.y = cy + (float) Math.sin(a) * r0;
             p.vx = (float) Math.cos(a) * sp;
             p.vy = (float) Math.sin(a) * sp - 40f * dp;
-            p.size = (7f + rnd.nextFloat() * 6.5f) * dp;
+            p.size = (9f + rnd.nextFloat() * 8f) * dp;
             p.rot = rnd.nextFloat() * 360f;
             p.vrot = (rnd.nextFloat() - 0.5f) * 560f;
             p.born = now + (long) (rnd.nextFloat() * 60f);
-            p.life = 620f + rnd.nextFloat() * 420f;
+            p.life = 760f + rnd.nextFloat() * 520f;
             p.phase = rnd.nextFloat() * 6.28f;
             p.freq = 5f + rnd.nextFloat() * 5f;
             p.amp = (10f + rnd.nextFloat() * 26f) * dp;

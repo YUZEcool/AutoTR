@@ -47,6 +47,7 @@ public class RemoteActivity extends Activity {
         /* 点击特效层：盖在全屏画面上（下面那些信息条、按钮是后加的，仍在上层） */
         petalFx = new PetalFx(this);
         root.addView(petalFx, new FrameLayout.LayoutParams(-1, -1));
+        petalFx.setElevation(dp(2));
         PetalFx.attach(petalFx);
 
         tvInfo = new TextView(this);

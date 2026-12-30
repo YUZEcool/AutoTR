@@ -1477,6 +1477,7 @@ public class MainActivity extends Activity {
         petalFx = new PetalFx(this);
         box.addView(petalFx, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        petalFx.setElevation(dp(3));       /* 抬一层，确保花瓣压在预览图上面 */
         PetalFx.attach(petalFx);
 
         tvChip = new TextView(this);
