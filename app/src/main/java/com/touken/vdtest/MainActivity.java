@@ -3171,7 +3171,7 @@ public class MainActivity extends Activity {
     }
 
     /** 造一颗胶囊：固定尺寸、单行不换行，字居中 */
-    private TextView makePill(final String name, final String key, final boolean def,
+    private TextView makePill(final String name, final String key, final boolean on_by_default,
                               final java.util.List<TextView> pills) {
         final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
         final TextView pill = new TextView(this);
@@ -3181,7 +3181,7 @@ public class MainActivity extends Activity {
         pill.setGravity(Gravity.CENTER);
         pill.setPadding(dp(6), 0, dp(6), 0);
         pill.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(28)));
-        boolean on = sp.getBoolean(key, def);
+        boolean on = sp.getBoolean(key, on_by_default);
         pill.setSelected(on);
         paintPill(pill, on);
         pills.add(pill);
@@ -3218,7 +3218,7 @@ public class MainActivity extends Activity {
                 row.setPadding(0, dp(3), 0, dp(2));
                 wrap.addView(row);
             }
-            TextView pill = makePill(names[i], keys[i], def, all);
+            TextView pill = makePill(names[i], keys[i], i == 0, all);
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) pill.getLayoutParams();
             lp.setMargins(0, 0, dp(6), 0);
             pill.setLayoutParams(lp);
@@ -3245,7 +3245,7 @@ public class MainActivity extends Activity {
             for (int r = 0; r < per; r++) {
                 int i = c * per + r;
                 if (i >= names.length) break;
-                TextView pill = makePill(names[i], keys[i], def, all);
+                TextView pill = makePill(names[i], keys[i], i == 0, all);
                 LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) pill.getLayoutParams();
                 lp.setMargins(0, 0, 0, dp(5));
                 pill.setLayoutParams(lp);
