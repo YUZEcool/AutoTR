@@ -316,11 +316,13 @@ public final class Flower {
                 /* 第一道：左侧竖排标签。有字就说明这振已经编在某个部队（一ノX / 三ノ二 / 五ノ一…），挑不走 */
                 if (r.teamNo > 0 || r.teamNo == -9) {
                     String key = "T" + finger(r);
-                    String where = r.teamNo > 0 ? ("部隊" + cn(r.teamNo) + " 里") : "别的部队里";
+                    String where = r.teamNo > 0 ? ("部隊" + cn(r.teamNo) + " 里") : "某个部队里";
+                    String state = r.canPick == 0 ? "（那支部队在遠征/内番，按钮也是灰的）"
+                            : r.canPick == 1 ? "（待机中）" : "";
                     if (GRAY.add(key)) graySkipped++;
                     log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力 " + r.kiri + "、Lv " + r.lv
-                            + " 左侧标签有「" + (r.teamNo > 0 ? cn(r.teamNo) + "ノ…" : "部队号") + "」，"
-                            + where + "→ 跳过（本次已跳过 " + graySkipped + " 振）");
+                            + " 左侧标签有「" + (r.teamNo > 0 ? cn(r.teamNo) + "ノ…" : "部队号") + "」，已在 "
+                            + where + state + "→ 跳过（本次已跳过 " + graySkipped + " 振）");
                     continue;
                 }
                 if (r.teamNo == -2) continue;                          /* 标签格没进画面：判不准，不点 */
