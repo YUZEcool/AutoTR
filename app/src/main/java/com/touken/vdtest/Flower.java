@@ -30,6 +30,7 @@ public final class Flower {
     public static int COUNT = 12;    /* flo_count：刷几把刀（按刷完的振数计） */
     public static int LV = 5;        /* flo_lv：刀剑等级下限 */
     public static int KR = 100;      /* flo_kr：気力值（≥ 这个数算这振刷完） */
+    public static int REST = 0;      /* flo_rest：轮与轮之间休息秒，刷花自己一份，不跟部队出阵共用 */
     public static boolean TP0 = true, TP1, TP2, TP3, TP4, TP5, TP6, TP7;  /* 短/脇/打/太/大太/槍/薙/剣 */
     public static boolean EQ_UNEQ = true, EQ_EQUIP = false;   /* 刀装 未装備 / 装備 */
     public static boolean POL_INIT = true, POL_KAI = false;   /* 初 / 極 */

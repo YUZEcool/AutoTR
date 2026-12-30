@@ -422,12 +422,7 @@ public class Pilot {
             REP_STATES = gi(sp, "rep_states", 4);
             REP_TICKET = gb(sp, "rep_ticket", false);
             PT_GOAL = Math.max(1, Math.min(200, gi(sp, "battle_points", 20)));
-            ROUND_REST = Math.max(0, Math.min(60, gi(sp, "round_rest", 0)));
-            /* 轮间休息默认从 1 秒改成 0 秒：本机要是存着旧默认的 1，这里一次性改成 0（只改这一次） */
-            if (!sp.getBoolean("round_rest_zeroed", false)) {
-                ROUND_REST = 0;
-                sp.edit().putInt("round_rest", 0).putBoolean("round_rest_zeroed", true).apply();
-            }
+            ROUND_REST = Math.max(0, Math.min(60, gi(sp, "round_rest", 1)));
             LOOP_TIMES = Math.max(0, Math.min(999, gi(sp, "loop_times", 2)));
             TAP_AUTO = gb(sp, "tap_auto", true);
             long gapMs = Math.round(gf(sp, "tap_gap", 0.5f) * 1000);
@@ -470,6 +465,7 @@ public class Pilot {
             Flower.COUNT = Math.max(1, Math.min(100, gi(fsp, "flo_count", 12)));
             Flower.LV = Math.max(1, Math.min(199, gi(fsp, "flo_lv", 5)));
             Flower.KR = Math.max(0, Math.min(100, gi(fsp, "flo_kr", 100)));
+            Flower.REST = Math.max(0, Math.min(60, gi(fsp, "flo_rest", 0)));
             Flower.TP0 = gb(fsp, "flo_tp0", true);
             Flower.TP1 = gb(fsp, "flo_tp1", false);
             Flower.TP2 = gb(fsp, "flo_tp2", false);
@@ -1635,9 +1631,12 @@ public class Pilot {
                             dt(cb, "  ↳ 按勾选顺序继续下一项：" + planName(nd));
                             continue;
                         }
-                        if (ROUND_REST > 0) {
-                            dt(cb, "  ↳ 轮间休息 " + ROUND_REST + " 秒");
-                            sleep(ROUND_REST * 1000L);
+                        /* 轮间休息：刷花用刷花自己那份（参数页最下方），部队出阵用「流程」里那份 */
+                        int rest = Flower.ON ? Flower.REST : ROUND_REST;
+                        if (rest > 0) {
+                            dt(cb, "  ↳ 轮间休息 " + rest + " 秒"
+                                    + (Flower.ON ? "（刷花参数）" : ""));
+                            sleep(rest * 1000L);
                         }
                     } else {
                         dt(cb, "  ↳ 本丸（还没出陣过或本轮已计过）→ 不加轮数，等下一次出陣后再算");

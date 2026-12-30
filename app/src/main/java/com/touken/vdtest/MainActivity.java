@@ -2624,7 +2624,7 @@ public class MainActivity extends Activity {
             /* 部队出阵 */
             "mode:i:0", "era:i:0", "era_ikyo:i:0", "map:i:0", "map_ikyo:i:0", "team:i:0",
             "rep_on:b:false", "rep_ticket:b:false", "rep_count:f:1", "rep_states:i:4",
-            "battle_points:f:20", "round_rest:f:0", "loop_times:f:2",
+            "battle_points:f:20", "round_rest:f:1", "loop_times:f:2",
             "kasou_policy:i:0", "form:i:0", "tap_auto:b:true", "tap_gap:f:0.5",
             "chg_cap:b:true", "chg_every:f:1",
             /* 限时活动：活动选择是共用的，各活动的参数各自一套（催物連隊戦 = ev0_*） */
@@ -3155,6 +3155,12 @@ public class MainActivity extends Activity {
         cStop.addView(cmpRowInt("気力值", "flo_kr", "flo_kr_ge", 100, 50, 100, ""));
         cStop.addView(cardNote("好调：50–80；\n绝好调：81–100；\n满花：100"));
         p.addView(cStop);
+
+        /* 卡：流程（只有这一项，写法跟部队出阵那张「流程」里的同名行一致） */
+        LinearLayout cFlow = subCard();
+        cFlow.addView(cardTitle("流程"));
+        cFlow.addView(numRowInlineBare("轮与轮之间休息（秒）", "flo_rest", 0, 0, 60, true));
+        p.addView(cFlow);
     }
 
     /** 读整数参数：老版本用浮点数存过同一个键，类型不一致会直接崩，这里两种都认 */
@@ -4132,7 +4138,7 @@ public class MainActivity extends Activity {
         LinearLayout cFlow = subCard();
         cFlow.addView(cardTitle("流程"));
         cFlow.addView(numRowInlineBare("经过战斗点次数", "battle_points", 20, 1, 200, true));
-        cFlow.addView(numRowInlineBare("轮与轮之间休息（秒）", "round_rest", 0, 0, 60, true));
+        cFlow.addView(numRowInlineBare("轮与轮之间休息（秒）", "round_rest", 1, 0, 60, true));
         cFlow.addView(numRowInlineBare("整套流程循环几次", "loop_times", 2, 0, 999, true));
         cFlow.addView(cardNote("0 表示一直刷，直到你点「停止任务」。存图与日志会照常记录，方便回看每一轮。"));
         p.addView(cFlow);
