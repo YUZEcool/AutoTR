@@ -1836,9 +1836,9 @@ public class Ledger {
         sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), v0, sb.length(),
                 Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         t.setText(sb);
-        /* 字号参考「报酬领取」页那行标题再降 2sp → 14sp；名字长、Lv 三位时会放不下，
-           真放不下就自动降一档到 13sp，保证整排始终一行显示不折行 */
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        /* 字号对齐「报酬领取」页那行标题（16sp，这一行不跟着降）；名字长、Lv 三位时会放不下，
+           真放不下就自动降一档到 15sp，保证整排始终一行显示不折行 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         t.setSingleLine(true);
         row.addView(t, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -1846,7 +1846,7 @@ public class Ledger {
             try {
                 if (t.getWidth() <= 0) return;
                 float need = android.text.Layout.getDesiredWidth(t.getText(), t.getPaint());
-                if (need > t.getWidth()) t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                if (need > t.getWidth()) t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             } catch (Throwable ignored) {}
         });
 
