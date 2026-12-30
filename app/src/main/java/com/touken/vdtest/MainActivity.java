@@ -3238,15 +3238,17 @@ public class MainActivity extends Activity {
         for (int c = 0; c < cols; c++) {
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            clp.setMargins(0, 0, dp(6), 0);
+            /* 列宽按权重等分，胶囊在列里撑满：不管机型多宽都不会被裁到 */
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            clp.setMargins(0, 0, c == cols - 1 ? 0 : dp(6), 0);
             col.setLayoutParams(clp);
             for (int r = 0; r < per; r++) {
                 int i = c * per + r;
                 if (i >= names.length) break;
                 TextView pill = makePill(names[i], keys[i], i == 0, all);
-                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) pill.getLayoutParams();
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(28));
                 lp.setMargins(0, 0, 0, dp(5));
                 pill.setLayoutParams(lp);
                 col.addView(pill);
