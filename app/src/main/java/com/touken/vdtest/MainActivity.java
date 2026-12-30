@@ -66,6 +66,8 @@ public class MainActivity extends Activity {
 
     /* 配色：灰粉（主色 Theme.c(0xFFC9788E)） */
     /* 界面配色统一从 Theme 色板取（浅色=现值不变，深色=另一套），只影响外观 */
+    /** 任务模块总数：0~5 原有，8=一振刷花，9=习合搓糖，6=实时状态，7=本丸资产 */
+    static final int PAGE_COUNT = 10;
     private static int C_BG, C_CARD, C_MAIN, C_MAIN_D, C_TITLE, C_TEXT, C_SUB, C_LINE;
 
     /** 首页标题左边的小狐图标：用完整版（眼下点纹、鼻梁灰纹、腮红都在） */
@@ -180,13 +182,13 @@ public class MainActivity extends Activity {
     /* 任务页 */
     private TextView tvChip;
     private final TextView[] mainTabs = new TextView[4];
-    private final TextView[] subItems = new TextView[8];
+    private final TextView[] subItems = new TextView[PAGE_COUNT];
     private int curMain = 0, curSub = 0;   /* 打开软件停在任务页时，默认选中「开始唤醒」 */
     private boolean editTasks = false;   /* 「编辑任务」模式：左侧只拖动排序，增删分页在右侧参数栏 */
     private LinearLayout taskEditCard;
     private boolean cfgMgrOpen = false;   /* 右侧是否停在「配置管理」 */
 
-    private LinearLayout[] subPanel = new LinearLayout[8];
+    private LinearLayout[] subPanel = new LinearLayout[PAGE_COUNT];
     private LinearLayout panelHolder;
     private LinearLayout logCard;
     private TextView tvState;
@@ -1749,8 +1751,8 @@ public class MainActivity extends Activity {
     }
 
     private final View[] tabsLine = new View[4];
-    private final LinearLayout[] subCards = new LinearLayout[8];
-    private final TextView[] subBoxes = new TextView[8];
+    private final LinearLayout[] subCards = new LinearLayout[PAGE_COUNT];
+    private final TextView[] subBoxes = new TextView[PAGE_COUNT];
     private final List<View> bodyViews = new ArrayList<>();
 
     private void switchMain(int idx) { switchMain(idx, 0, true); }
@@ -2101,7 +2103,7 @@ public class MainActivity extends Activity {
         fadeAlpha(navBarView, a);
         /* 配置管理时左侧分页也压暗；编辑任务时左列是操作区，保持正常亮度 */
         float leftA = cfgMgrOpen ? 0.35f : 1f;
-        for (int i = 0; i < 8; i++) fadeAlpha(subCards[i], leftA);
+        for (int i = 0; i < PAGE_COUNT; i++) fadeAlpha(subCards[i], leftA);
     }
 
     private void fadeAlpha(View v, float a) {
@@ -2228,7 +2230,7 @@ public class MainActivity extends Activity {
         }
 
         java.util.List<Integer> rest = new java.util.ArrayList<>();
-        for (int i = 0; i < 8; i++) if (!pages.contains(i)) rest.add(i);
+        for (int i = 0; i < PAGE_COUNT; i++) if (!pages.contains(i)) rest.add(i);
         if (!rest.isEmpty()) {
             TextView h = new TextView(this);
             h.setText("未加入的模块（点一下加回来）");
@@ -2268,7 +2270,7 @@ public class MainActivity extends Activity {
     /** 右侧切到「编辑任务」 */
     private void showEditTaskPanel() {
         if (panelEditTask == null) return;
-        for (int i = 0; i < 8; i++) if (subPanel[i] != null) subPanel[i].setVisibility(View.GONE);
+        for (int i = 0; i < PAGE_COUNT; i++) if (subPanel[i] != null) subPanel[i].setVisibility(View.GONE);
         if (panelCfgMgr != null) panelCfgMgr.setVisibility(View.GONE);
         rebuildEditTaskPanel();
         panelEditTask.setVisibility(View.VISIBLE);
@@ -2293,7 +2295,7 @@ public class MainActivity extends Activity {
         final java.util.List<Integer> pages = cfgPages();
         final java.util.List<Integer> rest = new java.util.ArrayList<>();
         java.util.List<String> labels = new java.util.ArrayList<>();
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < PAGE_COUNT; i++) {
             if (!pages.contains(i)) { rest.add(i); labels.add(PAGE_NAMES[i]); }
         }
         if (rest.isEmpty()) { toast("8 个任务分页都已在列表里"); return; }
@@ -2378,13 +2380,13 @@ public class MainActivity extends Activity {
         paintEntryLocks();
 
         /* 任务分页卡片：按当前配置的顺序与页数生成 */
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < PAGE_COUNT; i++) {
             subCards[i] = null;
             subItems[i] = null;
             subBoxes[i] = null;
         }
         String[] names = {"开始唤醒", "部队出阵", "限时活动", "战场演练",
-                "远征内番", "报酬领取", "实时状态", "本丸资产"};
+                "远征内番", "报酬领取", "实时状态", "本丸资产", "一振刷花", "习合搓糖"};
         java.util.List<Integer> pages = cfgPages();
         for (int k = 0; k < pages.size(); k++) {
             final int idx = pages.get(k);
@@ -2485,7 +2487,7 @@ public class MainActivity extends Activity {
         panelEditTask.setVisibility(View.GONE);
         panelHolder.addView(panelEditTask);
 
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < PAGE_COUNT; i++) {
             LinearLayout p = subPage(i);
             p.setVisibility(View.GONE);
             subPanel[i] = p;
@@ -2516,7 +2518,10 @@ public class MainActivity extends Activity {
 
     /** 任务页各分页的名字，顺序即分页序号 0~7 */
     private static final String[] PAGE_NAMES = {"开始唤醒", "部队出阵", "限时活动", "战场演练",
-            "远征内番", "报酬领取", "实时状态", "本丸资产"};
+            "远征内番", "报酬领取", "实时状态", "本丸资产", "一振刷花", "习合搓糖"};
+
+    /** 默认分页顺序：一振刷花、习合搓糖紧跟在「报酬领取」后面 */
+    private static final int[] DEFAULT_PAGES = {0, 1, 2, 3, 4, 5, 8, 9, 6, 7};
 
     private static final String CFG_SEP = "\u0001";
     private static final String CFG_ALL_KEYS = "wake_on=1;mode=0;era=0;map=0;team=0;form=0";
@@ -2543,11 +2548,16 @@ public class MainActivity extends Activity {
             for (String x : raw.split(",")) {
                 try {
                     int v = Integer.parseInt(x.trim());
-                    if (v >= 0 && v < 8 && !out.contains(v)) out.add(v);
+                    if (v >= 0 && v < PAGE_COUNT && !out.contains(v)) out.add(v);
                 } catch (Throwable ignored) {}
             }
         }
-        if (out.isEmpty()) for (int i = 0; i < 8; i++) out.add(i);
+        if (out.isEmpty()) for (int v : DEFAULT_PAGES) out.add(v);
+        /* 老配置里还没有这两个新模块：补到「报酬领取」后面，位置按默认顺序 */
+        int at = out.indexOf(5);
+        if (!out.contains(8)) out.add(at >= 0 ? at + 1 : out.size(), 8);
+        int at9 = out.indexOf(8);
+        if (!out.contains(9)) out.add(at9 >= 0 ? at9 + 1 : out.size(), 9);
         return out;
     }
 
@@ -2937,7 +2947,7 @@ public class MainActivity extends Activity {
 
     private void showCfgMgr() {
         cfgMgrOpen = true;
-        for (int i = 0; i < 8; i++) subPanel[i].setVisibility(View.GONE);
+        for (int i = 0; i < PAGE_COUNT; i++) subPanel[i].setVisibility(View.GONE);
         if (panelEditTask != null) panelEditTask.setVisibility(View.GONE);
         panelCfgMgr.setVisibility(View.VISIBLE);
         paintEntryLocks();
@@ -2950,7 +2960,7 @@ public class MainActivity extends Activity {
             g.setColor(Theme.c(0xFFF7E3E9));
             cfgEntryCard.setBackground(g);
         }
-        for (int i = 0; i < 8; i++) paintSubItem(i);
+        for (int i = 0; i < PAGE_COUNT; i++) paintSubItem(i);
         rebuildCfgList();
     }
 
@@ -2961,7 +2971,7 @@ public class MainActivity extends Activity {
         if (panelEditTask != null) panelEditTask.setVisibility(View.GONE);
         paintEntryLocks();
         if (cfgEntryCard != null) cfgEntryCard.setBackground(null);
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < PAGE_COUNT; i++) {
             subPanel[i].setVisibility(i == idx ? View.VISIBLE : View.GONE);
             paintSubItem(i);
         }
@@ -3034,6 +3044,12 @@ public class MainActivity extends Activity {
                     }
                     break;
             case 6: p.addView(Realtime.page(this));
+                    break;
+            case 8: p.addView(subTitle("一振刷花"));
+                    p.addView(subNote("1-1 只带一振刀反复出阵，把樱吹雪刷满。参数（带哪振刀、刷到满花还是刷 N 场）等你定。"));
+                    break;
+            case 9: p.addView(subTitle("习合搓糖"));
+                    p.addView(subNote("同名刀习合升乱舞，换根兵糖。参数（按刀名挑哪几把、升到乱舞 4 还是 7）等你定。"));
                     break;
             default: p.addView(subTitle("本丸资产"));
                     p.addView(subNote("这里以后显示本丸资产：小判、四种锻造材、依頼札、刀剑与刀装一览，方便一眼看家底。"));

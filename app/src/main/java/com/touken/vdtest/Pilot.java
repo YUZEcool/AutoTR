@@ -46,7 +46,7 @@ public class Pilot {
     static boolean rwDoneRound = false;
 
     /** 勾选页：下标 1~7 对应「开始唤醒 / 部队出阵 / 限时活动 / 战场演练 / 远征内番 / 报酬领取 / 实时状态」 */
-    public static final boolean[] CHK = new boolean[8];
+    public static final boolean[] CHK = new boolean[10];
     /** 时代选择页的页面名（用右下「決定」按钮认）。到这一页要先校正「合戦場/催物」和「過去/異去」两个开关 */
     public static final String ERA_PAGE = "決定";
     /** 伤情标签（不是页面，是队伍状态）。看到「重傷」一律停：绝不点いざ出陣、绝不让战斗继续 */
@@ -60,7 +60,10 @@ public class Pilot {
     /** 本次要执行的页（按界面列表拖拽顺序排好的页序号 0~7）；PLAN 就是勾了且有执行器的那些 */
     public static volatile int[] PLAN = new int[0];
     /** 每个页的名字（日志里给用户看，和界面上写的一致） */
-    static final String[] PG_NAME = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "报酬领取", "实时状态", "本丸资产"};
+    static final String[] PG_NAME = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "报酬领取",
+            "实时状态", "本丸资产", "一振刷花", "习合搓糖"};
+    /** 默认分页顺序：一振刷花、习合搓糖紧跟「报酬领取」 */
+    private static final int[] DEFAULT_PAGES = {0, 1, 2, 3, 4, 5, 8, 9, 6, 7};
     /** 指针：本次计划正执行到第几项（0 开始，指 PLAN 的下标）；一项做完指针 +1，没有别的记账 */
     public static volatile int PLAN_POS = 0;
     /** 出陣前手入（用户口径）：开关 / 一次最多修几把 / 修哪几档伤（位 1=軽 2=中 4=重）/ 用不用加速符 */
@@ -408,7 +411,7 @@ public class Pilot {
             BOOT_PUSH = gb(sp, "wake_on", true) && (wm != 0);
             /* 勾选键跟界面一致按「页序号」存：0=开始唤醒（wake_on）、1=部队出阵 … 7=本丸资产。 */
             CHK[0] = gb(sp, "wake_on", true);
-            for (int i = 1; i <= 7; i++) CHK[i] = gb(sp, "chk_" + i, false);
+            for (int i = 1; i <= 9; i++) CHK[i] = gb(sp, "chk_" + i, false);
             TEAM = Math.max(0, Math.min(4, gi(sp, "team", 0)));
             FORM = Math.max(0, Math.min(5, gi(sp, "form", 0)));
             CHG_ON = gb(sp, "chg_cap", true);
@@ -452,7 +455,7 @@ public class Pilot {
         ROUND_DONE = 0;
         rwDoneRound = false;
         PLAN_POS = 0;
-        String[] pg = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "报酬领取", "实时状态", "本丸资产"};
+        String[] pg = PG_NAME;
         StringBuilder ck = new StringBuilder();
         for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
         dt(cb, "勾选页：" + (ck.length() == 0 ? "一个都没勾" : ck.toString())
@@ -632,12 +635,16 @@ public class Pilot {
                 for (String x : raw.split(",")) {
                     try {
                         int v = Integer.parseInt(x.trim());
-                        if (v >= 0 && v < 8 && !out.contains(v)) out.add(v);
+                        if (v >= 0 && v < 10 && !out.contains(v)) out.add(v);
                     } catch (Throwable ignored) {}
                 }
             }
         } catch (Throwable ignored) {}
-        if (out.isEmpty()) for (int i = 0; i < 8; i++) out.add(i);
+        if (out.isEmpty()) for (int v : DEFAULT_PAGES) out.add(v);
+        int at = out.indexOf(5);
+        if (!out.contains(8)) out.add(at >= 0 ? at + 1 : out.size(), 8);
+        int at9 = out.indexOf(8);
+        if (!out.contains(9)) out.add(at9 >= 0 ? at9 + 1 : out.size(), 9);
         return out;
     }
 
