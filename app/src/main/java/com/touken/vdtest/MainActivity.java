@@ -3140,7 +3140,7 @@ public class MainActivity extends Activity {
 
         /* 卡：刷几把刀（1–100，不能填 0，没有「全刷完」） */
         LinearLayout cCount = subCard();
-        cCount.addView(numRowUnit("刷几把刀", "flo_count", 12, 1, 100, " 把"));
+        cCount.addView(numRowUnit("刷几把刀", "flo_count", 12, 1, 100, ""));
         cCount.addView(cardNote("填几就刷几把，1–100"));
         p.addView(cCount);
 
@@ -3263,13 +3263,15 @@ public class MainActivity extends Activity {
         val.setTextSize(14);
         val.setTypeface(null, Typeface.BOLD);
         val.setTextColor(Theme.c(0xFF27272A));
-        val.setGravity(Gravity.CENTER);
+        val.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         GradientDrawable vg = new GradientDrawable();
         vg.setColor(Theme.c(0xFFF6F2F3));
         vg.setCornerRadius(dp(7));
         vg.setStroke(dp(1), Theme.c(0xFFEDE3E6));
         val.setBackground(vg);
-        val.setPadding(dp(10), dp(6), dp(10), dp(6));
+        val.setPadding(dp(8), 0, dp(8), 0);
+        /* 宽度按最大位数（3 位）定死，填 1 位或 3 位都不变形 */
+        val.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(32)));
         line.addView(val);
         r.addView(line);
 
@@ -3326,13 +3328,15 @@ public class MainActivity extends Activity {
         val.setTextSize(14);
         val.setTypeface(null, Typeface.BOLD);
         val.setTextColor(Theme.c(0xFF27272A));
-        val.setGravity(Gravity.CENTER);
+        val.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         GradientDrawable vg = new GradientDrawable();
         vg.setColor(Theme.c(0xFFF6F2F3));
         vg.setCornerRadius(dp(7));
         vg.setStroke(dp(1), Theme.c(0xFFEDE3E6));
         val.setBackground(vg);
-        val.setPadding(dp(10), dp(6), dp(10), dp(6));
+        val.setPadding(dp(8), 0, dp(8), 0);
+        /* 宽度按最大位数（3 位）定死，填 1 位或 3 位都不变形 */
+        val.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(32)));
 
         /* 「≥」放在输入框外面、紧挨着框，框里只留数字 */
         TextView op = new TextView(this);
