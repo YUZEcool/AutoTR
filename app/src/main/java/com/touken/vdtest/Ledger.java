@@ -1836,9 +1836,19 @@ public class Ledger {
         sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), v0, sb.length(),
                 Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         t.setText(sb);
-        /* 比台账行名（44）再大一档，跟数值列（48 粗）同一视觉分量 */
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(52));
-        row.addView(t);
+        /* 字号对齐「报酬领取」页那行标题（16sp）；名字长、Lv 三位时会放不下，
+           真放不下就自动降一档到 15sp，保证整排始终一行显示不折行 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setSingleLine(true);
+        row.addView(t, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        t.post(() -> {
+            try {
+                if (t.getWidth() <= 0) return;
+                float need = android.text.Layout.getDesiredWidth(t.getText(), t.getPaint());
+                if (need > t.getWidth()) t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            } catch (Throwable ignored) {}
+        });
 
         View eye = new EyeView(a);
         LinearLayout.LayoutParams elp = lp(sx(64), sx(64));
@@ -1889,7 +1899,8 @@ public class Ledger {
         head.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
         TextView ts = new TextView(a);
         ts.setText(tsText(a, tsKey));
-        ts.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(29));
+        /* 点検时间和实时状态页那条刷新时间同号（11sp 灰字），两页看上去同一套 */
+        ts.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         ts.setTextColor(Theme.disabled);
         head.addView(ts);
         wrap.addView(head);
