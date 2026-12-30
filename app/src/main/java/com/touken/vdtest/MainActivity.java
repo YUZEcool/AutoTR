@@ -5176,7 +5176,8 @@ public class MainActivity extends Activity {
                 btnStart.setBackground(new SoftButton(C_MAIN, dp(13)));
             }
             btnStart.setPressed(false);
-            btnStart.setTranslationY(0f);
+            /* 不强制归零 translationY：抬手回弹动画正在跑，硬归零会「闪一下」。
+               位移只由 bindPressMotion 管，回弹结束自然回到 0 */
             btnStart.setTranslationZ(dp(2));
         }
         btnStart.setEnabled(true);
@@ -5184,7 +5185,8 @@ public class MainActivity extends Activity {
     }
 
     /** 按下反馈：手指按下时整体下沉 1dp、落影收没；抬手/取消时 160ms 回弹。
-        只跟手指走，不跟 View 的 pressed/enabled 状态走，避免重建背景时动画被重放成「抖两下」 */
+        只负责位移，绝不碰 pressed：抬手时若清掉 pressed，View 会判定这次不是点击，
+        performClick 不执行，表现就是「有动画但点了没反应」。pressed 交给系统自己管 */
     private void bindPressMotion(final Button b) {
         b.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
@@ -5192,14 +5194,12 @@ public class MainActivity extends Activity {
                     v.animate().cancel();
                     v.animate().translationY(dp(1)).setDuration(90).start();
                     v.setTranslationZ(0f);
-                    v.setPressed(true);
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     v.animate().cancel();
                     v.animate().translationY(0f).setDuration(160).start();
                     v.setTranslationZ(dp(2));
-                    v.setPressed(false);
                     break;
                 default:
                     break;
