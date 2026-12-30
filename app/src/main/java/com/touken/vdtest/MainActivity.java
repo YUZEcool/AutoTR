@@ -3049,8 +3049,7 @@ public class MainActivity extends Activity {
                     break;
             case 6: p.addView(Realtime.page(this));
                     break;
-            case 8:
-                    p.addView(subNote("1-1 只带一振刀反复出阵，把樱吹雪刷满。参数（带哪振刀、刷到满花还是刷 N 场）等你定。"));
+            case 8: buildFlowerPanel(p);
                     break;
             case 9:
                     p.addView(subNote("同名刀习合升乱舞，换根兵糖。参数（按刀名挑哪几把、升到乱舞 4 还是 7）等你定。"));
@@ -3085,6 +3084,244 @@ public class MainActivity extends Activity {
             return box;
         }
         return p;
+    }
+
+    /* ==================== 一振刷花参数页 ==================== */
+
+    /** 一振刷花：1-1 反复出阵，把気力刷到阈值。界面口径已定稿，流程（换刀/装刀装）待设计 */
+    private void buildFlowerPanel(LinearLayout p) {
+        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        p.addView(subNote("1-1 只带一振刀反复出阵，把気力刷上去。扫完名单没有满足条件的刀会自动停，不会一直找。"));
+
+        /* 卡：选择部队 */
+        LinearLayout cTeam = subCard();
+        cTeam.addView(cardTitle("选择部队"));
+        LinearLayout tr = new LinearLayout(this);
+        tr.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] teamB = new TextView[5];
+        String[] teamNames = {"一", "二", "三", "四", "五"};
+        for (int i = 0; i < 5; i++) {
+            final int idx = i;
+            TextView b = chip(teamNames[i]);
+            b.setOnClickListener(v -> {
+                for (int k = 0; k < 5; k++) paintChipBtn(teamB[k], k == idx);
+                sp.edit().putInt("flo_team", idx).apply();
+            });
+            teamB[i] = b;
+            tr.addView(b);
+        }
+        int curTeam = Math.max(0, Math.min(4, sp.getInt("flo_team", 0)));
+        for (int k = 0; k < 5; k++) paintChipBtn(teamB[k], k == curTeam);
+        cTeam.addView(tr);
+        p.addView(cTeam);
+
+        /* 卡：装备状态（两项都可勾，全勾=不筛选） */
+        LinearLayout cEq = subCard();
+        cEq.addView(cardTitle("装备状态"));
+        LinearLayout eqRow = new LinearLayout(this);
+        eqRow.setOrientation(LinearLayout.HORIZONTAL);
+        eqRow.addView(checkItem("未装备", "flo_eq_une", true));
+        eqRow.addView(checkItem("已装备", "flo_eq_equip", true));
+        cEq.addView(eqRow);
+        p.addView(cEq);
+
+        /* 卡：极化状态 */
+        LinearLayout cPol = subCard();
+        cPol.addView(cardTitle("极化状态"));
+        LinearLayout polRow = new LinearLayout(this);
+        polRow.setOrientation(LinearLayout.HORIZONTAL);
+        polRow.addView(checkItem("初始刀", "flo_pol_init", true));
+        polRow.addView(checkItem("极化刀", "flo_pol_kai", true));
+        cPol.addView(polRow);
+        p.addView(cPol);
+
+        /* 卡：刀剑种类（刀种，多选；全勾=不筛选） */
+        LinearLayout cType = subCard();
+        cType.addView(cardTitle("刀剑种类"));
+        String[] types = {"短刀", "脇差", "打刀", "太刀", "大太刀", "薙刀", "槍"};
+        for (int r0 = 0; r0 < types.length; r0 += 3) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c0 = 0; c0 < 3; c0++) {
+                int i = r0 + c0;
+                if (i < types.length) {
+                    row.addView(checkItem(types[i], "flo_tp" + i, true));
+                } else {
+                    LinearLayout blank = new LinearLayout(this);
+                    blank.setLayoutParams(new LinearLayout.LayoutParams(0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                    row.addView(blank);
+                }
+            }
+            cType.addView(row);
+        }
+        p.addView(cType);
+
+        /* 卡：刷几把刀（1–100，不能填 0，没有「全刷完」） */
+        LinearLayout cCount = subCard();
+        cCount.addView(numRowBare("刷几把刀", "flo_count", 12, 1, 100, true));
+        cCount.addView(cardNote("填几就刷几把，1–100"));
+        p.addView(cCount);
+
+        /* 卡：刀剑等级（大于 / 大于等于 自选，1–199） */
+        LinearLayout cLv = subCard();
+        cLv.addView(cmpRowInt("刀剑等级", "flo_lv", "flo_lv_ge", 5, 1, 199, "1–199，> 或 ≥ 自己选"));
+        p.addView(cLv);
+
+        /* 卡：刷到什么时候停（一个数字阈值，官方状态名只做灰字提示） */
+        LinearLayout cStop = subCard();
+        cStop.addView(cardTitle("刷到什么时候停"));
+        cStop.addView(cmpRowInt("気力值", "flo_kr", "flo_kr_ge", 100, 50, 100, ""));
+        cStop.addView(cardNote("50–80 好调　81–100 绝好调　100 满花"));
+        p.addView(cStop);
+    }
+
+    /** 勾选项：小方块 + 名字，点一下切换并存盘（同一张卡里可多选） */
+    private LinearLayout checkItem(final String name, final String key, final boolean def) {
+        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.HORIZONTAL);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setPadding(0, dp(6), dp(8), dp(6));
+        item.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView box = new TextView(this);
+        box.setGravity(Gravity.CENTER);
+        box.setTextSize(12);
+        box.setTypeface(null, Typeface.BOLD);
+        box.setLayoutParams(new LinearLayout.LayoutParams(dp(19), dp(19)));
+        boolean on = sp.getBoolean(key, def);
+        box.setSelected(on);
+        paintToggleBox(box, on);
+
+        TextView nm = new TextView(this);
+        nm.setText(name);
+        nm.setTextSize(12);
+        nm.setTextColor(C_TEXT);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        nlp.setMargins(dp(7), 0, 0, 0);
+        nm.setLayoutParams(nlp);
+
+        item.addView(box);
+        item.addView(nm);
+        item.setOnClickListener(v -> {
+            boolean n = !box.isSelected();
+            box.setSelected(n);
+            paintToggleBox(box, n);
+            sp.edit().putBoolean(key, n).apply();
+        });
+        return item;
+    }
+
+    /** 比较条件行：左侧名称 + 右侧「≥ N / > N」，点右侧弹「大于 / 大于等于 + 填数字」 */
+    private LinearLayout cmpRowInt(final String label, final String keyV, final String keyGe,
+                                   final int def, final int min, final int max, final String note) {
+        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(0, dp(10), 0, dp(4));
+
+        LinearLayout line = new LinearLayout(this);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextSize(12);
+        l.setTextColor(C_TEXT);
+        line.addView(l, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView val = new TextView(this);
+        val.setTextSize(14);
+        val.setTypeface(null, Typeface.BOLD);
+        val.setTextColor(Theme.c(0xFF27272A));
+        val.setGravity(Gravity.CENTER);
+        GradientDrawable vg = new GradientDrawable();
+        vg.setColor(Theme.c(0xFFF6F2F3));
+        vg.setCornerRadius(dp(7));
+        vg.setStroke(dp(1), Theme.c(0xFFEDE3E6));
+        val.setBackground(vg);
+        val.setPadding(dp(10), dp(6), dp(10), dp(6));
+        line.addView(val);
+        r.addView(line);
+
+        final Runnable refresh = () -> {
+            int v = Math.max(min, Math.min(max, sp.getInt(keyV, def)));
+            boolean ge = sp.getBoolean(keyGe, true);
+            val.setText((ge ? "≥ " : "> ") + v);
+        };
+        refresh.run();
+
+        val.setOnClickListener(v0 -> {
+            final int[] cur = {Math.max(min, Math.min(max, sp.getInt(keyV, def)))};
+            final boolean[] ge = {sp.getBoolean(keyGe, true)};
+
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(20), dp(14), dp(20), dp(2));
+
+            TextView lab1 = new TextView(this);
+            lab1.setText("比较方式");
+            lab1.setTextSize(12);
+            lab1.setTextColor(C_SUB);
+            box.addView(lab1);
+
+            LinearLayout ops = new LinearLayout(this);
+            ops.setOrientation(LinearLayout.HORIZONTAL);
+            ops.setPadding(0, dp(6), 0, dp(10));
+            final TextView bGt = chip("大于  >");
+            final TextView bGe = chip("大于等于  ≥");
+            ops.addView(bGt);
+            ops.addView(bGe);
+            paintChipBtn(bGt, !ge[0]);
+            paintChipBtn(bGe, ge[0]);
+            bGt.setOnClickListener(c -> {
+                ge[0] = false;
+                paintChipBtn(bGt, true);
+                paintChipBtn(bGe, false);
+            });
+            bGe.setOnClickListener(c -> {
+                ge[0] = true;
+                paintChipBtn(bGe, true);
+                paintChipBtn(bGt, false);
+            });
+            box.addView(ops);
+
+            TextView lab2 = new TextView(this);
+            lab2.setText("数字（" + min + "–" + max + "）");
+            lab2.setTextSize(12);
+            lab2.setTextColor(C_SUB);
+            box.addView(lab2);
+
+            final android.widget.EditText et = new android.widget.EditText(this);
+            et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            et.setText(String.valueOf(cur[0]));
+            et.setSelection(et.getText().length());
+            box.addView(et);
+
+            new AlertDialog.Builder(this)
+                    .setTitle(label)
+                    .setView(box)
+                    .setPositiveButton("确定", (d2, w) -> {
+                        try {
+                            int n = Integer.parseInt(et.getText().toString().trim());
+                            sp.edit().putInt(keyV, Math.max(min, Math.min(max, n)))
+                                    .putBoolean(keyGe, ge[0]).apply();
+                            refresh.run();
+                        } catch (Throwable t) {
+                            toast("请填数字");
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+        });
+
+        if (note != null && note.length() > 0) r.addView(cardNote(note));
+        return r;
     }
 
     /** 分页里的白卡片：参数统一装进卡片里，边界清楚一点 */
