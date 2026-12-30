@@ -166,6 +166,43 @@ public class Realtime {
             return c;
         }
 
+        /**
+         * 单个数字：在切出来的那一格左右上下各滑 1 像素，取最高分的那一次再判。
+         * 切列靠"有墨迹的列"，边界常差一两像素，不滑的话 8 会被判成 3、整串就被拒了。
+         */
+        static char matchShift(int[] g, int bw, int bh, Seg sg, double[] out) {
+            char bestCh = '?';
+            double best = -2, second = -2;
+            if (unit == null || unit.length == 0) return '?';
+            for (int dx0 = -1; dx0 <= 1; dx0++)
+                for (int dx1 = -1; dx1 <= 1; dx1++)
+                    for (int dy = -1; dy <= 1; dy++) {
+                        int x0 = sg.x0 + dx0, x1 = sg.x1 + dx1, y0 = sg.y0 + dy, y1 = sg.y1 + dy;
+                        if (x0 < 0 || x1 >= bw || x1 - x0 < 4 || y0 < 0 || y1 >= bh || y1 - y0 < 8) continue;
+                        int w = x1 - x0, h = y1 - y0;
+                        int[] one = new int[w * h];
+                        for (int y = 0; y < h; y++)
+                            for (int x = 0; x < w; x++)
+                                one[y * w + x] = g[(y0 + y) * bw + (x0 + x)];
+                        double[] v = vector(one, w, h);
+                        if (v == null) continue;
+                        double bs = -2, sd = -2;
+                        int bi = -1;
+                        for (int k = 0; k < unit.length; k++) {
+                            double sc = 0;
+                            double[] t = unit[k];
+                            for (int q = 0; q < 1024; q++) sc += t[q] * v[q];
+                            if (sc > bs) { sd = bs; bs = sc; bi = k; }
+                            else if (sc > sd) sd = sc;
+                        }
+                        if (bi < 0) continue;
+                        if (bs > best) { best = bs; second = sd; bestCh = cls[bi]; }
+                    }
+            out[0] = best; out[1] = second;
+            if (bestCh == '?' || best < 0.60 || best - second < 0.10) return '?';
+            return bestCh;
+        }
+
         /** 返回识别到的字；同时把 best / second 通过数组回传，用来判 margin */
         static char match(double[] v, double[] out) {
             out[0] = -2; out[1] = -2;
@@ -251,14 +288,8 @@ public class Realtime {
             Seg[] d = {rev.get(8), rev.get(7), rev.get(5), rev.get(4), rev.get(2), rev.get(1)};
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < 6; i++) {
-                int w = d[i].x1 - d[i].x0, h = d[i].y1 - d[i].y0;
-                int[] one = new int[w * h];
-                for (int y = 0; y < h; y++)
-                    for (int x = 0; x < w; x++)
-                        one[y * w + x] = g[(d[i].y0 + y) * bw + (d[i].x0 + x)];
-                double[] v = Glyph.vector(one, w, h);
                 double[] scores = new double[2];
-                char ch = Glyph.match(v, scores);
+                char ch = Glyph.matchShift(g, bw, bh, d[i], scores);
                 if (ch == '?') { sb.setLength(0); break; }
                 sb.append(ch);
                 if (i == 1 || i == 3) sb.append(':');
@@ -528,6 +559,37 @@ public class Realtime {
         }
         r.recycle();
 
+        /* 补读：偶尔有一两行一次没认准（面板还在淡入、切列边界差一像素）→ 隔 300ms 再取一帧，
+           只重读空着的那几行；补到就补上，还补不到就留「未识别」，绝不猜 */
+        List<String> miss = missList(team, heal, naiban, forge);
+        if (!miss.isEmpty()) {
+            sleep(320);
+            Bitmap r2 = shot(core);
+            if (r2 == null) r2 = shot(core);
+            if (r2 != null) {
+                for (int i = 0; i < 5; i++) if (team[i] == null) {
+                    team[i] = readAt(r2, TEAM_BX[0], TEAM_BX[1], TEAM_Y[i] - TEAM_DY, TEAM_Y[i] + TEAM_DY);
+                    if (team[i] == null) team[i] = State.at(r2, TEAM_WX, TEAM_Y[i] + TEAM_WDY);
+                }
+                for (int i = 0; i < 4; i++) if (heal[i] == null) {
+                    heal[i] = readAt(r2, HEAL_BX[0], HEAL_BX[1], HEAL_Y[i] + HEAL_BY[0], HEAL_Y[i] + HEAL_BY[1]);
+                    if (heal[i] == null) heal[i] = State.at(r2, HEAL_WX, HEAL_Y[i] + HEAL_WDY);
+                }
+                if (naiban == null) {
+                    naiban = readAt(r2, NAIBAN_BX[0], NAIBAN_BX[1], NAIBAN_BY[0], NAIBAN_BY[1]);
+                    if (naiban == null) naiban = State.at(r2, 2330, 557);
+                }
+                for (int i = 0; i < 4; i++) if (forge[i] == null) {
+                    forge[i] = readAt(r2, FORGE_BX[0], FORGE_BX[1], FORGE_Y[i] + FORGE_BY[0], FORGE_Y[i] + FORGE_BY[1]);
+                    if (forge[i] == null) forge[i] = State.at(r2, FORGE_WX, FORGE_Y[i] + FORGE_WDY);
+                }
+                r2.recycle();
+            }
+            List<String> still = missList(team, heal, naiban, forge);
+            cb.log("实时状态：补读一次（" + listStr(miss) + "）→ "
+                    + (still.isEmpty() ? "全部补到" : "还差 " + listStr(still)));
+        }
+
         StringBuilder lg = new StringBuilder("实时状态：读得 ");
         for (int i = 0; i < 5; i++) lg.append("部隊").append(i + 1).append("=").append(vn(team[i])).append("　");
         for (int i = 0; i < 4; i++) lg.append("手入").append(i + 1).append("=").append(vn(heal[i])).append("　");
@@ -578,6 +640,25 @@ public class Realtime {
         VdService.cardDone("rt", closed ? "点検完成，面板已关好" : "点检完成（面板未确认关闭）");
         if (MainActivity.INSTANCE != null) MainActivity.INSTANCE.refreshRealtimePage();
         return true;
+    }
+
+    /** 还没读到的项，按页面上的叫法列出来（补读 & 日志用） */
+    static List<String> missList(String[] team, String[] heal, String naiban, String[] forge) {
+        List<String> m = new ArrayList<>();
+        for (int i = 0; i < 5; i++) if (team[i] == null) m.add("部隊" + cn(i));
+        for (int i = 0; i < 4; i++) if (heal[i] == null) m.add("手入部屋" + cn(i));
+        if (naiban == null) m.add("内番");
+        for (int i = 0; i < 4; i++) if (forge[i] == null) m.add("鍛錬所" + cn(i));
+        return m;
+    }
+
+    static String listStr(List<String> l) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < l.size(); i++) {
+            if (i > 0) sb.append("・");
+            sb.append(l.get(i));
+        }
+        return sb.toString();
     }
 
     /* ======================= 提醒：排闹钟 ======================= */
@@ -848,6 +929,7 @@ public class Realtime {
             t1.setGravity(Gravity.RIGHT);
             try { t1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
             right.addView(t1);
+            lives.add(new Live(t1, at, doneWord));
             String eta = etaText(base, v);
             if (eta.length() > 0) {
                 TextView t2 = tx(eta, FS_SUB, Theme.sub, false);
@@ -881,6 +963,49 @@ public class Realtime {
         r.addView(sw);
         r.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
         return r;
+    }
+
+    /* ======================= 页面上的实时倒计时 ======================= */
+
+    /** 一条正在走的倒计时：每秒把文字换成剩余时间，走到 0 改写成「已帰還 / 完成」 */
+    static final class Live {
+        final TextView tv; final long at; final String done;
+        String last;
+        Live(TextView t, long a, String d) { tv = t; at = a; done = d; last = null; }
+    }
+
+    static final List<Live> lives = new ArrayList<>();
+    static android.os.Handler tick;
+    static Runnable tickRun;
+
+    static String hms(long ms) {
+        if (ms < 0) ms = 0;
+        long s = ms / 1000;
+        return String.format(Locale.US, "%02d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60);
+    }
+
+    /** 每秒刷一次页面上登记过的倒计时；页面离开（视图脱离窗口）就停，不再空转 */
+    static void startTicker() {
+        if (tick == null) tick = new android.os.Handler(android.os.Looper.getMainLooper());
+        if (tickRun != null) tick.removeCallbacks(tickRun);
+        tickRun = new Runnable() {
+            @Override public void run() {
+                long now = System.currentTimeMillis();
+                for (int i = 0; i < lives.size(); i++) {
+                    Live l = lives.get(i);
+                    long rem = l.at - now;
+                    String text = rem <= 0 ? l.done : hms(rem);
+                    if (l.last != null && l.last.equals(text)) continue;
+                    l.last = text;
+                    try {
+                        l.tv.setText(text);
+                        if (rem <= 0) l.tv.setTextColor(Theme.sub);
+                    } catch (Throwable ignored) {}
+                }
+                if (host != null && host.isAttachedToWindow()) tick.postDelayed(this, 1000);
+            }
+        };
+        tick.postDelayed(tickRun, 1000);
     }
 
     static boolean refreshing = false;
@@ -957,6 +1082,7 @@ public class Realtime {
     static void fill() {
         if (host == null || act == null) return;
         host.removeAllViews();
+        lives.clear();
         final SharedPreferences sp = act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
 
         /* 页内不再写「实时状态」主标题（左侧分页名已经写了）；
@@ -1083,6 +1209,7 @@ public class Realtime {
             n1.setGravity(Gravity.RIGHT);
             try { n1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
             nbRight.addView(n1);
+            lives.add(new Live(n1, nbAt, "完成"));
             String eta = etaText(base, nb);
             if (eta.length() > 0) {
                 TextView n2 = tx(eta, FS_SUB, Theme.sub, false);
@@ -1114,6 +1241,8 @@ public class Realtime {
             c4.addView(row("鍛錬所" + cn(i), v, base, "完成"));
         }
         host.addView(c4);
+
+        startTicker();   /* 页面排好就开始每秒走动，不用再等下一次点检 */
 
 
     }
