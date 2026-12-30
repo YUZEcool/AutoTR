@@ -618,21 +618,128 @@ public class Realtime {
 
     static Activity act;
     static LinearLayout host;
-    static float scale = 1f;
+    static boolean remOpen = false;          /* 到点提醒里「全部通知内容」展开/收起 */
 
-    static int sx(float px1440) { return (int) Math.round(px1440 * scale); }
+    static int dp(float v) {
+        return (int) Math.round(v * act.getResources().getDisplayMetrics().density);
+    }
 
-    static GradientDrawable round(int color, int radius) {
+    static GradientDrawable round(int color, float radiusDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
-        g.setCornerRadius(radius);
+        g.setCornerRadius(dp(radiusDp));
         return g;
     }
 
-    /** 任务分页里的一块内容：直接塞进调用方给的容器（外层已经有滚动和边距，这里不再套 ScrollView） */
+    /* 字号只取三档，跟「报酬领取」一模一样：标题 16 / 卡片标题与主要项 13 / 说明与次要 11 */
+    static final float FS_TITLE = 16f;
+    static final float FS_MAIN = 13f;
+    static final float FS_SUB = 11f;
+
+    static TextView tx(String s, float sp, int color, boolean bold) {
+        TextView t = new TextView(act);
+        t.setText(s);
+        t.setTextSize(sp);
+        if (bold) t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(color);
+        return t;
+    }
+
+    static TextView tx(String s, float sp, int color, boolean bold, int l, int t2, int r, int b) {
+        TextView v = tx(s, sp, color, bold);
+        v.setPadding(dp(l), dp(t2), dp(r), dp(b));
+        return v;
+    }
+
+    static View spacer() {
+        View v = new View(act);
+        v.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        return v;
+    }
+
+    /** 一张只读卡：标题 13 加粗 + 若干行 */
+    static LinearLayout card(String title, String right) {
+        LinearLayout c = new LinearLayout(act);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(12), dp(11), dp(12), dp(11));
+        GradientDrawable g = round(Theme.card, 14);
+        g.setStroke(dp(1), Theme.c(0xFFEFE3E7));
+        c.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(10), 0, 0);
+        c.setLayoutParams(lp);
+
+        LinearLayout head = new LinearLayout(act);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(tx(title, FS_MAIN, Theme.c(0xFF27272A), true),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (right != null && right.length() > 0) head.addView(tx(right, FS_SUB, Theme.disabled, false));
+        c.addView(head);
+        return c;
+    }
+
+    /** 一行：名字 13 / 状态 11 / 右侧两行（倒计时 16 加粗 + 预计 11） */
+    static View row(String name, String state, String hms, long base) {
+        boolean ok = hms != null && hms.length() == 8;
+        LinearLayout r = new LinearLayout(act);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(6), 0, dp(6));
+
+        r.addView(tx(name, FS_MAIN, Theme.text, false));
+        r.addView(spacer());
+        if (state != null && state.length() > 0) {
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            slp.rightMargin = dp(10);
+            r.addView(tx(state, FS_SUB, Theme.sub, false), slp);
+        }
+
+        LinearLayout right = new LinearLayout(act);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.RIGHT);
+        TextView t1 = tx(ok ? hms : "—:—:—", ok ? FS_TITLE : FS_MAIN,
+                ok ? Theme.c(0xFF27272A) : Theme.disabled, ok);
+        t1.setGravity(Gravity.RIGHT);
+        try { t1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+        right.addView(t1);
+        if (ok) {
+            String eta = etaText(base, hms);
+            if (eta.length() > 0) {
+                TextView t2 = tx(eta, FS_SUB, Theme.sub, false);
+                t2.setGravity(Gravity.RIGHT);
+                try { t2.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+                right.addView(t2);
+            }
+        }
+        r.addView(right);
+        return r;
+    }
+
+    /** 开关行：跟「报酬领取」同一套（13 加粗标签 + 全站 themeSwitch），点整行也能切 */
+    static View toggle(final String label, final String key, boolean def) {
+        LinearLayout r = new LinearLayout(act);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(9), 0, dp(3));
+
+        r.addView(tx(label, FS_MAIN, Theme.text, true),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final Switch sw = ((MainActivity) act).themeSwitch();
+        final SharedPreferences spT = act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
+        sw.setChecked(spT.getBoolean(key, def));
+        sw.setOnCheckedChangeListener((v, on) -> spT.edit().putBoolean(key, on).apply());
+        r.addView(sw);
+        r.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
+        return r;
+    }
+
     public static View page(Activity a) {
         act = a;
-        scale = a.getResources().getDisplayMetrics().widthPixels / 1440f;
+        remOpen = a.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE)
+                .getBoolean("rt.rem.open", false);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         host = box;
@@ -650,10 +757,6 @@ public class Realtime {
         return act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE).getLong(K_TS, 0);
     }
 
-    static String val(String k) {
-        return act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE).getString(k, "");
-    }
-
     static String tsText() {
         long t = ts();
         if (t <= 0) return "未采集";
@@ -665,144 +768,45 @@ public class Realtime {
         long at = fireAt(base, hms);
         if (at <= 0) return "";
         Date d = new Date(at);
-        SimpleDateFormat same = new SimpleDateFormat("HH:mm", Locale.US);
-        SimpleDateFormat other = new SimpleDateFormat("MM-dd HH:mm", Locale.US);
         Date now = new Date(base);
         boolean sameDay = new SimpleDateFormat("yyyyMMdd", Locale.US).format(d)
                 .equals(new SimpleDateFormat("yyyyMMdd", Locale.US).format(now));
-        return "预计 " + (sameDay ? same.format(d) : other.format(d));
-    }
-
-    static TextView tv(String s, float size, int color, boolean bold) {
-        TextView t = new TextView(act);
-        t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(size));
-        if (bold) t.setTypeface(null, Typeface.BOLD);
-        t.setTextColor(color);
-        return t;
-    }
-
-    /** 一张卡：标题 + 若干行 */
-    static LinearLayout card(String title, String right) {
-        LinearLayout c = new LinearLayout(act);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(round(Theme.card, sx(20)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = sx(24);
-        c.setLayoutParams(lp);
-
-        LinearLayout head = new LinearLayout(act);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(sx(34), sx(24), sx(34), sx(10));
-        TextView t = tv(title, 36, Theme.title, true);
-        head.addView(t);
-        View sp = new View(act);
-        head.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-        if (right != null && right.length() > 0) head.addView(tv(right, 26, Theme.disabled, false));
-        c.addView(head);
-        return c;
-    }
-
-    /** 一行：名称 / 状态 / 右侧两行（倒计时 + 预计） */
-    static View row(String name, String state, String hms, long base) {
-        LinearLayout r = new LinearLayout(act);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(sx(34), 0, sx(34), 0);
-
-        TextView nm = tv(name, 36, Theme.text, false);
-        r.addView(nm);
-        View sp = new View(act);
-        r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-        if (state != null && state.length() > 0) {
-            TextView st = tv(state, 26, Theme.sub, false);
-            st.setPadding(0, 0, sx(28), 0);
-            r.addView(st);
-        }
-
-        LinearLayout right = new LinearLayout(act);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setGravity(Gravity.RIGHT);
-        String v = (hms != null && hms.length() == 8) ? hms : "—:—:—";
-        TextView t1 = tv(v, (hms != null && hms.length() == 8) ? 36 : 31,
-                (hms != null && hms.length() == 8) ? Theme.title : Theme.disabled,
-                hms != null && hms.length() == 8);
-        t1.setGravity(Gravity.RIGHT);
-        try { t1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-        right.addView(t1);
-        if (hms != null && hms.length() == 8) {
-            String eta = etaText(base, hms);
-            if (eta.length() > 0) {
-                TextView t2 = tv(eta, 26, Theme.sub, false);
-                t2.setGravity(Gravity.RIGHT);
-                try { t2.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-                right.addView(t2);
-            }
-        }
-        r.addView(right);
-        r.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, sx(84)));
-        return r;
-    }
-
-    /** 开关行：标签 + 全站 themeSwitch */
-    static View toggle(String label, String key, boolean def, final String desc) {
-        final Activity a = act;
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(sx(34), sx(10), sx(34), sx(10));
-
-        LinearLayout r = new LinearLayout(a);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.addView(tv(label, 32, Theme.text, false), new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Switch sw = ((MainActivity) a).themeSwitch();
-        final SharedPreferences sp = a.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
-        sw.setChecked(sp.getBoolean(key, def));
-        sw.setOnCheckedChangeListener((v, on) -> {
-            sp.edit().putBoolean(key, on).apply();
-            if (key.equals(K_REM_ON) && on) ((MainActivity) a).askNotifyPermission();
-        });
-        r.addView(sw);
-        box.addView(r);
-        if (desc != null && desc.length() > 0) box.addView(tv(desc, 24, Theme.sub, false));
-        return box;
+        return "预计 " + new SimpleDateFormat(sameDay ? "HH:mm" : "MM-dd HH:mm", Locale.US).format(d);
     }
 
     static void fill() {
         if (host == null || act == null) return;
         host.removeAllViews();
-        SharedPreferences sp = act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
+        final SharedPreferences sp = act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
 
-        /* 标题行 */
+        /* 标题 16 加粗 + 右侧上次点検时刻 11 */
         LinearLayout titleRow = new LinearLayout(act);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(tv("实时状态", 50, Theme.title, true), new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        titleRow.addView(tv(tsText(), 26, Theme.disabled, false));
+        titleRow.addView(tx("实时状态", FS_TITLE, Theme.c(0xFF27272A), true),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        titleRow.addView(tx(tsText(), FS_SUB, C_SUB_LIKE(), false));
         host.addView(titleRow);
-        host.addView(tv("轮到本项时点「状況」读一次，读完点中间关掉并确认关好，接着下一项。",
-                27, Theme.sub, false));
+        host.addView(tx("轮到本项时点「状況」读一次，读完点中间关掉并确认关好，接着下一项。",
+                FS_SUB, themeSub(), false, 0, 0, 0, 4));
 
-        /* 提醒卡 */
+        /* 提醒卡：标题 + 总开关，下面一行「显示全部通知内容」折叠四个子开关 */
         LinearLayout rc = new LinearLayout(act);
         rc.setOrientation(LinearLayout.VERTICAL);
-        rc.setBackground(round(Theme.card, sx(20)));
+        rc.setPadding(dp(12), dp(11), dp(12), dp(11));
+        GradientDrawable rg = round(Theme.card, 14);
+        rg.setStroke(dp(1), Theme.c(0xFFEFE3E7));
+        rc.setBackground(rg);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rlp.topMargin = sx(24);
+        rlp.setMargins(0, dp(10), 0, 0);
         rc.setLayoutParams(rlp);
 
         LinearLayout rh = new LinearLayout(act);
         rh.setOrientation(LinearLayout.HORIZONTAL);
         rh.setGravity(Gravity.CENTER_VERTICAL);
-        rh.setPadding(sx(34), sx(24), sx(34), sx(6));
-        rh.addView(tv("到点提醒", 36, Theme.title, true), new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        rh.addView(tx("到点提醒", FS_MAIN, Theme.c(0xFF27272A), true),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         final Switch ms = ((MainActivity) act).themeSwitch();
         ms.setChecked(sp.getBoolean(K_REM_ON, true));
         ms.setOnCheckedChangeListener((v, on) -> {
@@ -811,12 +815,30 @@ public class Realtime {
         });
         rh.addView(ms);
         rc.addView(rh);
-        rc.addView(tv("App 在前台改弹页面顶部提示条，挂机中不弹系统通知。", 24, Theme.sub, false,
-                sx(34), 0, sx(34), sx(6)));
-        rc.addView(toggle("部隊遠征帰還", K_REM_TEAM, true, ""));
-        rc.addView(toggle("手入完成", K_REM_HEAL, true, ""));
-        rc.addView(toggle("鍛刀完成", K_REM_FORGE, true, ""));
-        rc.addView(toggle("内番完成", K_REM_NAIBAN, false, ""));
+
+        final LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setVisibility(remOpen ? View.VISIBLE : View.GONE);
+
+        final TextView fold = new TextView(act);
+        fold.setText(remOpen ? "收起全部通知内容 \u2303" : "显示全部通知内容 \u2304");
+        fold.setTextSize(FS_SUB + 1);
+        fold.setTextColor(Theme.sub);
+        fold.setGravity(Gravity.CENTER);
+        fold.setPadding(0, dp(7), 0, dp(7));
+        fold.setOnClickListener(v -> {
+            remOpen = box.getVisibility() != View.VISIBLE;
+            box.setVisibility(remOpen ? View.VISIBLE : View.GONE);
+            fold.setText(remOpen ? "收起全部通知内容 \u2303" : "显示全部通知内容 \u2304");
+            sp.edit().putBoolean("rt.rem.open", remOpen).apply();
+        });
+        rc.addView(fold);
+
+        box.addView(toggle("部隊遠征帰還", K_REM_TEAM, true));
+        box.addView(toggle("手入完成", K_REM_HEAL, true));
+        box.addView(toggle("鍛刀完成", K_REM_FORGE, true));
+        box.addView(toggle("内番完成", K_REM_NAIBAN, false));
+        rc.addView(box);
         host.addView(rc);
 
         long base = ts();
@@ -829,31 +851,34 @@ public class Realtime {
         }
         host.addView(c1);
 
-        /* 内番（只有一行时间） */
+        /* 内番：单独一张轻量卡，只放时间 */
         String nb = sp.getString(K_NAIBAN, "");
+        boolean nbOk = nb.length() == 8;
         LinearLayout c2 = new LinearLayout(act);
         c2.setOrientation(LinearLayout.HORIZONTAL);
         c2.setGravity(Gravity.CENTER_VERTICAL);
-        c2.setBackground(round(Theme.card, sx(20)));
-        c2.setPadding(sx(34), sx(22), sx(34), sx(22));
+        c2.setPadding(dp(12), dp(11), dp(12), dp(11));
+        GradientDrawable g2 = round(Theme.card, 14);
+        g2.setStroke(dp(1), Theme.c(0xFFEFE3E7));
+        c2.setBackground(g2);
         LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        l2.topMargin = sx(20);
+        l2.setMargins(0, dp(10), 0, 0);
         c2.setLayoutParams(l2);
-        c2.addView(tv("内番", 36, Theme.title, true), new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        c2.addView(tx("内番", FS_MAIN, Theme.c(0xFF27272A), true),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout nbRight = new LinearLayout(act);
         nbRight.setOrientation(LinearLayout.VERTICAL);
         nbRight.setGravity(Gravity.RIGHT);
-        TextView n1 = tv(nb.length() == 8 ? nb : "—:—:—", nb.length() == 8 ? 38 : 31,
-                nb.length() == 8 ? Theme.title : Theme.disabled, nb.length() == 8);
+        TextView n1 = tx(nbOk ? nb : "—:—:—", nbOk ? FS_TITLE : FS_MAIN,
+                nbOk ? Theme.c(0xFF27272A) : Theme.disabled, nbOk);
         n1.setGravity(Gravity.RIGHT);
         try { n1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
         nbRight.addView(n1);
-        if (nb.length() == 8) {
-            String eta = etaText(base, nb);
-            TextView n2 = tv(eta, 26, Theme.sub, false);
+        if (nbOk) {
+            TextView n2 = tx(etaText(base, nb), FS_SUB, Theme.sub, false);
             n2.setGravity(Gravity.RIGHT);
+            try { n2.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
             nbRight.addView(n2);
         }
         c2.addView(nbRight);
@@ -875,14 +900,16 @@ public class Realtime {
         }
         host.addView(c4);
 
-        host.addView(tv("上行 = 倒计时，下行 = 预计完成时刻（跨天标日期）；读不出的行只显示 —:—:—。",
-                24, Theme.sub, false, 0, 0, sx(16), 0));
+        host.addView(tx("上行 = 倒计时，下行 = 预计完成时刻（跨天标日期）；读不出的行只显示 —:—:—。",
+                FS_SUB, themeSub(), false, 0, 8, 0, 4));
     }
 
-    static TextView tv(String s, float size, int color, boolean bold, int l, int t, int rr, int b) {
-        TextView v = tv(s, size, color, bold);
-        v.setPadding(sx(l), sx(t), sx(rr), sx(b));
-        return v;
+    static int themeSub() {
+        return Theme.sub;
+    }
+
+    static int C_SUB_LIKE() {
+        return Theme.disabled;
     }
 }
 
