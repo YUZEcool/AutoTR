@@ -950,43 +950,37 @@ public class Realtime {
         host.removeAllViews();
         final SharedPreferences sp = act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
 
-        /* 标题 16 加粗 + 右侧「上次刷新时刻」11 + 刷新小按钮 */
+        /* 一整行：标题 16 加粗 + 右侧「上次刷新时刻」11 + 末尾刷新小按钮；
+           三者同一行不换行，按钮点下去只变暗不可点，文字不变，行高就不会跳 */
         LinearLayout titleRow = new LinearLayout(act);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.addView(tx("实时状态", FS_TITLE, Theme.c(0xFF27272A), true),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
+        TextView stamp = tx(tsText(), FS_SUB, Theme.disabled, false);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.rightMargin = dp(8);
+        stamp.setGravity(Gravity.CENTER);
+        stamp.setIncludeFontPadding(false);
+        titleRow.addView(stamp, slp);
+
         TextView btn = new TextView(act);
-        btn.setText(refreshing ? "刷新中…" : "刷新");
+        btn.setText("刷新");
         btn.setTextSize(FS_SUB + 1);
         btn.setTextColor(Theme.primaryD);
         btn.setGravity(Gravity.CENTER);
+        btn.setIncludeFontPadding(false);
         btn.setPadding(dp(12), dp(5), dp(12), dp(5));
         GradientDrawable bg = round(Theme.c(0xFFFBEEF2), 9);
         bg.setStroke(dp(1), Theme.c(0xFFF0DCE3));
         btn.setBackground(bg);
         btn.setEnabled(!refreshing);
-        btn.setAlpha(refreshing ? 0.5f : 1f);
+        btn.setAlpha(refreshing ? 0.45f : 1f);
         btn.setOnClickListener(v -> manualRefresh(act, MainActivity.INSTANCE == null
                 ? null : MainActivity.INSTANCE.rtCore()));
-
-        /* 按钮在上、上次刷新时刻在下，右侧贴着排；没刷过就写「未采集」，不再带「点検」两字 */
-        LinearLayout rightCol = new LinearLayout(act);
-        rightCol.setOrientation(LinearLayout.VERTICAL);
-        rightCol.setGravity(Gravity.RIGHT);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blp.gravity = Gravity.RIGHT;
-        rightCol.addView(btn, blp);
-        TextView stamp = tx(tsText(), FS_SUB, Theme.disabled, false);
-        stamp.setGravity(Gravity.RIGHT);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        slp.gravity = Gravity.RIGHT;
-        slp.topMargin = dp(3);
-        rightCol.addView(stamp, slp);
-        titleRow.addView(rightCol);
+        titleRow.addView(btn);
         host.addView(titleRow);
         host.addView(tx("轮到本项时点「状況」读一次，读完点中间关掉并确认关好，接着下一项。",
                 FS_SUB, themeSub(), false, 0, 0, 0, 4));
