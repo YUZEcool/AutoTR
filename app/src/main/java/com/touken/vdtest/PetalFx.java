@@ -20,27 +20,44 @@ import java.util.Random;
  */
 public class PetalFx extends View {
 
-    /* ---------- 全局唯一：哪块预览现在在屏幕上，就把花瓣画在它上面 ---------- */
-    private static PetalFx active;
+    /* ---------- 挂着的预览层：控制台小预览、全屏远程页，两块都画 ---------- */
+    private static final ArrayList<PetalFx> ACTIVE = new ArrayList<>();
+    private static int tapSeen = 0, noCanvas = 0;
 
     public static void attach(PetalFx v) {
-        active = v;
+        if (v == null || ACTIVE.contains(v)) return;
+        ACTIVE.add(v);
     }
 
     public static void detach(PetalFx v) {
-        if (active == v) active = null;
+        ACTIVE.remove(v);
     }
 
     /** 注入一次点击时调这个（任意线程）：gx/gy 是游戏原坐标，gw/gh 是游戏画面宽高 */
     public static void onTap(final int gx, final int gy, final int gw, final int gh) {
-        final PetalFx v = active;
-        if (v == null || gw <= 0 || gh <= 0) return;
-        v.post(new Runnable() {
-            @Override
-            public void run() {
-                v.burst(gx, gy, gw, gh);
-            }
-        });
+        if (gw <= 0 || gh <= 0) return;
+        tapSeen++;
+        PetalFx[] vs = ACTIVE.toArray(new PetalFx[0]);
+        int drawn = 0;
+        for (final PetalFx v : vs) {
+            if (v == null) continue;
+            /* 只往「真的在屏幕上、而且有大小」的那块画：换页后旧预览还挂着属正常 */
+            if (!v.isAttachedToWindow() || !v.isShown() || v.getWidth() <= 0) continue;
+            v.post(new Runnable() {
+                @Override
+                public void run() {
+                    v.burst(gx, gy, gw, gh);
+                }
+            });
+            drawn++;
+        }
+        /* 自检日志：第一次点、以及「点了但没地方画」时写一行，方便定位花瓣为什么看不见 */
+        if (tapSeen == 1) {
+            VdService.logS("点击特效：第 1 次触发 @(" + gx + "," + gy + ")，"
+                    + (drawn > 0 ? "已往 " + drawn + " 块预览上画" : "⚠ 没有可见的预览层"));
+        } else if (drawn == 0 && noCanvas++ < 3) {
+            VdService.logS("⚠ 点击特效：这次没地方画（预览层不在这页）→ 切到「任务」页或进全屏远程才看得到花瓣");
+        }
     }
 
     /* ---------- 花瓣形状（单位大小，中心在原点，y 向下，尖头朝上） ---------- */
