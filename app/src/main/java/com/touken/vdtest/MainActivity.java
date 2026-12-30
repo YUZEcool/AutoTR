@@ -4805,23 +4805,22 @@ public class MainActivity extends Activity {
         c.addView(card3);
 
         /* ===== 运行模式：与「外观」平级的独立分组 =====
-           分组标题「运行」，卡上小标题「运行模式」用和「主题模式」同款 15sp 粗体，
-           卡里那行「后台模式」降一级到 13sp，右边一颗总开关；
+           分组标题就叫「运行模式」，卡内不再重复这四个字；
+           卡里只有一行「后台模式」，字号跟原来的分组/卡头同一档 15sp 粗体，右边一颗总开关；
            只有开关本身能切，点文字不动它 */
         TextView g4 = new TextView(this);
-        g4.setText("运行");
+        g4.setText("运行模式");
         g4.setTextSize(11);
         g4.setTextColor(C_SUB);
         g4.setPadding(dp(4), dp(16), 0, dp(6));
         c.addView(g4);
 
         LinearLayout card4 = card();
-        card4.addView(rowTitle("运行模式"));
         LinearLayout bgRow = new LinearLayout(this);
         bgRow.setOrientation(LinearLayout.HORIZONTAL);
         bgRow.setGravity(Gravity.CENTER_VERTICAL);
         bgRow.setPadding(0, dp(2), 0, 0);
-        TextView bgT = cardTitle("后台模式");
+        TextView bgT = rowTitle("后台模式");
         bgRow.addView(bgT, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         final SharedPreferences spBg = getSharedPreferences(PREF, MODE_PRIVATE);
