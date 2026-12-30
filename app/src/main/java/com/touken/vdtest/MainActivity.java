@@ -126,6 +126,9 @@ public class MainActivity extends Activity {
     }
 
     public static final String PREF = "vd_pref";
+
+    /** 界面还活着时的引用：到点提醒要不要改成页面顶部横幅，就看这一颗 */
+    public static volatile MainActivity INSTANCE;
     public static final String KEY_AUTO_CLEAN = "auto_clean";
     public static final String KEY_MAP_DUMP = "map_dump";
     public static final String KEY_AUTO_BOOT = "auto_boot";
@@ -266,6 +269,7 @@ public class MainActivity extends Activity {
         Crash.install(this);
         VdCore.initOutDir(this);
 
+        INSTANCE = this;
         Theme.load(this);
         usePalette();
         paintSystemBars();
@@ -3072,8 +3076,7 @@ public class MainActivity extends Activity {
                         p.addView(rwCard);
                     }
                     break;
-            case 6: p.addView(subTitle("实时状态"));
-                    p.addView(Realtime.page(this));
+            case 6: p.addView(Realtime.page(this));
                     break;
             default: p.addView(subTitle("本丸资产"));
                     p.addView(subNote("这里以后显示本丸资产：小判、四种锻造材、依頼札、刀剑与刀装一览，方便一眼看家底。"));
@@ -4282,7 +4285,7 @@ public class MainActivity extends Activity {
     }
 
     /** 全 App 统一开关造型：跟「后台模式」那一颗同款系统 Switch，配色换成主题的灰粉 */
-    private Switch themeSwitch() {
+    Switch themeSwitch() {
         Switch s = new Switch(this);
         int thumbOn = C_MAIN, thumbOff = Theme.c(0xFFF6F1F3);
         int trackOn = Theme.c(0xFFE7C3CC), trackOff = Theme.c(0xFFE4DEE0);
@@ -6478,6 +6481,96 @@ public class MainActivity extends Activity {
         try { ensureKeihyoDaily(); } catch (Throwable ignored) {}
     }
 
+    /* ---------- 到点提醒：前台横幅 / 通知权限 / 页面刷新 ---------- */
+
+    private View bannerView;
+
+    /** 界面在前台、还握着焦点 → 提醒走页面顶部横幅；否则走系统通知栏 */
+    boolean isBannerable() {
+        try {
+            return !isFinishing() && hasWindowFocus();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 顶部横幅：只在界面上叠一层，不接点击（点下去穿透给下面的界面），5 秒自己消失 */
+    void showBanner(final String text) {
+        runOnUiThread(() -> {
+            try {
+                final FrameLayout root = findViewById(android.R.id.content);
+                if (root == null) return;
+                if (bannerView != null) {
+                    root.removeView(bannerView);
+                    bannerView = null;
+                }
+                LinearLayout box = new LinearLayout(this);
+                box.setOrientation(LinearLayout.HORIZONTAL);
+                box.setGravity(Gravity.CENTER_VERTICAL);
+                box.setPadding(dp(16), dp(13), dp(16), dp(13));
+                GradientDrawable g = new GradientDrawable();
+                g.setColor(Theme.soft);
+                g.setCornerRadius(dp(16));
+                box.setBackground(g);
+                box.setClickable(false);
+                box.setFocusable(false);
+
+                View dot = new View(this);
+                GradientDrawable dg = new GradientDrawable();
+                dg.setShape(GradientDrawable.OVAL);
+                dg.setColor(Theme.ok);
+                dot.setBackground(dg);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(9), dp(9));
+                dlp.rightMargin = dp(12);
+                box.addView(dot, dlp);
+
+                TextView t = new TextView(this);
+                t.setText(text);
+                t.setTextSize(15);
+                t.setTypeface(null, Typeface.BOLD);
+                t.setTextColor(Theme.title);
+                t.setClickable(false);
+                box.addView(t);
+
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+                lp.gravity = Gravity.TOP;
+                lp.setMargins(dp(12), dp(12), dp(12), 0);
+                root.addView(box, lp);
+                bannerView = box;
+
+                ui.postDelayed(() -> {
+                    try {
+                        if (bannerView == box) {
+                            root.removeView(box);
+                            bannerView = null;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }, 5000);
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    /** 打开总开关时补一次通知权限；已经给过就直接返回 */
+    void askNotifyPermission() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        try {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 实时状态跑完一次，页面上的数跟着换 */
+    void refreshRealtimePage() {
+        ui.post(() -> {
+            try { Realtime.refresh(); } catch (Throwable ignored) {}
+        });
+    }
+
     @Override
     protected void onDestroy() {
         if (guideWeb != null) {
@@ -6487,5 +6580,6 @@ public class MainActivity extends Activity {
         super.onDestroy();
         try { if (screenOffRx != null) unregisterReceiver(screenOffRx); } catch (Throwable ignored) {}
         VdService.SINK = null;
+        if (INSTANCE == this) INSTANCE = null;
     }
 }

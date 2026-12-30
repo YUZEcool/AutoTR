@@ -1,596 +1,900 @@
 package com.touken.vdtest;
 
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.AlarmManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.Configuration;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
- * 实时状态：本丸左下角「状況」那张面板上的倒计时。
+ * 实时状态（第 6 页任务模块）：本丸左下角「状況」面板里那些倒计时。
  *
- * 面板长这样（真机 2772×1280 实测）：
- *   左列 5 支部队：红牌「第一部隊」…「第五部隊」+ 状態（待機中 / 遠征中(11:40:42)）
- *   右上 手入部屋一~四（手入中(00:22:55) / 未使用）
- *   右中 内番中(19:33:12)
- *   右下 鍛錬所一~四（鍛刀中(00:19:46) / 待機中）
- *
- * 读法：只读括号里的 hh:mm:ss。
- *   倒计时结构固定 = 括号 + 两位 + 冒号 + 两位 + 冒号 + 两位 + 括号，
- *   所以先切出「字形块」，用两颗冒号（矮于正常字高）定位三段数字，各取两个，
- *   再逐字和随包的字形模板比形状（0.62 以下、或第一名第二名太接近，一律算读不出，绝不猜）。
- * 没有括号倒计时的行 = 待機中 / 未使用（空闲），不猜状态文字。
- * 全程只点「状況」页签和再点一次关掉，不点面板里的任何东西。
+ * 执行：轮到本项时 —— 在本丸主页就直接点「状況」；在本丸其他界面就点「目録」回本丸再点。
+ *       读完点画面中间收起面板，并且要再抓一帧确认面板真的关掉了（红牌全消失），
+ *       关不掉就只记警告、绝不盲点面板里的坐标。读完按本地时钟排闹钟，到点提醒。
+ * 读数：只认字形。字库 = assets/rt/d 下 0-9 十张 32x32（开发者随版本下发），
+ *       读不出就显示 —:—:—，不猜。
  */
 public class Realtime {
 
-    private static final int BASE_W = 2772, BASE_H = 1280;
+    /* ---- 基准坐标：2772×1280 真机截图实测 ---- */
+    static final int BW = 2772, BH = 1280;
 
-    /** 本丸左下角竖排页签：「催物」409~620 / 「状況」642~844 / 「他」868~1068，宽度到 x≈118 */
-    private static final double P_ST_X = 0.0213, P_ST_Y = 0.5805;
+    static final int TAB_X = 59, TAB_Y = 743;        /* 左下角「状況」页签中心 */
+    static final int MENU_X = 2680, MENU_Y = 65;      /* 右上角「目録」 */
+    static final int CLOSE_X = 1386, CLOSE_Y = 640;   /* 画面中间（收面板） */
 
-    /* 部队 5 行的状态带（红牌 x106~281，状態文字从 x≈262 起） */
-    private static final int[] ARMY_Y = {64, 274, 484, 694, 904};
-    private static final int[] ARMY_BAND_X = {395, 620};
-    /* 手入部屋 4 行（値在右边面板里，x≈2160 起） */
-    private static final int[][] ROOM_BAND = {
-            {85, 132}, {145, 205}, {255, 315}, {370, 430}};
-    private static final int[] ROOM_BAND_X = {2150, 2450};
-    private static final int[][] ROOM_BAND_X_TRY = {{2150, 2450}, {2140, 2470}, {2160, 2440}};
-    /* 内番 */
-    private static final int[] NAIBAN_BAND_Y = {552, 604};
-    private static final int[] NAIBAN_BAND_X = {2130, 2475};
-    /* 鍛錬所 4 行（行距 60，牌高 38） */
-    private static final int[][] TANREN_BAND = {
-            {1022, 1072}, {1082, 1132}, {1142, 1192}, {1202, 1252}};
-    private static final int[] TANREN_BAND_X = {2160, 2520};
+    static final int[] TEAM_Y = {64, 274, 484, 694, 904};      /* 五支部隊行中心 */
+    static final int[] TEAM_BX = {330, 750};                   /* 整行带（右侧 + 号、冒号都在里面） */
+    static final int TEAM_DY = 40;                             /* 行高 ±40 */
 
-    private static final String[] ARMY_NAME = {"第一部隊", "第二部隊", "第三部隊", "第四部隊", "第五部隊"};
-    private static final String[] ROOM_NAME = {"手入部屋一", "手入部屋二", "手入部屋三", "手入部屋四"};
-    private static final String[] TANREN_NAME = {"鍛錬所一", "鍛錬所二", "鍛錬所三", "鍛錬所四"};
+    static final int[] HEAL_Y = {63, 177, 288, 373};           /* 手入部屋一~四：标签行 y */
+    static final int[] HEAL_BX = {2100, 2545};
+    static final int[] HEAL_BY = {25, 82};                     /* 倒计时在标签下面那一行 */
 
-    private static final String K_TS = "rt.ts";
-    private static final String NA = "--:--:--";
+    static final int[] NAIBAN_BX = {2020, 2545};               /* 内番中(hh:mm:ss) 那一行的带 */
+    static final int[] NAIBAN_BY = {545, 605};
 
-    /* ---- 字形模板 ---- */
-    private static double[][] unit;
-    private static char[] cls;
-    private static boolean tplOk;
+    static final int[] FORGE_Y = {1057, 1110, 1162, 1208};     /* 鍛錬所一~四：标签行 y */
+    static final int[] FORGE_BX = {2140, 2545};                /* 倒计时跟标签同一行，在名字右边 */
+    static final int[] FORGE_BY = {-37, 21};
 
-    static void loadGlyph(Context c) {
-        if (unit != null) return;
-        char[] order = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'};
-        List<double[]> out = new ArrayList<>();
-        List<Character> ok = new ArrayList<>();
-        for (char ch : order) {
-            try (InputStream in = c.getAssets().open("rt/d/" + ch + ".png")) {
-                Bitmap b = BitmapFactory.decodeStream(in);
-                int w = b.getWidth(), h = b.getHeight();
-                int[] p = new int[w * h];
-                b.getPixels(p, 0, w, 0, 0, w, h);
-                int[] g = Matcher.gray(p, w, h);
-                b.recycle();
-                double[] v = vector(g, w, h);
-                if (v != null) {
-                    out.add(v);
-                    ok.add(ch);
+    static final int RED_PLATE_X = 150;
+    static final int[] SAMPLE_Y = TEAM_Y;
+
+    /* ---- 参数键 ---- */
+    static final String K_TS = "rt.ts";
+    static final String[] K_TEAM = {"rt.v.a1", "rt.v.a2", "rt.v.a3", "rt.v.a4", "rt.v.a5"};
+    static final String[] K_HEAL = {"rt.v.h1", "rt.v.h2", "rt.v.h3", "rt.v.h4"};
+    static final String K_NAIBAN = "rt.v.nb";
+    static final String[] K_FORGE = {"rt.v.t1", "rt.v.t2", "rt.v.t3", "rt.v.t4"};
+
+    public static final String K_REM_ON = "rt.rem.master";
+    public static final String K_REM_TEAM = "rt.rem.b";
+    public static final String K_REM_HEAL = "rt.rem.h";
+    public static final String K_REM_FORGE = "rt.rem.f";
+    public static final String K_REM_NAIBAN = "rt.rem.n";
+
+    static final String CHANNEL = "rt_remind";
+
+    /* ======================= 字形 ======================= */
+
+    static final class Glyph {
+        static double[][] unit;
+        static char[] cls;
+
+        static void load(Context c) {
+            if (unit != null) return;
+            char[] order = {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'};
+            List<double[]> out = new ArrayList<>();
+            for (char ch : order) {
+                try (InputStream in = c.getAssets().open("rt/d/" + ch + ".png")) {
+                    Bitmap b = BitmapFactory.decodeStream(in);
+                    int w = b.getWidth(), h = b.getHeight();
+                    int[] p = new int[w * h];
+                    b.getPixels(p, 0, w, 0, 0, w, h);
+                    int[] g = Matcher.gray(p, w, h);
+                    b.recycle();
+                    double[] v = vector(g, w, h);
+                    if (v != null) out.add(v);
+                } catch (Throwable ignored) {
                 }
-            } catch (Throwable ignored) {
             }
+            unit = out.toArray(new double[0][]);
+            cls = order;
         }
-        unit = out.toArray(new double[0][]);
-        char[] cc = new char[ok.size()];
-        for (int i = 0; i < cc.length; i++) cc[i] = ok.get(i);
-        cls = cc;
-        tplOk = unit.length >= 10;
-    }
 
-    /** 字形（高归一到 32，宽度按原比例）→ 32x32 去均值单位向量 */
-    private static double[] vector(int[] g, int w, int h) {
-        if (w <= 0 || h <= 0) return null;
-        int mn = 255, mx = 0;
-        for (int i = 0; i < w * h; i++) {
-            if (g[i] < mn) mn = g[i];
-            if (g[i] > mx) mx = g[i];
-        }
-        if (mx - mn < 12) return null;
-        double[] c = new double[1024];
-        double nw = 32.0 / h;
-        int tw = (int) Math.max(1, Math.round(w * nw));
-        for (int y = 0; y < 32; y++) {
-            /* 块平均（不是取最近像素）：字形缩小一点点时笔画粗细不同的问题会被磨平，
-               实机截图里「内番中」那行字比部队行略粗，用最近像素采样相似度会掉到 0.3，块平均才稳 */
-            int sy0 = (int) (y / nw);
-            int sy1 = Math.min(h, Math.max(sy0 + 1, (int) ((y + 1) / nw) + 1));
-            if (sy0 >= h) sy0 = h - 1;
-            for (int x = 0; x < 32; x++) {
-                if (x >= tw) {
-                    c[y * 32 + x] = 0;          /* 右侧补零，不把窄字拉宽 */
-                    continue;
+        /** 灰度图按比例归一到高 32，右侧补零成 32×32，再取零均值单位向量。必须块平均采样 */
+        static double[] vector(int[] g, int w, int h) {
+            double mn = 255, mx = 0;
+            for (int i = 0; i < w * h; i++) {
+                if (g[i] < mn) mn = g[i];
+                if (g[i] > mx) mx = g[i];
+            }
+            double[] c = new double[1024];
+            double nw = 32.0 / h;
+            double tw = w * nw;
+            if (tw > 32) tw = 32;
+            for (int y = 0; y < 32; y++) {
+                int sy0 = (int) (y / nw), sy1 = (int) ((y + 1) / nw);
+                if (sy1 <= sy0) sy1 = sy0 + 1;
+                if (sy1 > h) sy1 = h;
+                if (sy0 >= h) sy0 = h - 1;
+                for (int x = 0; x < 32; x++) {
+                    if (x >= tw) continue;
+                    int sx0 = (int) (x / nw), sx1 = (int) ((x + 1) / nw);
+                    if (sx1 <= sx0) sx1 = sx0 + 1;
+                    if (sx1 > w) sx1 = w;
+                    if (sx0 >= w) sx0 = w - 1;
+                    double s = 0;
+                    int n = 0;
+                    for (int yy = sy0; yy < sy1; yy++) {
+                        for (int xx = sx0; xx < sx1; xx++) {
+                            s += g[yy * w + xx];
+                            n++;
+                        }
+                    }
+                    c[y * 32 + x] = n == 0 ? 0 : (s / n - mn) / (mx - mn + 1e-6);
                 }
-                int sx0 = (int) (x / nw);
-                int sx1 = Math.min(w, Math.max(sx0 + 1, (int) ((x + 1) / nw) + 1));
-                if (sx0 >= w) sx0 = w - 1;
-                double sum = 0;
-                int n = 0;
-                for (int yy = sy0; yy < sy1; yy++)
-                    for (int xx = sx0; xx < sx1; xx++) { sum += g[yy * w + xx]; n++; }
-                c[y * 32 + x] = (sum / Math.max(1, n) - mn) / (mx - mn + 1e-6);
             }
+            return normalize(c);
         }
-        return normalize(c);
+
+        static double[] normalize(double[] c) {
+            double mean = 0;
+            for (double v : c) mean += v;
+            mean /= c.length;
+            double sum = 0;
+            for (int i = 0; i < c.length; i++) {
+                c[i] -= mean;
+                sum += c[i] * c[i];
+            }
+            double n = Math.sqrt(sum);
+            if (n < 1e-6) return null;
+            for (int i = 0; i < c.length; i++) c[i] /= n;
+            return c;
+        }
+
+        /** 返回识别到的字；同时把 best / second 通过数组回传，用来判 margin */
+        static char match(double[] v, double[] out) {
+            out[0] = -2; out[1] = -2;
+            if (v == null || unit == null || unit.length == 0) return '?';
+            double best = -2, second = -2;
+            int bi = -1;
+            for (int i = 0; i < unit.length; i++) {
+                double s = 0;
+                double[] t = unit[i];
+                for (int k = 0; k < 1024; k++) s += t[k] * v[k];
+                if (s > best) { second = best; best = s; bi = i; }
+                else if (s > second) second = s;
+            }
+            out[0] = best; out[1] = second;
+            if (bi < 0 || best < 0.60 || best - second < 0.10) return '?';
+            return cls[bi];
+        }
     }
 
-    private static double[] normalize(double[] c) {
-        double mean = 0;
-        for (double v : c) mean += v;
-        mean /= c.length;
-        double sum = 0;
-        for (int i = 0; i < c.length; i++) {
-            c[i] -= mean;
-            sum += c[i] * c[i];
-        }
-        double n = Math.sqrt(sum);
-        if (n < 1e-6) return null;
-        for (int i = 0; i < c.length; i++) c[i] /= n;
-        return c;
+    /* ======================= 读一个倒计时串 ======================= */
+
+    static final class Seg {
+        int x0, x1, y0, y1;
+        Seg(int a, int b, int c, int d) { x0 = a; x1 = b; y0 = c; y1 = d; }
+        int w() { return x1 - x0; }
+        int h() { return y1 - y0; }
     }
 
-    /* ======================= 读数 ======================= */
-
-    private static final class Box {
-        int x0, x1, y0, y1, w, h;
-    }
-
-    /** 一条横向亮块（一个字形块）；threshold 取 195：面板文字是近白色 */
-    private static List<Box> runs(int[] g, int gw, int x0, int y0, int x1, int y1, int th) {
-        List<Box> out = new ArrayList<>();
-        x0 = Math.max(0, x0); y0 = Math.max(0, y0);
-        x1 = Math.min(gw - 1, x1);
-        int gh = g.length / gw;
-        y1 = Math.min(gh - 1, y1);
-        if (x1 <= x0 || y1 <= y0) return out;
-        boolean[] col = new boolean[x1 - x0 + 1];
-        for (int y = y0; y <= y1; y++) {
-            int base = y * gw;
-            for (int x = x0; x <= x1; x++) if (g[base + x] > th) col[x - x0] = true;
+    /** 从一段带里切列块；贴边的块视为被截断，直接丢掉 */
+    static List<Seg> segs(int[] g, int bw, int bh, int thr) {
+        List<Seg> out = new ArrayList<>();
+        int[] cols = new int[bw];
+        for (int x = 0; x < bw; x++) {
+            int c = 0;
+            for (int y = 0; y < bh; y++) if (g[y * bw + x] > thr) c++;
+            cols[x] = c;
         }
-        int start = -1;
-        for (int i = 0; i <= col.length; i++) {
-            boolean v = i < col.length && col[i];
-            if (v && start < 0) start = i;
-            if (!v && start >= 0) {
-                Box b = new Box();
-                b.x0 = x0 + start; b.x1 = x0 + i - 1;
-                int top = -1, bot = -1;
-                for (int y = y0; y <= y1; y++) {
-                    int base = y * gw;
+        int run = -1;
+        for (int x = 0; x <= bw; x++) {
+            boolean ink = x < bw && cols[x] > 0;
+            if (ink && run < 0) run = x;
+            if (!ink && run >= 0) {
+                int x0 = run, x1 = x;
+                int y0 = -1, y1 = -1;
+                for (int y = 0; y < bh; y++) {
                     boolean any = false;
-                    for (int x = b.x0; x <= b.x1; x++) if (g[base + x] > th) { any = true; break; }
-                    if (any) { if (top < 0) top = y; bot = y; }
+                    for (int xx = x0; xx < x1; xx++) if (g[y * bw + xx] > thr) { any = true; break; }
+                    if (any) { if (y0 < 0) y0 = y; y1 = y + 1; }
                 }
-                if (top >= 0) {
-                    b.y0 = top; b.y1 = bot;
-                    b.w = b.x1 - b.x0 + 1;
-                    b.h = b.y1 - b.y0 + 1;
-                    out.add(b);
-                }
-                start = -1;
+                run = -1;
+                if (y0 < 0) continue;
+                if (y0 <= 0 || y1 >= bh) continue;   /* 贴上下边 = 这一段被裁了，不认 */
+                out.add(new Seg(x0, x1, y0, y1));
             }
         }
         return out;
     }
 
     /**
-     * 在一条带里读 hh:mm:ss。读不到（没有倒计时 / 字形不认识）返回 null。
-     * 结构：两颗冒号（矮块）把数字分成 2/2/2 三段，最后一个是右括号。
+     * 带里读一个 (hh:mm:ss)：从右往左，最右必然是「)」，再按 d d : d d : d d 取六枚数字。
+     * 任何一位认不出、或数字只读到一半，直接返回 null（显示 —:—:—），绝不猜。
      */
-    private static String readClock(int[] g, int gw, int[] bandX, int[] bandY) {
-        List<Box> bs = runs(g, gw, bandX[0], bandY[0], bandX[1], bandY[1], 195);
-        if (bs.size() < 7) return null;
-        List<Box> tall = new ArrayList<>(), colon = new ArrayList<>();
-        for (Box b : bs) {
-            if (b.h >= 22) tall.add(b);
-            else if (b.h >= 12) colon.add(b);
+    static String readCountdown(int[] g, int bw, int bh) {
+        for (int thr : new int[]{200, 210, 190}) {
+            List<Seg> sg = segs(g, bw, bh, thr);
+            if (sg.size() < 9) continue;
+            List<Seg> rev = new ArrayList<>();
+            for (int i = sg.size() - 1; i >= 0 && rev.size() < 9; i--) rev.add(sg.get(i));
+            boolean ok = true;
+            for (int i = 0; i < 9; i++) {
+                Seg s = rev.get(i);
+                if (i == 0) {
+                    if (!(s.w() <= 18 && s.h() >= 26)) ok = false;
+                } else if (i == 3 || i == 6) {
+                    if (!(s.w() <= 12 && s.h() <= 24)) ok = false;
+                } else {
+                    if (!(s.h() >= 26 && s.w() >= 5)) ok = false;
+                }
+                if (!ok) break;
+            }
+            if (!ok) continue;
+            Seg[] d = {rev.get(8), rev.get(7), rev.get(5), rev.get(4), rev.get(2), rev.get(1)};
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 6; i++) {
+                int w = d[i].x1 - d[i].x0, h = d[i].y1 - d[i].y0;
+                int[] one = new int[w * h];
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                        one[y * w + x] = g[(d[i].y0 + y) * bw + (d[i].x0 + x)];
+                double[] v = Glyph.vector(one, w, h);
+                double[] sc = new double[2];
+                char ch = Glyph.match(v, sc);
+                if (ch == '?') { sb.setLength(0); break; }
+                sb.append(ch);
+                if (i == 1 || i == 3) sb.append(':');
+            }
+            if (sb.length() == 8) return sb.toString();
         }
-        if (colon.size() != 2 || tall.size() < 7) return null;
-        int c1 = colon.get(0).x0, c2 = colon.get(1).x0;
-        List<Box> ss = new ArrayList<>();
-        for (Box b : tall) if (b.x0 > c2) ss.add(b);
-        /* 最右边那个是右括号：比数字窄、又够高 */
-        if (!ss.isEmpty()) {
-            Box last = ss.get(ss.size() - 1);
-            if (last.w <= 14 && last.h >= 26) ss.remove(ss.size() - 1);
-        }
-        List<Box> mm = new ArrayList<>(), hh = new ArrayList<>();
-        for (Box b : tall) {
-            if (b.x0 > c1 && b.x0 < c2) mm.add(b);
-            else if (b.x0 <= c1) hh.add(b);
-        }
-        if (ss.size() != 2 || mm.size() != 2 || hh.size() < 2) return null;
-        List<Box> digits = new ArrayList<>();
-        digits.add(hh.get(hh.size() - 2));
-        digits.add(hh.get(hh.size() - 1));
-        digits.addAll(mm);
-        digits.addAll(ss);
-        String s = "";
-        for (Box b : digits) {
-            char ch = classify(g, gw, b);
-            if (ch == 0) return null;
-            if (s.length() == 2 || s.length() == 5) s += ":";
-            s += ch;
-        }
-        return s;
+        return null;
     }
 
-    /** 一个字形块 → 数字；认不准返回 0（绝不猜） */
-    private static char classify(int[] g, int gw, Box b) {
-        if (unit == null) return 0;
-        int w = b.w, h = b.h;
-        int[] sub = new int[w * h];
-        for (int y = 0; y < h; y++) {
-            int base = (b.y0 + y) * gw + b.x0;
-            for (int x = 0; x < w; x++) sub[y * w + x] = g[base + x] > 195 ? 255 : 0;
+    /** 从整帧里按基准坐标切一段带读一个倒计时 */
+    static String readAt(Bitmap f, int bx0, int bx1, int by0, int by1) {
+        if (f == null) return null;
+        double fx = f.getWidth() / (double) BW, fy = f.getHeight() / (double) BH;
+        int x0 = (int) Math.round(bx0 * fx), x1 = (int) Math.round(bx1 * fx);
+        int y0 = (int) Math.round(by0 * fy), y1 = (int) Math.round(by1 * fy);
+        x0 = Math.max(0, Math.min(f.getWidth() - 2, x0));
+        x1 = Math.max(x0 + 2, Math.min(f.getWidth(), x1));
+        y0 = Math.max(0, Math.min(f.getHeight() - 2, y0));
+        y1 = Math.max(y0 + 2, Math.min(f.getHeight(), y1));
+        int bw = x1 - x0, bh = y1 - y0;
+        int[] p = new int[f.getWidth() * f.getHeight()];
+        f.getPixels(p, 0, f.getWidth(), 0, 0, f.getWidth(), f.getHeight());
+        int[] g = Matcher.gray(p, f.getWidth(), f.getHeight());
+        int[] band = new int[bw * bh];
+        for (int y = 0; y < bh; y++)
+            for (int x = 0; x < bw; x++)
+                band[y * bw + x] = g[(y0 + y) * f.getWidth() + (x0 + x)];
+        return readCountdown(band, bw, bh);
+    }
+
+    /* ======================= 面板开 / 关 判定 ======================= */
+
+    static int px(Bitmap f, int bx, int by) {
+        double fx = f.getWidth() / (double) BW, fy = f.getHeight() / (double) BH;
+        int x = (int) Math.round(bx * fx), y = (int) Math.round(by * fy);
+        x = Math.max(0, Math.min(f.getWidth() - 1, x));
+        y = Math.max(0, Math.min(f.getHeight() - 1, y));
+        return f.getPixel(x, y);
+    }
+
+    static boolean onPanel(Bitmap f) {
+        if (f == null) return false;
+        int hit = 0;
+        for (int by : SAMPLE_Y) {
+            int c = px(f, RED_PLATE_X, by);
+            int r = (c >> 16) & 255, gg = (c >> 8) & 255, b = c & 255;
+            if (r > 110 && r - gg > 45 && r - b > 45) hit++;
         }
-        double[] v = vector(sub, w, h);
-        if (v == null) return 0;
-        double best = -9, second = -9;
-        int bi = -1;
-        for (int i = 0; i < unit.length; i++) {
-            double s = 0;
-            double[] u = unit[i];
-            for (int k = 0; k < 1024; k++) s += v[k] * u[k];
-            if (s > best) { second = best; best = s; bi = i; }
-            else if (s > second) second = s;
+        return hit >= 4;
+    }
+
+    static boolean atHome(Bitmap f, List<Matcher.Tpl> tpls) {
+        if (f == null || tpls == null) return false;
+        List<Matcher.Tpl> h = new ArrayList<>();
+        for (Matcher.Tpl t : tpls) if ("本丸".equals(t.name)) h.add(t);
+        if (h.isEmpty()) return false;
+        Matcher.Hit best = null;
+        for (Matcher.Hit x : Matcher.all(f, h, 4)) {
+            if (x.name.equals("本丸") && (best == null || x.score > best.score)) best = x;
         }
-        if (bi < 0 || best < 0.60 || best - second < 0.10) return 0;
-        return cls[bi];
-    }
-
-    /** 面板在不在：看左列 5 张红牌（部队标签）有没有出现 */
-    private static boolean isPanel(Bitmap f) {
-        int w = f.getWidth(), h = f.getHeight();
-        double kx = w / (double) BASE_W, ky = h / (double) BASE_H;
-        int ok = 0;
-        for (int cy : ARMY_Y) {
-            int px = (int) Math.round(150 * kx), py = (int) Math.round(cy * ky);
-            if (px < 0 || px >= w || py < 0 || py >= h) continue;
-            int c = f.getPixel(px, py);
-            int r = Color.red(c), gg = Color.green(c), b = Color.blue(c);
-            if (r > 110 && r - gg > 45 && r - b > 45) ok++;
-        }
-        return ok >= 4;
-    }
-
-    private static int sx(Bitmap f, int baseX) {
-        return (int) Math.round(baseX * f.getWidth() / (double) BASE_W);
-    }
-
-    private static int sy(Bitmap f, int baseY) {
-        return (int) Math.round(baseY * f.getHeight() / (double) BASE_H);
-    }
-
-    private static int[] bandX(Bitmap f, int[] base) {
-        return new int[]{sx(f, base[0]), sx(f, base[1])};
-    }
-
-    private static int[] bandY(Bitmap f, int[] base) {
-        return new int[]{sy(f, base[0]), sy(f, base[1])};
+        return best != null && best.score >= 0.60;
     }
 
     /* ======================= 执行 ======================= */
 
-    /**
-     * 跑一次：点「状況」→ 读 14 行倒计时 → 再点一次关掉回本丸。
-     * 只在认得出本丸时被调度器调用（本丸级任务）。
-     */
-    public static void run(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Pilot.Cb cb) {
-        loadGlyph(ctx);
-        VdService.cardOpen("rt", "实时状态 · 本丸倒计时");
-        VdService.cardLine("rt", "点左下角「状況」→ 读 部队 / 手入部屋 / 内番 / 鍛錬所 的倒计时");
-        log(cb, "实时状态：点本丸左下角「状況」页签");
-        if (!tplOk) log(cb, "  ↳ ⚠ 字形模板没加载全（assets/rt/d 少于 10 个），倒计时会读不出");
-
-        int tx = (int) Math.round(P_ST_X * core.curWidth());
-        int ty = (int) Math.round(P_ST_Y * core.curHeight());
-        core.tapAt(tx, ty);
-        sleep(1200);
-
-        Bitmap f = core.snapshot();
-        if (f == null) {
-            log(cb, "  ↳ 抓不到画面 → 这次不读");
-            card(cb, "抓不到画面，没读成");
-            return;
-        }
-        if (!isPanel(f)) {
-            log(cb, "  ↳ 没看到「状況」面板（5 张红牌没认到）→ 再点一次页签等 1 秒");
-            f.recycle();
-            core.tapAt(tx, ty);
-            sleep(1000);
-            f = core.snapshot();
-            if (f == null || !isPanel(f)) {
-                log(cb, "  ↳ 还是没打开 → 存图后收手，不再乱点");
-                if (f != null) {
-                    log(cb, "  ↳ 已存图：" + core.saveFrame(f, "状況面板没打开_"
-                            + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
-                    f.recycle();
-                }
-                close(core, tpls, cb);
-                card(cb, "没打开「状況」面板，没读成");
-                return;
-            }
-        }
-
-        int gw = f.getWidth();
-        int[] gray = Matcher.gray(f);
-        String[] army = new String[5];
-        int armyOn = 0;
-        for (int i = 0; i < 5; i++) {
-            int[] bx = bandX(f, ARMY_BAND_X);
-            int[] by = {sy(f, ARMY_Y[i] - 26), sy(f, ARMY_Y[i] + 26)};
-            army[i] = readClock(gray, gw, bx, by);
-            if (army[i] != null) armyOn++;
-        }
-        String[] room = new String[4];
-        int roomOn = 0;
-        for (int i = 0; i < 4; i++) {
-            String got = null;
-            for (int[] bx0 : ROOM_BAND_X_TRY) {
-                got = readClock(gray, gw, bandX(f, bx0), bandY(f, ROOM_BAND[i]));
-                if (got != null) break;
-            }
-            room[i] = got;
-            if (got != null) roomOn++;
-        }
-        String naiban = readClock(gray, gw, bandX(f, NAIBAN_BAND_X), bandY(f, NAIBAN_BAND_Y));
-        String[] tanren = new String[4];
-        int tanrenOn = 0;
-        for (int i = 0; i < 4; i++) {
-            tanren[i] = readClock(gray, gw, bandX(f, TANREN_BAND_X), bandY(f, TANREN_BAND[i]));
-            if (tanren[i] != null) tanrenOn++;
-        }
-
-        for (int i = 0; i < 5; i++) log(cb, "  ↳ " + ARMY_NAME[i] + "：" + (army[i] == null ? "待機中" : "遠征/出陣中 " + army[i]));
-        for (int i = 0; i < 4; i++) log(cb, "  ↳ " + ROOM_NAME[i] + "：" + (room[i] == null ? "未使用" : "手入中 " + room[i]));
-        log(cb, "  ↳ 内番：" + (naiban == null ? "空闲" : "内番中 " + naiban));
-        for (int i = 0; i < 4; i++) log(cb, "  ↳ " + TANREN_NAME[i] + "：" + (tanren[i] == null ? "待機中" : "鍛刀中 " + tanren[i]));
-
-        if (armyOn + roomOn + tanrenOn + (naiban == null ? 0 : 1) == 0) {
-            log(cb, "  ↳ 一行倒计时都没读出来（可能本丸真的全空闲，也可能读数失效）→ 存图");
-            log(cb, "  ↳ 已存图：" + core.saveFrame(f, "状況全空_"
-                    + new SimpleDateFormat("MMdd_HHmmss_SSS", Locale.US).format(new Date()) + ".png"));
-        }
-        f.recycle();
-
-        /* 落盘：值 + 这一轮的点検时间 */
-        SharedPreferences.Editor e = Ledger.sp(ctx).edit();
-        SimpleDateFormat hh = new SimpleDateFormat("MM-dd HH:mm", Locale.US);
-        String now = hh.format(new Date());
-        for (int i = 0; i < 5; i++) e.putString("rt.v.a" + (i + 1), army[i] == null ? "" : army[i]);
-        for (int i = 0; i < 4; i++) e.putString("rt.v.h" + (i + 1), room[i] == null ? "" : room[i]);
-        e.putString("rt.v.nb", naiban == null ? "" : naiban);
-        for (int i = 0; i < 4; i++) e.putString("rt.v.t" + (i + 1), tanren[i] == null ? "" : tanren[i]);
-        e.putString(K_TS, now);
-        e.apply();
-        card(cb, "点検 " + now + "：部队 " + armyOn + "/5 有倒计时 · 手入 " + roomOn + "/4 · 鍛錬 "
-                + tanrenOn + "/4" + (naiban == null ? "" : " · 内番进行中"));
-        refreshPage();
-
-        log(cb, "实时状态：读完 → 再点一次「状況」关掉回本丸");
-        close(core, tpls, cb);
-    }
-
-    /** 再点一次「状況」把面板关掉，认到本丸就算成功；最多试 3 次 */
-    private static void close(VdCore core, List<Matcher.Tpl> tpls, Pilot.Cb cb) {
-        int tx = (int) Math.round(P_ST_X * core.curWidth());
-        int ty = (int) Math.round(P_ST_Y * core.curHeight());
-        for (int i = 0; i < 3; i++) {
-            core.tapAt(tx, ty);
-            sleep(900);
-            Bitmap f = core.snapshot();
-            if (f == null) continue;
-            boolean home = isHome(f, tpls);
-            f.recycle();
-            if (home) {
-                log(cb, "  ↳ 面板已关掉，回到本丸");
-                return;
-            }
-            log(cb, "  ↳ 面板还在 → 再点一次（第 " + (i + 2) + " 次）");
-        }
-        log(cb, "  ↳ ⚠ 点了 3 次还没关掉 → 不硬点别的坐标，交回主流程归位处理");
-    }
-
-    private static boolean isHome(Bitmap f, List<Matcher.Tpl> tpls) {
-        List<Matcher.Tpl> h = new ArrayList<>();
-        if (tpls != null) for (Matcher.Tpl t : tpls) if ("本丸".equals(t.name)) h.add(t);
-        if (h.isEmpty()) return false;
-        Matcher.Hit best = null;
-        for (Matcher.Hit x : Matcher.all(f, h, 1)) if (best == null || x.score > best.score) best = x;
-        return best != null && best.score >= 0.60;
-    }
-
-    private static void log(Pilot.Cb cb, String s) {
-        if (cb != null) cb.log(s);
-    }
-
-    private static void card(Pilot.Cb cb, String line) {
-        VdService.cardLine("rt", line);
-    }
-
-    private static void sleep(long ms) {
+    static void sleep(long ms) {
         try { Thread.sleep(ms); } catch (InterruptedException ignored) {}
     }
 
-    /* ======================= 界面 ======================= */
-
-    private static Activity act;
-    private static LinearLayout host;
-    private static float scale = 1f;
-
-    private static int dp(float v) {
-        return Math.round(v * scale);
+    static Bitmap shot(VdCore core) {
+        Bitmap f = core.snapshot();
+        if (f == null) sleep(300);
+        return f;
     }
 
-    public static View page(Activity a) {
-        act = a;
-        scale = a.getResources().getDisplayMetrics().widthPixels / 1440f;
-        ScrollView sv = new ScrollView(a);
-        sv.setFillViewport(true);
-        sv.setClipToPadding(false);
-        host = new LinearLayout(a);
-        host.setOrientation(LinearLayout.VERTICAL);
-        host.setPadding(dp(30), dp(18), dp(30), dp(18));
-        sv.addView(host);
-        populate();
-        return sv;
+    /**
+     * 跑一遍：进本丸 → 点状況 → 读 14 项 → 点中间关面板并确认关掉 → 存盘 + 排提醒。
+     * 返回 false 表示这一步做不完（不猜、不乱点），交给主循环继续下一项。
+     */
+    public static boolean run(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Pilot.Cb cb) {
+        Glyph.load(ctx);
+        int w = core.curWidth(), h = core.curHeight();
+        int tabX = (int) Math.round(TAB_X * w / (double) BW);
+        int tabY = (int) Math.round(TAB_Y * h / (double) BH);
+        int menuX = (int) Math.round(MENU_X * w / (double) BW);
+        int menuY = (int) Math.round(MENU_Y * h / (double) BH);
+        VdService.cardOpen("rt", "实时状态 · 本丸倒计时");
+
+        /* 1) 先站在本丸主页；不在就先点目録回本丸 */
+        Bitmap f = shot(core);
+        if (!atHome(f, tpls)) {
+            if (f != null) f.recycle();
+            cb.log("实时状态：现在不在本丸主页 → 点右上角「目録」回本丸 (" + menuX + "," + menuY + ")");
+            boolean home = false;
+            for (int i = 1; i <= 3; i++) {
+                core.tapAt(menuX, menuY);
+                sleep(900);
+                Bitmap g = shot(core);
+                home = atHome(g, tpls);
+                if (g != null) g.recycle();
+                if (home) { cb.log("实时状态：第 " + i + " 次点目録后回到本丸"); break; }
+            }
+            if (!home) {
+                cb.log("实时状态：点 3 次目録还没回到本丸 → 这一步做不了，跳过（不乱点）");
+                VdService.cardDone("rt", "没回到本丸，跳过");
+                return false;
+            }
+        } else {
+            f.recycle();
+            cb.log("实时状态：已经站在本丸主页，直接点左下角「状況」");
+        }
+
+        /* 2) 点状況，等面板出来 */
+        core.tapAt(tabX, tabY);
+        cb.log("实时状态：点「状況」(" + tabX + "," + tabY + ") → 等面板出来");
+        boolean open = false;
+        for (int i = 1; i <= 10; i++) {
+            sleep(320);
+            Bitmap g = shot(core);
+            open = onPanel(g);
+            if (g != null) g.recycle();
+            if (open) { cb.log("实时状态：面板已打开（五处部队红牌认到）"); break; }
+        }
+        if (!open) {
+            cb.log("实时状态：点「状況」后没认到面板打开 → 不读、不乱点，跳过");
+            VdService.cardDone("rt", "没认到面板");
+            return false;
+        }
+
+        /* 3) 读 14 项 */
+        long readAt = System.currentTimeMillis();
+        Bitmap r = shot(core);
+        if (r == null) {
+            cb.log("实时状态：面板打开但取不到帧 → 跳过");
+            VdService.cardDone("rt", "取帧失败");
+            return false;
+        }
+        String[] team = new String[5];
+        String[] heal = new String[4];
+        String[] forge = new String[4];
+        String naiban;
+        for (int i = 0; i < 5; i++)
+            team[i] = readAt(r, TEAM_BX[0], TEAM_BX[1], TEAM_Y[i] - TEAM_DY, TEAM_Y[i] + TEAM_DY);
+        for (int i = 0; i < 4; i++)
+            heal[i] = readAt(r, HEAL_BX[0], HEAL_BX[1], HEAL_Y[i] + HEAL_BY[0], HEAL_Y[i] + HEAL_BY[1]);
+        naiban = readAt(r, NAIBAN_BX[0], NAIBAN_BX[1], NAIBAN_BY[0], NAIBAN_BY[1]);
+        for (int i = 0; i < 4; i++)
+            forge[i] = readAt(r, FORGE_BX[0], FORGE_BX[1], FORGE_Y[i] + FORGE_BY[0], FORGE_Y[i] + FORGE_BY[1]);
+        r.recycle();
+
+        StringBuilder lg = new StringBuilder("实时状态：读得 ");
+        for (int i = 0; i < 5; i++) lg.append("部隊").append(i + 1).append("=").append(team[i] == null ? "—" : team[i]).append("　");
+        for (int i = 0; i < 4; i++) lg.append("手入").append(i + 1).append("=").append(heal[i] == null ? "—" : heal[i]).append("　");
+        lg.append("内番=").append(naiban == null ? "—" : naiban).append("　");
+        for (int i = 0; i < 4; i++) lg.append("鍛錬").append(i + 1).append("=").append(forge[i] == null ? "—" : forge[i]).append(i < 3 ? "　" : "");
+        cb.log(lg.toString());
+
+        /* 4) 点画面中间收面板，并确认真的关掉 */
+        /* 收面板的安全点：画面中间那块空白最稳；中心不行再试上下两块空白 */
+        int[][] spots = {{CLOSE_X, CLOSE_Y}, {1000, 300}, {1386, 1180}};
+        boolean closed = false;
+        outer:
+        for (int i = 0; i < spots.length; i++) {
+            int cx = (int) Math.round(spots[i][0] * w / (double) BW);
+            int cy = (int) Math.round(spots[i][1] * h / (double) BH);
+            for (int k = 1; k <= 2; k++) {
+                core.tapAt(cx, cy);
+                sleep(750);
+                Bitmap g = shot(core);
+                closed = g != null && !onPanel(g);
+                boolean home = g != null && atHome(g, tpls);
+                if (g != null) g.recycle();
+                cb.log("实时状态：点 (" + cx + "," + cy + ") 第 " + k + " 次收面板 → 红牌"
+                        + (closed ? "已消失" : "还在")
+                        + (closed && home ? "，且认到本丸主页 = 确认关好" : ""));
+                if (closed) break outer;
+            }
+        }
+        if (!closed) {
+            /* 关不掉就别往前走：下一项会从错界面开始 */
+            cb.log("实时状态：面板关不掉（三处空白都试过）→ 停下等人工，绝不带着开着的面板继续");
+            VdService.cardDone("rt", "面板关不掉，已停机");
+            Pilot.running = false;
+            return false;
+        }
+
+        /* 5) 存盘 + 排提醒 */
+        SharedPreferences sp = ctx.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
+        SharedPreferences.Editor e = sp.edit();
+        for (int i = 0; i < 5; i++) e.putString(K_TEAM[i], team[i] == null ? "" : team[i]);
+        for (int i = 0; i < 4; i++) e.putString(K_HEAL[i], heal[i] == null ? "" : heal[i]);
+        for (int i = 0; i < 4; i++) e.putString(K_FORGE[i], forge[i] == null ? "" : forge[i]);
+        e.putString(K_NAIBAN, naiban == null ? "" : naiban);
+        e.putLong(K_TS, readAt);
+        e.apply();
+
+        reminderSchedule(ctx, sp, readAt, team, heal, naiban, forge);
+        VdService.cardDone("rt", closed ? "点検完成，面板已关好" : "点检完成（面板未确认关闭）");
+        if (MainActivity.INSTANCE != null) MainActivity.INSTANCE.refreshRealtimePage();
+        return true;
     }
 
-    public static void refreshPage() {
-        if (host == null || act == null) return;
-        act.runOnUiThread(Realtime::populate);
+    /* ======================= 提醒：排闹钟 ======================= */
+
+    static String cn(int idx) {
+        return new String[]{"一", "二", "三", "四", "五"}[(idx < 0 ? 0 : idx) % 5];
     }
 
-    static void populate() {
-        if (host == null || act == null) return;
-        Activity a = act;
-        host.removeAllViews();
-
-        LinearLayout card = new LinearLayout(a);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(Theme.card, dp(18)));
-        card.setPadding(dp(54), dp(20), dp(54), dp(20));
-        host.addView(card, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout head = new LinearLayout(a);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView t = new TextView(a);
-        t.setText("本丸倒计时");
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, dp(44));
-        t.setTypeface(null, Typeface.BOLD);
-        t.setTextColor(Theme.title);
-        head.addView(t);
-        View sp = new View(a);
-        head.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView ts = new TextView(a);
-        String tm = Ledger.sp(a).getString(K_TS, "");
-        ts.setText(tm.isEmpty() ? "点検 未采集" : ("点検 " + tm));
-        ts.setTextSize(TypedValue.COMPLEX_UNIT_PX, dp(29));
-        ts.setTextColor(Theme.sub);
-        ts.setFontFeatureSettings("tnum");
-        head.addView(ts);
-        card.addView(head, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        for (int i = 0; i < 5; i++) card.addView(row(a, ARMY_NAME[i], armyState(i), "rt.v.a" + (i + 1)));
-        card.addView(gap(a));
-        for (int i = 0; i < 4; i++) card.addView(row(a, ROOM_NAME[i], roomState(i), "rt.v.h" + (i + 1)));
-        card.addView(gap(a));
-        card.addView(row(a, "内番", "空闲", "rt.v.nb"));
-        card.addView(gap(a));
-        for (int i = 0; i < 4; i++) card.addView(row(a, TANREN_NAME[i], "待機中", "rt.v.t" + (i + 1)));
-
-        TextView note = new TextView(a);
-        note.setText("点本丸左下角「状況」，读上面这些倒计时（剩余 hh:mm:ss）；读完自动关掉面板回本丸。"
-                + "没有倒计时的行显示待機中 / 空闲。");
-        note.setTextSize(TypedValue.COMPLEX_UNIT_PX, dp(28));
-        note.setTextColor(Theme.sub);
-        note.setLineSpacing(dp(6), 1f);
-        note.setPadding(0, dp(14), 0, 0);
-        card.addView(note);
-
-        tabular(host);
+    /** 把 hh:mm:ss 换算成绝对毫秒；读不出返回 -1 */
+    static long fireAt(long base, String hms) {
+        if (hms == null || hms.length() != 8) return -1;
+        try {
+            int hh = Integer.parseInt(hms.substring(0, 2));
+            int mm = Integer.parseInt(hms.substring(3, 5));
+            int ss = Integer.parseInt(hms.substring(6, 8));
+            return base + ((hh * 3600L + mm * 60L + ss) * 1000L);
+        } catch (Throwable t) {
+            return -1;
+        }
     }
 
-    private static String armyState(int i) {
-        String v = Ledger.sp(act).getString("rt.v.a" + (i + 1), "");
-        return v.isEmpty() ? "待機中" : "遠征/出陣中";
+    static final class Bucket {
+        long at;
+        String prefix, suffix;
+        List<String> items = new ArrayList<>();
     }
 
-    private static String roomState(int i) {
-        String v = Ledger.sp(act).getString("rt.v.h" + (i + 1), "");
-        return v.isEmpty() ? "未使用" : "手入中";
+    /** 同一类别、同一分钟到点的合并成一条（例：遠征　部隊二・四 帰還）；不同分钟各排各的 */
+    static void reminderSchedule(Context ctx, SharedPreferences sp, long readAt,
+                                 String[] team, String[] heal, String naiban, String[] forge) {
+        if (!sp.getBoolean(K_REM_ON, true)) {
+            cancelAll(ctx);
+            return;
+        }
+        Map<String, Bucket> bk = new LinkedHashMap<>();
+        if (sp.getBoolean(K_REM_TEAM, true)) {
+            for (int i = 0; i < 5; i++)
+                put(bk, "遠征", "帰還", "部隊" + cn(i), fireAt(readAt, team[i]));
+        }
+        if (sp.getBoolean(K_REM_HEAL, true)) {
+            for (int i = 0; i < 4; i++)
+                put(bk, "手入", "完成", "手入部屋" + cn(i), fireAt(readAt, heal[i]));
+        }
+        if (sp.getBoolean(K_REM_FORGE, true)) {
+            for (int i = 0; i < 4; i++)
+                put(bk, "鍛刀", "完成", "鍛錬所" + cn(i), fireAt(readAt, forge[i]));
+        }
+        if (sp.getBoolean(K_REM_NAIBAN, true))
+            put(bk, "内番", "完成", "", fireAt(readAt, naiban));
+
+        cancelAll(ctx);
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        long now = System.currentTimeMillis();
+        int seq = 0;
+        for (Map.Entry<String, Bucket> en : bk.entrySet()) {
+            Bucket b = en.getValue();
+            if (b.at <= now + 1000) continue;                 /* 已经过了就不补弹 */
+            String text = b.items.isEmpty()
+                    ? b.prefix + "\u3000" + b.suffix
+                    : b.prefix + "\u3000" + join(b.items) + " " + b.suffix;
+            Intent it = new Intent(ctx, ReminderRx.class);
+            it.putExtra("text", text);
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, ++seq, it,
+                    PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+            try {
+                if (Build.VERSION.SDK_INT >= 23) {
+                    boolean exact = true;
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        try { exact = am.canScheduleExactAlarms(); } catch (Throwable ignored) { exact = false; }
+                    }
+                    if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, b.at, pi);
+                    else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, b.at, pi);
+                } else {
+                    am.set(AlarmManager.RTC_WAKEUP, b.at, pi);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
-    private static View gap(Activity a) {
-        View v = new View(a);
-        v.setBackground(round(Theme.line, 0));
-        v.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(2))));
-        LinearLayout wrap = new LinearLayout(a);
-        wrap.setPadding(0, dp(10), 0, dp(10));
-        wrap.addView(v, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(2))));
-        return wrap;
+    static String join(List<String> items) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append("・");
+            sb.append(items.get(i));
+        }
+        return sb.toString();
     }
 
-    private static View row(Activity a, String name, String state, String key) {
-        LinearLayout r = new LinearLayout(a);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, 0, 0, 0);
-        r.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(84)));
-
-        TextView nm = new TextView(a);
-        nm.setText(name);
-        nm.setTextSize(TypedValue.COMPLEX_UNIT_PX, dp(40));
-        nm.setTextColor(Theme.text);
-        r.addView(nm);
-
-        View sp = new View(a);
-        r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        TextView st = new TextView(a);
-        st.setText(state);
-        st.setTextSize(TypedValue.COMPLEX_UNIT_PX, dp(28));
-        st.setTextColor(Theme.sub);
-        st.setPadding(0, 0, dp(28), 0);
-        r.addView(st);
-
-        String v = Ledger.sp(a).getString(key, "");
-        TextView vl = new TextView(a);
-        boolean on = !v.isEmpty();
-        vl.setText(on ? v : NA);
-        vl.setTextSize(TypedValue.COMPLEX_UNIT_PX, dp(on ? 44 : 36));
-        vl.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
-        vl.setTextColor(on ? Theme.title : Theme.disabled);
-        vl.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
-        vl.setFontFeatureSettings("tnum");
-        vl.setMinWidth(dp(150));
-        r.addView(vl);
-        return r;
+    static void put(Map<String, Bucket> bk, String prefix, String suffix, String item, long at) {
+        if (at <= 0) return;
+        String key = (at / 60000L) + "|" + prefix;             /* 到点分钟 + 类别 = 合并单位 */
+        Bucket b = bk.get(key);
+        if (b == null) {
+            b = new Bucket();
+            b.at = at;
+            b.prefix = prefix;
+            b.suffix = suffix;
+            bk.put(key, b);
+        }
+        if (item.length() > 0) b.items.add(item);
     }
 
-    private static GradientDrawable round(int color, int r) {
+    static void cancelAll(Context ctx) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        Intent it = new Intent(ctx, ReminderRx.class);
+        for (int i = 0; i < 64; i++) {
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, i, it,
+                    PendingIntent.FLAG_NO_CREATE | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+            if (pi != null) { am.cancel(pi); pi.cancel(); }
+        }
+    }
+
+    /* ======================= 通知 ======================= */
+
+    static void ensureChannel(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        NotificationChannel ch = new NotificationChannel(CHANNEL, "本丸提醒", NotificationManager.IMPORTANCE_DEFAULT);
+        ch.setDescription("本丸倒计时到点提醒");
+        nm.createNotificationChannel(ch);
+    }
+
+    static void notifyNow(Context c, String text) {
+        ensureChannel(c);
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        android.app.Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= 26) b = new android.app.Notification.Builder(c, CHANNEL);
+        else b = new android.app.Notification.Builder(c);
+        b.setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setContentTitle(text)
+                .setAutoCancel(true);
+        Intent it = new Intent();
+        PendingIntent pi = PendingIntent.getActivity(c, 0,
+                c.getPackageManager().getLaunchIntentForPackage(c.getPackageName()),
+                PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+        b.setContentIntent(pi);
+        try {
+            nm.notify(text.hashCode(), b.build());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 前台就弹 5 秒横幅，后台就走通知栏；两条路都不碰挂机流程 */
+    static void deliver(Context c, String text) {
+        MainActivity m = MainActivity.INSTANCE;
+        if (m != null && m.isBannerable()) {
+            m.showBanner(text);
+            return;
+        }
+        notifyNow(c, text);
+    }
+
+    static boolean canPost(Context c) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return c.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
+    }
+
+    /* ======================= 页面 ======================= */
+
+    static Activity act;
+    static LinearLayout host;
+    static float scale = 1f;
+
+    static int sx(float px1440) { return (int) Math.round(px1440 * scale); }
+
+    static GradientDrawable round(int color, int radius) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
-        g.setCornerRadius(r);
+        g.setCornerRadius(radius);
         return g;
     }
 
-    private static void tabular(View v) {
-        if (v instanceof TextView) {
-            try { ((TextView) v).setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+    /** 任务分页里的一块内容：直接塞进调用方给的容器（外层已经有滚动和边距，这里不再套 ScrollView） */
+    public static View page(Activity a) {
+        act = a;
+        scale = a.getResources().getDisplayMetrics().widthPixels / 1440f;
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        host = box;
+        fill();
+        return box;
+    }
+
+    /** 跑完一次读数后让页面跟着刷新（不切页、不动别的页） */
+    public static void refresh() {
+        try { fill(); } catch (Throwable ignored) {}
+    }
+
+    static long ts() {
+        if (act == null) return 0;
+        return act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE).getLong(K_TS, 0);
+    }
+
+    static String val(String k) {
+        return act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE).getString(k, "");
+    }
+
+    static String tsText() {
+        long t = ts();
+        if (t <= 0) return "未采集";
+        return "点検 " + new SimpleDateFormat("MM-dd HH:mm", Locale.US).format(new Date(t));
+    }
+
+    static String etaText(long base, String hms) {
+        if (hms == null || hms.length() != 8 || base <= 0) return "";
+        long at = fireAt(base, hms);
+        if (at <= 0) return "";
+        Date d = new Date(at);
+        SimpleDateFormat same = new SimpleDateFormat("HH:mm", Locale.US);
+        SimpleDateFormat other = new SimpleDateFormat("MM-dd HH:mm", Locale.US);
+        Date now = new Date(base);
+        boolean sameDay = new SimpleDateFormat("yyyyMMdd", Locale.US).format(d)
+                .equals(new SimpleDateFormat("yyyyMMdd", Locale.US).format(now));
+        return "预计 " + (sameDay ? same.format(d) : other.format(d));
+    }
+
+    static TextView tv(String s, float size, int color, boolean bold) {
+        TextView t = new TextView(act);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, sx(size));
+        if (bold) t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(color);
+        return t;
+    }
+
+    /** 一张卡：标题 + 若干行 */
+    static LinearLayout card(String title, String right) {
+        LinearLayout c = new LinearLayout(act);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(round(Theme.card, sx(20)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = sx(24);
+        c.setLayoutParams(lp);
+
+        LinearLayout head = new LinearLayout(act);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(sx(34), sx(24), sx(34), sx(10));
+        TextView t = tv(title, 36, Theme.title, true);
+        head.addView(t);
+        View sp = new View(act);
+        head.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+        if (right != null && right.length() > 0) head.addView(tv(right, 26, Theme.disabled, false));
+        c.addView(head);
+        return c;
+    }
+
+    /** 一行：名称 / 状态 / 右侧两行（倒计时 + 预计） */
+    static View row(String name, String state, String hms, long base) {
+        LinearLayout r = new LinearLayout(act);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(sx(34), 0, sx(34), 0);
+
+        TextView nm = tv(name, 36, Theme.text, false);
+        r.addView(nm);
+        View sp = new View(act);
+        r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+        if (state != null && state.length() > 0) {
+            TextView st = tv(state, 26, Theme.sub, false);
+            st.setPadding(0, 0, sx(28), 0);
+            r.addView(st);
         }
-        if (v instanceof android.view.ViewGroup) {
-            android.view.ViewGroup g = (android.view.ViewGroup) v;
-            for (int i = 0; i < g.getChildCount(); i++) tabular(g.getChildAt(i));
+
+        LinearLayout right = new LinearLayout(act);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.RIGHT);
+        String v = (hms != null && hms.length() == 8) ? hms : "—:—:—";
+        TextView t1 = tv(v, (hms != null && hms.length() == 8) ? 36 : 31,
+                (hms != null && hms.length() == 8) ? Theme.title : Theme.disabled,
+                hms != null && hms.length() == 8);
+        t1.setGravity(Gravity.RIGHT);
+        try { t1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+        right.addView(t1);
+        if (hms != null && hms.length() == 8) {
+            String eta = etaText(base, hms);
+            if (eta.length() > 0) {
+                TextView t2 = tv(eta, 26, Theme.sub, false);
+                t2.setGravity(Gravity.RIGHT);
+                try { t2.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+                right.addView(t2);
+            }
+        }
+        r.addView(right);
+        r.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, sx(84)));
+        return r;
+    }
+
+    /** 开关行：标签 + 全站 themeSwitch */
+    static View toggle(String label, String key, boolean def, final String desc) {
+        final Activity a = act;
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(sx(34), sx(10), sx(34), sx(10));
+
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.addView(tv(label, 32, Theme.text, false), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Switch sw = ((MainActivity) a).themeSwitch();
+        final SharedPreferences sp = a.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
+        sw.setChecked(sp.getBoolean(key, def));
+        sw.setOnCheckedChangeListener((v, on) -> {
+            sp.edit().putBoolean(key, on).apply();
+            if (key.equals(K_REM_ON) && on) ((MainActivity) a).askNotifyPermission();
+        });
+        r.addView(sw);
+        box.addView(r);
+        if (desc != null && desc.length() > 0) box.addView(tv(desc, 24, Theme.sub, false));
+        return box;
+    }
+
+    static void fill() {
+        if (host == null || act == null) return;
+        host.removeAllViews();
+        SharedPreferences sp = act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
+
+        /* 标题行 */
+        LinearLayout titleRow = new LinearLayout(act);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(tv("实时状态", 50, Theme.title, true), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        titleRow.addView(tv(tsText(), 26, Theme.disabled, false));
+        host.addView(titleRow);
+        host.addView(tv("轮到本项时点「状況」读一次，读完点中间关掉并确认关好，接着下一项。",
+                27, Theme.sub, false));
+
+        /* 提醒卡 */
+        LinearLayout rc = new LinearLayout(act);
+        rc.setOrientation(LinearLayout.VERTICAL);
+        rc.setBackground(round(Theme.card, sx(20)));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = sx(24);
+        rc.setLayoutParams(rlp);
+
+        LinearLayout rh = new LinearLayout(act);
+        rh.setOrientation(LinearLayout.HORIZONTAL);
+        rh.setGravity(Gravity.CENTER_VERTICAL);
+        rh.setPadding(sx(34), sx(24), sx(34), sx(6));
+        rh.addView(tv("到点提醒", 36, Theme.title, true), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final Switch ms = ((MainActivity) act).themeSwitch();
+        ms.setChecked(sp.getBoolean(K_REM_ON, true));
+        ms.setOnCheckedChangeListener((v, on) -> {
+            sp.edit().putBoolean(K_REM_ON, on).apply();
+            if (on) ((MainActivity) act).askNotifyPermission();
+        });
+        rh.addView(ms);
+        rc.addView(rh);
+        rc.addView(tv("App 在前台改弹页面顶部提示条，挂机中不弹系统通知。", 24, Theme.sub, false,
+                sx(34), 0, sx(34), sx(6)));
+        rc.addView(toggle("部隊遠征帰還", K_REM_TEAM, true, ""));
+        rc.addView(toggle("手入完成", K_REM_HEAL, true, ""));
+        rc.addView(toggle("鍛刀完成", K_REM_FORGE, true, ""));
+        rc.addView(toggle("内番完成", K_REM_NAIBAN, false, ""));
+        host.addView(rc);
+
+        long base = ts();
+
+        /* 部隊 */
+        LinearLayout c1 = card("部隊", "");
+        for (int i = 0; i < 5; i++) {
+            String v = sp.getString(K_TEAM[i], "");
+            c1.addView(row("部隊" + cn(i), v.length() == 8 ? "遠征中" : "待機中", v, base));
+        }
+        host.addView(c1);
+
+        /* 内番（只有一行时间） */
+        String nb = sp.getString(K_NAIBAN, "");
+        LinearLayout c2 = new LinearLayout(act);
+        c2.setOrientation(LinearLayout.HORIZONTAL);
+        c2.setGravity(Gravity.CENTER_VERTICAL);
+        c2.setBackground(round(Theme.card, sx(20)));
+        c2.setPadding(sx(34), sx(22), sx(34), sx(22));
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        l2.topMargin = sx(20);
+        c2.setLayoutParams(l2);
+        c2.addView(tv("内番", 36, Theme.title, true), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout nbRight = new LinearLayout(act);
+        nbRight.setOrientation(LinearLayout.VERTICAL);
+        nbRight.setGravity(Gravity.RIGHT);
+        TextView n1 = tv(nb.length() == 8 ? nb : "—:—:—", nb.length() == 8 ? 38 : 31,
+                nb.length() == 8 ? Theme.title : Theme.disabled, nb.length() == 8);
+        n1.setGravity(Gravity.RIGHT);
+        try { n1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+        nbRight.addView(n1);
+        if (nb.length() == 8) {
+            String eta = etaText(base, nb);
+            TextView n2 = tv(eta, 26, Theme.sub, false);
+            n2.setGravity(Gravity.RIGHT);
+            nbRight.addView(n2);
+        }
+        c2.addView(nbRight);
+        host.addView(c2);
+
+        /* 手入部屋 */
+        LinearLayout c3 = card("手入部屋", "");
+        for (int i = 0; i < 4; i++) {
+            String v = sp.getString(K_HEAL[i], "");
+            c3.addView(row("手入部屋" + cn(i), v.length() == 8 ? "手入中" : "未使用", v, base));
+        }
+        host.addView(c3);
+
+        /* 鍛錬所 */
+        LinearLayout c4 = card("鍛錬所", "");
+        for (int i = 0; i < 4; i++) {
+            String v = sp.getString(K_FORGE[i], "");
+            c4.addView(row("鍛錬所" + cn(i), v.length() == 8 ? "鍛刀中" : "待機中", v, base));
+        }
+        host.addView(c4);
+
+        host.addView(tv("上行 = 倒计时，下行 = 预计完成时刻（跨天标日期）；读不出的行只显示 —:—:—。",
+                24, Theme.sub, false, 0, 0, sx(16), 0));
+    }
+
+    static TextView tv(String s, float size, int color, boolean bold, int l, int t, int rr, int b) {
+        TextView v = tv(s, size, color, bold);
+        v.setPadding(sx(l), sx(t), sx(rr), sx(b));
+        return v;
+    }
+}
+
+/** 到点闹钟的接收端：只干一件事——把文案交给 deliver()，不碰任务流程 */
+class ReminderRx extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        try {
+            String text = intent.getStringExtra("text");
+            if (text == null || text.length() == 0) return;
+            Realtime.deliver(context, text);
+        } catch (Throwable ignored) {
         }
     }
 }
