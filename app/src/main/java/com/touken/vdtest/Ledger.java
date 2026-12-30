@@ -1840,13 +1840,29 @@ public class Ledger {
            真放不下就自动降一档到 15sp，保证整排始终一行显示不折行 */
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         t.setSingleLine(true);
-        row.addView(t, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        /* 按自然宽度排，绝不加权重去抢剩余宽度：这一行后面还有眼睛、修改、刷新，
+           抢宽度会把「審神者 名字 Lv」的尾巴（Lv）裁掉。
+           真放不下时按整排实测宽度逐档缩，缩到装得下为止（16→11） */
+        row.addView(t);
         t.post(() -> {
             try {
-                if (t.getWidth() <= 0) return;
-                float need = android.text.Layout.getDesiredWidth(t.getText(), t.getPaint());
-                if (need > t.getWidth()) t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                int avail = row.getWidth();
+                if (avail <= 0) return;
+                float size = 16f;
+                while (size > 11f) {
+                    float need = android.text.Layout.getDesiredWidth(t.getText(), t.getPaint());
+                    int others = 0;
+                    for (int i = 0; i < row.getChildCount(); i++) {
+                        View c = row.getChildAt(i);
+                        if (c == t || c.getVisibility() != View.VISIBLE) continue;
+                        LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) c.getLayoutParams();
+                        others += c.getMeasuredWidth() + p.leftMargin + p.rightMargin;
+                    }
+                    if (others + need <= avail) break;
+                    size -= 1f;
+                    t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+                    t.requestLayout();
+                }
             } catch (Throwable ignored) {}
         });
 
