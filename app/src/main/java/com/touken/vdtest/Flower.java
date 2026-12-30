@@ -313,7 +313,18 @@ public final class Flower {
                 int decY = r.y - (int) Math.round(DEC_OFF_Y * H / 1280f);
                 if (decY < 0.16 * H || decY > 0.93 * H) continue;      /* 贴顶/贴底的行不点，等滑动 */
                 if (r.kiri < 0) continue;                              /* 気力读不出：跳过这振，不猜 */
-                if (r.canPick == 0) {                                  /* 決定是灰的：远征/内番占着，点了也白点 */
+                /* 第一道：左侧竖排标签。有字就说明这振已经编在某个部队（一ノX / 三ノ二 / 五ノ一…），挑不走 */
+                if (r.teamNo > 0 || r.teamNo == -9) {
+                    String key = "T" + finger(r);
+                    String where = r.teamNo > 0 ? ("部隊" + cn(r.teamNo) + " 里") : "别的部队里";
+                    if (GRAY.add(key)) graySkipped++;
+                    log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力 " + r.kiri + "、Lv " + r.lv
+                            + " 左侧标签有「" + (r.teamNo > 0 ? cn(r.teamNo) + "ノ…" : "部队号") + "」，"
+                            + where + "→ 跳过（本次已跳过 " + graySkipped + " 振）");
+                    continue;
+                }
+                if (r.teamNo == -2) continue;                          /* 标签格没进画面：判不准，不点 */
+                if (r.canPick == 0) {                                  /* 第二道交叉验证：決定是灰的，点了也白点 */
                     String key = finger(r);
                     if (GRAY.add(key)) {
                         graySkipped++;
@@ -367,6 +378,18 @@ public final class Flower {
 
     private static String finger(IreiCore.Row r) {
         return r.lv + "/" + r.kiri + "/" + r.filled;
+    }
+
+    /** 部队番号写成汉字，日志用 */
+    private static String cn(int n) {
+        switch (n) {
+            case 1: return "一";
+            case 2: return "二";
+            case 3: return "三";
+            case 4: return "四";
+            case 5: return "五";
+            default: return "?";
+        }
     }
 
     /* ================= 装刀装 ================= */

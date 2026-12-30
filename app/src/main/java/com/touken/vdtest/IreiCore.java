@@ -57,6 +57,13 @@ public final class IreiCore {
     public static final int DEC_RED_FULL = 2000;   /* 红到这个数以上 = 可点 */
     public static final int DEC_RED_NONE = 300;    /* 红低于这个数 = 灰的，点不动 */
 
+    /* 名单最左侧那一窄栏：已经被编进某个部队的刀，这里会竖着写「部隊番号ノ格番号」（一ノ一 / 三ノ二 / 五ノ一…）。
+       没被编进任何部队的刀，这一栏是空的 —— 只有空栏的才能被挑走。
+       位置跟行锚点（気力斜杠的顶）走：最上面那个字落在 锚点-100 .. 锚点-65 之间。 */
+    public static final double TAG_X0 = 378.0 / 2772, TAG_X1 = 419.0 / 2772;
+    public static final double TAG_DY0 = -100.0 / 1280, TAG_DY1 = -65.0 / 1280;
+    public static final int TAG_INK_ON = 60;       /* 这一格里墨迹多到这个数 = 有标签 */
+
     public static final int TAN_FILLED = 1500;
     public static final int TAN_EMPTY = 200;
 
@@ -90,6 +97,8 @@ public final class IreiCore {
         public int filled = -1;
         /** 这颗「決定」能不能点：1=红的可点，0=灰的（远征/内番/别的部队占着），-1=判不准 */
         public int canPick = -1;
+        /** 左侧竖排归属标签：-1=空（没编进任何部队，可以挑），1~5=部队番号，-9=有字但号认不出，-2=这一格没在图里 */
+        public int teamNo = -1;
         public String raw = "-";
         public int kiriBest = 999, kiriLead = 0;   /* 気力：最差距离 / 最小领先，日志用 */
         public int lvBest = 999, lvLead = 0;
@@ -99,7 +108,8 @@ public final class IreiCore {
             return "気力=" + (kiri < 0 ? "读不出(" + raw + ")" : String.valueOf(kiri))
                     + " Lv=" + (lv < 0 ? "读不出" : String.valueOf(lv))
                     + " 刀装=" + (filled == 1 ? "已装" : filled == 0 ? "空" : "判不准")
-                    + " 決定=" + (canPick == 1 ? "可点" : canPick == 0 ? "灰的" : "?");
+                    + " 決定=" + (canPick == 1 ? "可点" : canPick == 0 ? "灰的" : "?")
+                    + " 标签=" + (teamNo == -1 ? "空" : teamNo > 0 ? (teamNo + "ノ?") : teamNo == -9 ? "有字?" : "越界");
         }
     }
 
@@ -135,6 +145,7 @@ public final class IreiCore {
               .append(" 気力").append(r.kiri < 0 ? "?" : String.valueOf(r.kiri))
               .append(" Lv").append(r.lv < 0 ? "?" : String.valueOf(r.lv))
               .append(" 刀装").append(r.filled == 1 ? "有" : r.filled == 0 ? "空" : "?")
+              .append(r.teamNo > 0 ? " 队" + r.teamNo + "ノ?" : r.teamNo == -9 ? " 队?" : "")
               .append(r.canPick == 0 ? " 決定灰" : "");
         }
         return sb.toString();
@@ -213,6 +224,15 @@ public final class IreiCore {
             r.lvLead = lm[1];
         }
 
+        /* 左侧竖排归属标签：有字 = 已经编在某个部队里，挑不走（这是主判据，比按钮颜色早一步） */
+        int tx0 = (int) Math.round(TAG_X0 * W), tx1 = (int) Math.round(TAG_X1 * W);
+        int ty0 = y + (int) Math.round(TAG_DY0 * H), ty1 = y + (int) Math.round(TAG_DY1 * H);
+        if (ty0 < 0 || ty1 > H || tx1 - tx0 < 20 || ty1 - ty0 < 10) {
+            r.teamNo = -2;
+        } else {
+            r.teamNo = readTag(px, W, tx0, tx1, ty0, ty1);
+        }
+
         /* 決定按钮：红=可点，灰=别人占着（远征/内番/别的部队） */
         int dx0 = (int) Math.round(DEC_X0 * W), dx1 = (int) Math.round(DEC_X1 * W);
         int dy0 = Math.max(0, y + (int) Math.round(DEC_DY0 * H));
@@ -229,8 +249,7 @@ public final class IreiCore {
             r.canPick = red >= DEC_RED_FULL ? 1 : red <= DEC_RED_NONE ? 0 : -1;
         }
 
-        int sx0 = (int) Math.round(SLOT_X0 * W), sx1 = (int) Math.round(SLOT_X1 * W);
-        int sy0 = Math.max(0, y + (int) Math.round(SLOT_DY0 * H));
+        int sx0 = (int) Math.round(SLOT_X0 * W), sx1 = (int) Math.round(SLOT_X1 * W);        int sy0 = Math.max(0, y + (int) Math.round(SLOT_DY0 * H));
         int sy1 = Math.min(H, y + (int) Math.round(SLOT_DY1 * H));
         if (sy1 - sy0 > 20 && sx1 - sx0 > 20) {
             int tan = 0;
@@ -245,6 +264,63 @@ public final class IreiCore {
             r.filled = tan >= TAN_FILLED ? 1 : tan <= TAN_EMPTY ? 0 : -1;
         }
         return r;
+    }
+
+    /** 读最左侧那一格归属标签的最上面一个字（一/二/三/四/五）。这一格空着就返回 -1（没编进任何部队）。 */
+    static int readTag(int[] px, int W, int x0, int x1, int y0, int y1) {
+        int w = x1 - x0, h = y1 - y0;
+        boolean[][] ink = new boolean[h][w];
+        int total = 0;
+        for (int r = 0; r < h; r++) {
+            for (int c = 0; c < w; c++) {
+                ink[r][c] = gray(px[(y0 + r) * W + x0 + c]) < 140;
+                if (ink[r][c]) total++;
+            }
+        }
+        if (total < TAG_INK_ON) return -1;                 /* 空栏：这振没被编进任何部队 */
+
+        int r0 = h, r1 = -1;
+        for (int r = 0; r < h; r++) {
+            for (int c = 0; c < w; c++) {
+                if (ink[r][c]) {
+                    if (r < r0) r0 = r;
+                    if (r > r1) r1 = r;
+                    break;
+                }
+            }
+        }
+        if (r1 < 0) return -1;
+
+        /* 横向条带（一个横画算一条） */
+        int bands = 0;
+        for (int r = r0; r <= r1; r++) {
+            boolean has = false;
+            for (int c = 0; c < w; c++) if (ink[r][c]) { has = true; break; }
+            boolean prev = false;
+            if (r > r0) for (int c = 0; c < w; c++) if (ink[r - 1][c]) { prev = true; break; }
+            if (has && !prev) bands++;
+        }
+
+        int gh = r1 - r0 + 1;
+        if (gh <= 12) return 1;                             /* 一：一根横画 */
+
+        /* 一整条竖画（贯通上下的列）= 字形里有竖笔：五 / 四 */
+        boolean tallColL = false, tallColR = false, tallCol = false;
+        int need = Math.max(6, (int) Math.round(gh * 0.75));
+        for (int c = 0; c < w; c++) {
+            int n = 0, top = -1, bot = -1;
+            for (int r = r0; r <= r1; r++) if (ink[r][c]) { n++; if (top < 0) top = r; bot = r; }
+            if (n >= need && bot - top + 1 >= need) {
+                tallCol = true;
+                if (c < w / 4) tallColL = true;
+                if (c > w * 3 / 4) tallColR = true;
+            }
+        }
+        if (tallColL && tallColR && bands <= 2) return 4;    /* 四：左右两条竖画 + 上下横 */
+        if (tallCol) return 5;                               /* 五：有竖笔连着三道横 */
+        if (bands == 2) return 2;
+        if (bands == 3) return 3;
+        return -9;                                           /* 有字但认不出是几，照样按「被占着」处理 */
     }
 
     /** 读一段横向区域里的数字（可能 1~3 位），按列空隙切字后逐字比对 */
