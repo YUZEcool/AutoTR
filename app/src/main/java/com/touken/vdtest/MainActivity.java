@@ -4805,13 +4805,15 @@ public class MainActivity extends Activity {
         c.addView(card3);
 
         /* ===== 运行模式：单独一张卡，就在「外观」下面 =====
-           开＝允许切后台/息屏继续跑；关＝只允许前台，切走或熄屏即停 */
+           卡上小标题叫「运行模式」，卡里那行叫「后台模式」，右边一颗总开关；
+           只有开关本身能切，点文字不动它 */
         LinearLayout card4 = card();
+        card4.addView(cardTitle("运行模式"));
         LinearLayout bgRow = new LinearLayout(this);
         bgRow.setOrientation(LinearLayout.HORIZONTAL);
         bgRow.setGravity(Gravity.CENTER_VERTICAL);
-        bgRow.setPadding(0, 0, 0, dp(2));
-        TextView bgT = rowTitle("运行模式");
+        bgRow.setPadding(0, dp(2), 0, 0);
+        TextView bgT = rowTitle("后台模式");
         bgRow.addView(bgT, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         final SharedPreferences spBg = getSharedPreferences(PREF, MODE_PRIVATE);
@@ -4838,10 +4840,8 @@ public class MainActivity extends Activity {
         bgD.setTextSize(11);
         bgD.setTextColor(C_SUB);
         bgD.setLineSpacing(dp(2), 1f);
-        bgD.setPadding(0, dp(3), 0, 0);
+        bgD.setPadding(0, dp(4), 0, 0);
         card4.addView(bgD);
-
-        /* 只有开关本身能切，点标题或说明不动它 */
         c.addView(card4);
 
         TextView g2 = new TextView(this);
