@@ -313,8 +313,9 @@ public final class Flower {
                 int decY = r.y - (int) Math.round(DEC_OFF_Y * H / 1280f);
                 if (decY < 0.16 * H || decY > 0.93 * H) continue;      /* 贴顶/贴底的行不点，等滑动 */
                 if (r.kiri < 0) continue;                              /* 気力读不出：跳过这振，不猜 */
-                /* 第一道：左侧竖排标签。有字就说明这振已经编在某个部队（一ノX / 三ノ二 / 五ノ一…），挑不走 */
-                if (r.teamNo > 0 || r.teamNo == -9) {
+                /* 第一道：左侧竖排标签。有字就说明这振已经编在某个部队（一ノX / 三ノ二 / 五ノ一…），
+                   别的部队的一律挑不走（不动别人的队）；本部队（TEAM+1）的行照常按下面的按钮/参数再判 */
+                if (r.teamNo == -9 || (r.teamNo > 0 && r.teamNo != TEAM + 1)) {
                     String key = "T" + finger(r);
                     String where = r.teamNo > 0 ? ("部隊" + cn(r.teamNo) + " 里") : "某个部队里";
                     String state = r.canPick == 0 ? "（那支部队在遠征/内番，按钮也是灰的）"
