@@ -3201,7 +3201,7 @@ public class MainActivity extends Activity {
             dot.setOn(on);
 
             TextView name = new TextView(this);
-            name.setText(srvName[i]);
+            name.setText(i == 0 ? "日服" : "国服（暂时待定）");
             name.setTextSize(13);
             name.setIncludeFontPadding(false);
             name.setTextColor(on ? C_MAIN_D : Theme.c(0xFF6B666A));
@@ -3213,22 +3213,11 @@ public class MainActivity extends Activity {
 
             row.addView(dot);
             row.addView(name);
-            if (!on) {
-                TextView tag = new TextView(this);
-                tag.setText("未开发");
-                tag.setTextSize(11);
-                tag.setTextColor(C_SUB);
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                tlp.setMargins(dp(8), 0, 0, 0);
-                tag.setLayoutParams(tlp);
-                row.addView(tag);
-            }
             c0.addView(row);                  /* 不给点击事件：现在不允许切换 */
         }
 
         TextView srvHelp = new TextView(this);
-        srvHelp.setText("目前只能匹配日服，国服暂未开发。");
+        srvHelp.setText("目前只能匹配日服，国服暂时待定。");
         srvHelp.setTextSize(11);
         srvHelp.setTextColor(C_SUB);
         srvHelp.setLineSpacing(dp(4), 1f);
