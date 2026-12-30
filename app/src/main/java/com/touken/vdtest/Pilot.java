@@ -298,6 +298,12 @@ public class Pilot {
     static List<Matcher.Tpl> HOME_OK = new ArrayList<>();
     /** 旗子模板（assets/tpl/旗_全屏.png），loop 开始时填好，供 flagWatch 用 */
     static List<Matcher.Tpl> FLAG_TPL = new ArrayList<>();
+    /** 本丸模板（start 时从模板表里挑出来）：flagWatch 里认到本丸就立刻退出「地图连采」 */
+    static List<Matcher.Tpl> HOME_TPL = new ArrayList<>();
+    static int flagOffFrame = 0;      /* 旗子坐标连续落在画面外的帧数 */
+    static long mapWatchSince = 0;    /* 连当「全屏地图」的起点，超过 30 秒就放弃 */
+    /** 旗子连续「在路上」的起始时间：久了就说明画面不在大地图上，回去重新认页面 */
+    static long flagOnRoadSince = 0;
 
     /** 部隊選択页顶部五个部队标签（实测 2772x1280 的 部队标签条）：灰色=当前选中，红色=未选中 */
     static final double TEAM_TAB_Y = 0.1328;
@@ -572,6 +578,8 @@ public class Pilot {
            FLAG_FULL 一直是空表 → flagWatch 每帧都在空表上匹配、永远判不出旗子，
            所以「战斗点」从头到尾一次都没计过（日志里从来见不到「戦闘点判定」）。 */
         buildFlagMulti(ctx, cb);
+        HOME_TPL.clear();
+        for (Matcher.Tpl t : tpls) if (t.name.startsWith("本丸")) HOME_TPL.add(t);
         running = true;
         new Thread(() -> loop(core, ctx, tpls, cb), "pilot").start();
     }
@@ -1116,6 +1124,8 @@ public class Pilot {
                 }
                 /* 每帧都判一次战斗点：不看这一屏是不是「自動行軍中」，只要看得到旗子就判 */
                 boolean onMap = flagWatch(core, f, ctx, cb);
+                if (onMap) mapWatchSince = (mapWatchSince == 0 ? System.currentTimeMillis() : mapWatchSince);
+                else mapWatchSince = 0;
                 List<Matcher.Hit> all = null;
                 if (!prioTpls.isEmpty()) {
                     /* 快路径：只运行軍 + 伤情 + 刀装这几张。行軍按钮带 3 秒倒计时，越早点到越省时间；
@@ -1205,12 +1215,22 @@ public class Pilot {
                     continue;
                 }
 
+                if (hit.score >= TH) mapWatchSince = 0;
                 if (hit.score < TH) {
                     /* 地图页：只要能看到旗子，就说明人在全屏地图上（自动行军会自己推进）。
                        这种页没有模板、也不该点东西 —— 之前在这里会盲点屏幕最下方，既会把行军路线点歪，
                        又把“连动 40 秒”的计时耗光，表现出来就是“过了几个战斗点莫名停了”。 */
                     if (onMap) {
                         long nowMap = System.currentTimeMillis();
+                        /* 兜底：万一旗子模板在某张非大地图的页面上一直误命中，
+                           这里最多当 30 秒地图，超了就放弃「地图连采」交回普通页面逻辑，
+                           不再无限空转（v0.586 日志里那串几万行的「在路上」就是这么来的） */
+                        if (mapWatchSince == 0) mapWatchSince = nowMap;
+                        if (nowMap - mapWatchSince > 30000) {
+                            mapWatchSince = 0;
+                            onMap = false;
+                            dt(cb, "  ↳ 已经连当 30 秒「全屏地图」还没回到正常流程 → 不再当地图，按普通页面重新认");
+                        }
                         if (nowMap - mapLogAt > 1500) {
                             mapLogAt = nowMap;
                             dt(cb, "  ↳ 在全屏地图上（看到旗子）→ 紧贴画面判点，不乱点");
@@ -2160,6 +2180,18 @@ public class Pilot {
      */
     private static boolean flagWatch(VdCore core, Bitmap f, Context ctx, Cb cb) {
         if (f == null) return false;
+        /* 先认本丸：回到本丸就说明早就离开大地图了，立刻退出「地图连采」交回主流程。
+           以前只看旗子，本丸背景偶尔被当成旗子（0.7+）、坐标又落在节点外，
+           这一等就无限循环——日志里那串「旗子站在 (0.683,1.007)…在路上」就是这么来的。 */
+        if (!HOME_TPL.isEmpty()) {
+            Matcher.Hit hh = bestHit(Matcher.allIn(f, HOME_TPL, S, 0, 0, 1, 1));
+            /* 阈值不能定高：本丸页全屏匹配常只有 0.45~0.55（模板是全屏小图），
+               以前用 0.85 等于永远退不出去，才出现「人在本丸、地图连采一直判在路上」的死循环 */
+            if (hh != null && hh.score >= 0.50) {
+                flagOnRoadSince = 0;
+                return false;
+            }
+        }
         Matcher.Hit h = bestHit(Matcher.allIn(f, FLAG_FULL, S, 0, 0, 1, 1));
         double score = h == null ? -1 : h.score;
         /* 小图（节点是放宽尺寸标出来的）旗子画得更小、匹配分天然偏低，阈值跟着放到 0.60 */
@@ -2197,19 +2229,42 @@ public class Pilot {
         String where = "全屏地图";
         long now = System.currentTimeMillis();
         boolean nodeChanged = best != lastFlagNode;
-        boolean mayLog = nodeChanged || now - flagLogAt > 1500;
+        boolean mayLog = nodeChanged || now - flagLogAt > 3000;
         /* 预设图的节点彼此隔得远（1-1 相邻约 0.15 屏宽），容差放宽到 0.020，
            旗子走位有一点点抖也不会漏点；现场扫出来的图仍用紧容差 0.0120。 */
         double tol = (NODES_BY_PRESET && tab.length <= 8) ? 0.020 : 0.0120;
         if (best < 0 || bd > tol) {
+            /* 旗子算出来的节点位置跑到画面外（y>1.02 等）→ 这一帧根本不是大地图，
+               连撞 3 帧就直接退出连采，别拿一个假旗子耗上分钟 */
+            if (nx < -0.02 || nx > 1.02 || ny < -0.02 || ny > 1.02) {
+                if (++flagOffFrame >= 3) {
+                    flagOffFrame = 0;
+                    flagOnRoadSince = 0;
+                    dt(cb, "  ↳ 旗子位置落在画面外 (" + String.format(Locale.US, "%.3f,%.3f", nx, ny)
+                            + ")，连撞 3 帧 → 判定这不是全屏大地图，回去重新认页面");
+                    return false;
+                }
+            } else {
+                flagOffFrame = 0;
+            }
             if (mayLog) {
                 flagLogAt = now;
                 dt(cb, String.format(Locale.US,
                         "  ↳ 战斗点判定（%s）：旗子站在 (%.3f,%.3f)，离最近节点还差 %.3f → 在路上，不计点",
                         where, nx, ny, bd));
             }
+            /* 一直在「在路上」超过 20 秒：多半是画面其实已经不在大地图上（本丸/过场被当成旗子），
+               别再死等，退出连采让主流程重新认页面 */
+            if (flagOnRoadSince == 0) {
+                flagOnRoadSince = now;
+            } else if (now - flagOnRoadSince > 5000) {
+                flagOnRoadSince = 0;
+                dt(cb, "  ↳ 旗子连着 5 秒都没压到任何节点 → 判定画面已不在大地图上，回去重新认页面");
+                return false;
+            }
             return true;
         }
+        flagOnRoadSince = 0;
         int col;
         String cn;
         if (NODES_BY_PRESET && tab[best].length > 2 && tab[best][2] >= 1 && tab[best][2] <= 4) {
