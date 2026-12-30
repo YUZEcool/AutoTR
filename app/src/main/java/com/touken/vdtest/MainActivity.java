@@ -3030,13 +3030,13 @@ public class MainActivity extends Activity {
                     break;
             case 2: buildEventPanel(p);
                     break;
-            case 3: p.addView(subTitle("战场演练"));
+            case 3:
                     p.addView(subNote("演练场对局：出击、选对手、打完回本丸。参数（对手选择、是否连胜循环）等你定。"));
                     break;
-            case 4: p.addView(subTitle("远征内番"));
+            case 4:
                     p.addView(subNote("派遣远征、安排内番、到点收回与再派。参数（队伍、目的地、时长）等你定。"));
                     break;
-            case 5: p.addView(subTitle("报酬领取"));
+            case 5:
                     p.addView(subNote("一键收取：进任务页点「一括受取」。"));
                     {
                         LinearLayout rwCard = subCard();
@@ -3049,13 +3049,13 @@ public class MainActivity extends Activity {
                     break;
             case 6: p.addView(Realtime.page(this));
                     break;
-            case 8: p.addView(subTitle("一振刷花"));
+            case 8:
                     p.addView(subNote("1-1 只带一振刀反复出阵，把樱吹雪刷满。参数（带哪振刀、刷到满花还是刷 N 场）等你定。"));
                     break;
-            case 9: p.addView(subTitle("习合搓糖"));
+            case 9:
                     p.addView(subNote("同名刀习合升乱舞，换根兵糖。参数（按刀名挑哪几把、升到乱舞 4 还是 7）等你定。"));
                     break;
-            default: p.addView(subTitle("本丸资产"));
+            default:
                     p.addView(subNote("这里以后显示本丸资产：小判、四种锻造材、依頼札、刀剑与刀装一览，方便一眼看家底。"));
                     break;
         }
@@ -3200,7 +3200,6 @@ public class MainActivity extends Activity {
 
     /** 分页①：开始唤醒 —— 唤醒方式二选一 + 启动耐心 + 静音 + 就地试一次 */
     private void buildWakePanel(LinearLayout p) {
-        p.addView(subTitle("开始唤醒"));
         p.addView(subNote("左侧「开始唤醒」的勾选是总开关：勾上=开始任务时由本 App 去碰游戏；"
                 + "不勾=游戏由你自己开好，App 只按当前画面接着干。"
                 + "如需手动启动游戏请点击下方【快捷选项】-【启动游戏】。"));
