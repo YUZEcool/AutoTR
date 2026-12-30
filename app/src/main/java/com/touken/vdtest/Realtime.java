@@ -480,6 +480,21 @@ public class Realtime {
     }
 
     /**
+     * 截一帧，同时把「这帧画面属于哪一刻」算出来：截图调用要花几十毫秒，
+     * 画面是这段时间里截下来的，取调用区间的中点最接近真实时刻。
+     * 用"发起前"会偏早、用"返回后"会偏晚，两种都会让倒计时整体差半拍。
+     */
+    static Bitmap shotAt(VdCore core, long[] t) {
+        long t0 = System.currentTimeMillis();
+        Bitmap f = core.snapshot();
+        if (f == null) { sleep(120); f = core.snapshot(); }
+        long t1 = System.currentTimeMillis();
+        t[0] = (t0 + t1) / 2;
+        if (f == null) sleep(300);
+        return f;
+    }
+
+    /**
      * 跑一遍：进本丸 → 点状況 → 读 14 项 → 点中间关面板并确认关掉 → 存盘 + 排提醒。
      * 返回 false 表示这一步做不完（不猜、不乱点），交给主循环继续下一项。
      */
@@ -535,9 +550,9 @@ public class Realtime {
 
         /* 3) 读 14 项。基准时刻取「发起截图」那一刻：帧里的画面就是那时截下来的，
            等图回来再记时间会凭空多算一段截图耗时 */
-        long tShot = System.currentTimeMillis();
-        Bitmap r = shot(core);
-        long readAt = tShot;
+        long[] tFr = new long[1];
+        Bitmap r = shotAt(core, tFr);
+        long readAt = tFr[0];
         if (r == null) {
             cb.log("实时状态：面板打开但取不到帧 → 跳过");
             VdService.cardDone("rt", "取帧失败");
@@ -618,8 +633,9 @@ public class Realtime {
             for (int i = 0; i < 14; i++) if (saw[i] >= 0) left++;
             if (left == 0) break;
             sleep(90);
-            Bitmap c2 = shot(core);
-            long now = System.currentTimeMillis();
+            long[] tC2 = new long[1];
+            Bitmap c2 = shotAt(core, tC2);
+            long now = tC2[0];
             if (c2 == null) break;
             for (int i = 0; i < 14; i++) {
                 if (saw[i] < 0) continue;
@@ -648,8 +664,9 @@ public class Realtime {
         int[] lastD = new int[14];
         for (int pass = 0; pass < 4 && total > 0; pass++) {
             sleep(280);
-            long tS = System.currentTimeMillis();
-            Bitmap c3 = shot(core);
+            long[] tC3 = new long[1];
+            Bitmap c3 = shotAt(core, tC3);
+            long tS = tC3[0];
             if (c3 == null) break;
             boolean changed = false;
             for (int i = 0; i < 14; i++) {
