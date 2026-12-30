@@ -934,7 +934,7 @@ public class MainActivity extends Activity {
         sv.addView(c);
 
         /* 标题行：左边一枚小狐图标，右边 App 名。
-           图标主体是正方形，所以给它一个 30×28dp 的框，让它撑满行高又不至于把字推得太后。 */
+           图标主体是正方形，给它 36×34dp 的框，比原来那版大一圈，正好跟 26sp 的标题同高。 */
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -942,7 +942,7 @@ public class MainActivity extends Activity {
         ImageView logo = new ImageView(this);
         logo.setImageResource(LOGO_RES);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        titleRow.addView(logo, new LinearLayout.LayoutParams(dp(30), dp(28)));
+        titleRow.addView(logo, new LinearLayout.LayoutParams(dp(36), dp(34)));
         TextView t = new TextView(this);
         t.setText(Seal.brand());
         t.setTextSize(26);
