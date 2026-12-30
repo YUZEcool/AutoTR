@@ -3091,7 +3091,7 @@ public class MainActivity extends Activity {
     /** 一振刷花：1-1 反复出阵，把気力刷到阈值。界面口径已定稿，流程（换刀/装刀装）待设计 */
     private void buildFlowerPanel(LinearLayout p) {
         final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
-        p.addView(subNote("1-1 反复出阵，把気力刷到下面设定的值。"));
+        p.addView(subNote("只带一振刀出阵 1-1，将気力值刷到设定值为止。"));
 
         /* 卡：选择部队 */
         LinearLayout cTeam = subCard();
