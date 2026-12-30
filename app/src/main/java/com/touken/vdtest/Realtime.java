@@ -530,9 +530,10 @@ public class Realtime {
             return false;
         }
 
-        /* 3) 读 14 项 */
-        long readAt = System.currentTimeMillis();
+        /* 3) 读 14 项。采集时刻 = 取到这一帧的时刻（不能先记时间再截图，
+              否则基准比画面旧几百毫秒，倒计时会整体偏快） */
         Bitmap r = shot(core);
+        long readAt = System.currentTimeMillis();
         if (r == null) {
             cb.log("实时状态：面板打开但取不到帧 → 跳过");
             VdService.cardDone("rt", "取帧失败");
@@ -978,9 +979,11 @@ public class Realtime {
     static android.os.Handler tick;
     static Runnable tickRun;
 
+    /** 剩余毫秒 → hh:mm:ss。向上取整：刚读完那一刻显示的就是画面上读到的那个数，
+        不会一上来先少一秒；往后每秒走一格，跟游戏里的节奏对得齐 */
     static String hms(long ms) {
         if (ms < 0) ms = 0;
-        long s = ms / 1000;
+        long s = (ms + 999) / 1000;
         return String.format(Locale.US, "%02d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60);
     }
 
