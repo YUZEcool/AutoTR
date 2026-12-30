@@ -167,6 +167,7 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private VdCore core;
     private ImageView ivPreview;
+    private PetalFx petalFx;
     private FrameLayout previewBox;
     private View navBarView;   /* 底部导航，编辑态要一起变暗 */
     private Bitmap prevBmp;
@@ -1471,6 +1472,12 @@ public class MainActivity extends Activity {
         ivPreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         box.addView(ivPreview, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        /* 点击特效层：盖在预览图上（状态胶囊、全屏按钮在它之后加，仍在上层） */
+        petalFx = new PetalFx(this);
+        box.addView(petalFx, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        PetalFx.attach(petalFx);
 
         tvChip = new TextView(this);
         tvChip.setTextSize(11);

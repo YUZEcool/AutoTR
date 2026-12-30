@@ -1068,6 +1068,8 @@ public class VdCore {
     }
 
     public String tapAt(int x, int y) {
+        /* 点击特效：预览上在这个落点炸一把樱花瓣（纯视觉，不影响注入） */
+        try { PetalFx.onTap(x, y, curW, curH); } catch (Throwable ignored) {}
         if (displayId < 0) {
             L("注入失败：还没建屏 → 先建");
             rebuildNow("还没建屏");
