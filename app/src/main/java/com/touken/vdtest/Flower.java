@@ -500,16 +500,19 @@ public final class Flower {
             log("  第 " + screenNo + " 屏（" + rows.size() + " 行）：" + show);
 
             int picked = -1;
+            int sKr = 0, sLv = 0, sLvUnk = 0, sGray = 0, sNotSure = 0, sEdge = 0, sKiriUnk = 0;
             for (IreiCore.Row r : rows) {
                 int decY = r.y - (int) Math.round(DEC_OFF_Y * H / 1280f);
-                if (decY < 0.16 * H || decY > 0.93 * H) continue;      /* 贴顶/贴底的行不点，等滑动 */
-                if (r.kiri < 0) continue;                              /* 気力读不出：跳过这振，不猜 */
+                if (decY < 0.16 * H || decY > 0.93 * H) { sEdge++; continue; }   /* 贴顶/贴底的行不点，等滑动 */
+                if (r.kiri < 0) { sKiriUnk++; continue; }                        /* 気力读不出：跳过这振，不猜 */
                 /* 左侧竖排标签只用来“说明这振在哪支部队”，挑不挑得动看按钮：
                    标签是别的部队但「決定」是红的（那支部队遠征已结束、待机）→ 照样可以挑；
                    「決定」灰 = 那支部队还在遠征/内番（或本部队队长位）→ 跳过 */
-                if (r.teamNo == -2) continue;                          /* 标签格没进画面：判不准，不点 */
-                if (r.teamNo > 0 && r.canPick != 1) continue;           /* 带标签的行只认红的按钮，判不准就不冒险 */
+                if (r.teamNo == -2) { sNotSure++; continue; }           /* 标签格没进画面：判不准，不点 */
+                if (r.teamNo > 0 && r.canPick != 1) { sNotSure++; continue; }   /* 带标签的行只认红的按钮，判不准就不冒险 */
+                if (r.canPick == -1) { sNotSure++; continue; }
                 if (r.canPick == 0) {                                  /* 标签空、但按钮是灰的：也点不动 */
+                    sGray++;
                     String key = finger(r);
                     if (GRAY.add(key)) {
                         graySkipped++;
@@ -530,18 +533,22 @@ public final class Flower {
                             + graySkipped + " 振）");
                     continue;
                 }
-                if (r.lv < 0) continue;                                /* 等级读不出：不猜，跳过 */
-                if (r.lv < LV) continue;                               /* 等级不够 */
-                if (KR > 0 && r.kiri >= KR) continue;                  /* 気力已经到设定值：这振不用刷了，别浪费轮次 */
+                if (r.lv < 0) { sLvUnk++; continue; }                  /* 等级读不出：不猜，跳过 */
+                if (r.lv < LV) { sLv++; continue; }                    /* 等级不够（设定 ≥ LV） */
+                if (KR > 0 && r.kiri >= KR) { sKr++; continue; }        /* 気力已经到设定值：这振不用刷了，别浪费轮次 */
                 if (EQ_EQUIP && !EQ_UNEQ && r.filled != 1) continue;    /* 要求装備 */
                 if (EQ_UNEQ && !EQ_EQUIP && r.filled != 0) continue;    /* 要求未装備 */
                 picked = r.y;
                 lastPickFinger = finger(r);
-                log("  → 选这行：気力 " + r.kiri + "、Lv " + r.lv + "、" + (r.filled == 1 ? "已装" : "空")
+                log("  → 选这行：気力 " + r.kiri + "（< " + KR + "）、Lv " + r.lv + "（≥ " + LV + " 达标）、"
+                        + (r.filled == 1 ? "已装" : "空")
                         + "（" + (r.teamNo > 0 ? "标签 部隊" + cn(r.teamNo) + " 待机中、" : "标签空、")
                         + "按钮红的；距离 " + r.kiriBest + " 领先 " + r.kiriLead + "）");
                 break;
             }
+            log("  本屏筛掉：等级不足 " + sLv + " 行、等级读不出 " + sLvUnk + " 行、気力已达标 " + sKr
+                    + " 行、按钮灰 " + sGray + " 行、判不准 " + sNotSure + " 行、贴边等滑动 " + sEdge
+                    + " 行、気力读不出 " + sKiriUnk + " 行（门槛：Lv ≥ " + LV + "、気力 < " + KR + "）");
             if (picked > 0) {
                 int decY2 = picked - (int) Math.round(DEC_OFF_Y * H / 1280f);
                 tap(core, (int) Math.round(0.8636 * W), decY2);   /* 2394/2772 = 0.8636 */
