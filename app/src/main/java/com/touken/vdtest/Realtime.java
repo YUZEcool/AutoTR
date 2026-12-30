@@ -960,13 +960,22 @@ public class Realtime {
         final SharedPreferences sp = act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
 
         /* 页内不再写「实时状态」主标题（左侧分页名已经写了）；
-           这一行只留右下角的「手动刷新」，用弹性空格顶到右上角，
+           第一排：弹性空格 + 「点検 MM-dd HH:mm」+「手动刷新」按钮，
+           时间是整页的上次采集时刻，不再挂在部隊卡右上角；
            按钮点下去只变暗不可点、文字不变，行高就不会跳 */
         LinearLayout titleRow = new LinearLayout(act);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.addView(new android.view.View(act), new LinearLayout.LayoutParams(
                 0, 1, 1f));
+
+        TextView stamp = tx("点検 " + tsText(), FS_SUB, Theme.disabled, false);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.rightMargin = dp(8);
+        stamp.setGravity(Gravity.CENTER);
+        stamp.setIncludeFontPadding(false);
+        titleRow.addView(stamp, slp);
 
         TextView btn = new TextView(act);
         btn.setText("手动刷新");
@@ -1041,7 +1050,7 @@ public class Realtime {
         long base = ts();
 
         /* 部隊 */
-        LinearLayout c1 = card("", tsText());        /* 卡头不再写「部隊」，只把整页的上次刷新时刻靠右上角 */
+        LinearLayout c1 = card("", "");        /* 卡头不写「部隊」；上次采集时刻已挪到第一排 */
         for (int i = 0; i < 5; i++) {
             String v = sp.getString(K_TEAM[i], "");
             c1.addView(row("部隊" + cn(i), v, base, "已帰還"));
