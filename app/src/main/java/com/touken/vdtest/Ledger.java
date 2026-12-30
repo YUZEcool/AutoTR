@@ -1796,6 +1796,9 @@ public class Ledger {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         card.addView(header(a));
+        /* 審神者那排和下面的「資源」卡之间空一行，两段信息拉开距离 */
+        View gap = new View(a);
+        card.addView(gap, lp(LinearLayout.LayoutParams.MATCH_PARENT, sx(26)));
         card.addView(section(a, "資源", K_TS_RES, RES));
         card.addView(section(a, "貨幣", K_TS_CUR, CUR));
         card.addView(section(a, "札", K_TS_CARD, CARD));
@@ -1847,10 +1850,10 @@ public class Ledger {
         sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), v0, sb.length(),
                 Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         t.setText(sb);
-        /* 字号 14sp；这一行后面还有眼睛、修改、刷新，绝不能加权重去抢宽度，
+        /* 字号 13sp；这一行后面还有眼睛、修改、刷新，绝不能加权重去抢宽度，
            否则「審神者 名字 Lv」的尾巴（Lv）会被裁掉。
-           排版完成后按整排实测宽度逐档缩字（14→10），保证整行内容完整显示 */
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+           排版完成后按整排实测宽度逐档缩字（13→10），保证整行内容完整显示 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         t.setSingleLine(true);
         row.addView(t);
         final boolean[] fitted = {false};
@@ -1861,7 +1864,7 @@ public class Ledger {
                 try {
                     int avail = row.getWidth();
                     if (avail <= 0) { fitted[0] = false; return; }
-                    float size = 14f;
+                    float size = 13f;
                     while (size > 10f) {
                         float need = android.text.Layout.getDesiredWidth(t.getText(), t.getPaint());
                         int others = 0;
@@ -1931,8 +1934,8 @@ public class Ledger {
 
         TextView t = new TextView(a);
         t.setText(title);
-        /* 卡片左上角的分区名（資源/貨幣/札/補給）：参考「报酬领取」标题那档再降 2sp → 14sp 粗体 */
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        /* 卡片左上角的分区名（資源/貨幣/札/補給）：13sp 粗体 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         t.setTypeface(null, Typeface.BOLD);
         t.setTextColor(Theme.title);
         head.addView(t);
