@@ -196,6 +196,8 @@ public class MainActivity extends Activity {
     private int lastCardsVer = -1;
     private ScrollView logScroll;
     private Button btnStart;
+    /** 「开始任务」上一次画的是哪种状态：-1 没画过 / 0 开始任务 / 1 停止任务 */
+    private int btnStartState = -1;
     /** 运行中盖在参数页上的锁：参数只在点「开始任务」那一刻读一次，跑起来就不许再改 */
     private final java.util.List<View> lockVeils = new java.util.ArrayList<>();
     private Button btnQuickOpt;
@@ -1578,6 +1580,7 @@ public class MainActivity extends Activity {
         bottom.setPadding(0, dp(7), 0, dp(7));
 
         btnStart = new Button(this);
+        btnStartState = -1;      /* 新按钮，让 paintStartBtn 重新画一遍 */
         btnStart.setText("开始任务");
         btnStart.setTextSize(16);
         btnStart.setAllCaps(false);
@@ -1592,7 +1595,8 @@ public class MainActivity extends Activity {
         /* 立体皮肤 + 按下反馈：下沉 1dp、落影收没、底色压暗；抬手 160ms 回弹 */
         btnStart.setElevation(0f);
         btnStart.setTranslationZ(dp(2));
-        btnStart.setStateListAnimator(startBtnPressAnim());
+        btnStart.setStateListAnimator(null);
+        bindPressMotion(btnStart);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(46), 1f);
         blp.setMargins(0, 0, dp(10), 0);
         btnStart.setLayoutParams(blp);
@@ -5159,35 +5163,49 @@ public class MainActivity extends Activity {
     private void paintStartBtn() {
         if (btnStart == null) return;
         boolean active = Pilot.running || starting;
-        if (active) {
-            btnStart.setText("停止任务");
-            btnStart.setTextColor(C_BAD);
-            btnStart.setBackground(new SoftButton(Theme.c(0xFFE7E1E3), dp(13)));
-        } else {
-            btnStart.setText("开始任务");
-            btnStart.setTextColor(Theme.onPrimary());
-            btnStart.setBackground(new SoftButton(C_MAIN, dp(13)));
+        int want = active ? 1 : 0;
+        if (btnStartState != want) {
+            btnStartState = want;
+            if (active) {
+                btnStart.setText("停止任务");
+                btnStart.setTextColor(C_BAD);
+                btnStart.setBackground(new SoftButton(Theme.c(0xFFE7E1E3), dp(13)));
+            } else {
+                btnStart.setText("开始任务");
+                btnStart.setTextColor(Theme.onPrimary());
+                btnStart.setBackground(new SoftButton(C_MAIN, dp(13)));
+            }
+            btnStart.setPressed(false);
+            btnStart.setTranslationY(0f);
+            btnStart.setTranslationZ(dp(2));
         }
         btnStart.setEnabled(true);
         paintParamLock();
     }
 
-    /** 「开始任务」的按下反馈：按下时整体下沉 1dp、落影收没（translationZ 2dp→0），底图同时压暗；抬手回弹 */
-    private android.animation.StateListAnimator startBtnPressAnim() {
-        android.animation.StateListAnimator sla = new android.animation.StateListAnimator();
-        android.animation.ObjectAnimator down = android.animation.ObjectAnimator.ofPropertyValuesHolder(
-                btnStart,
-                android.animation.PropertyValuesHolder.ofFloat("translationZ", 0f),
-                android.animation.PropertyValuesHolder.ofFloat("translationY", dp(1)));
-        down.setDuration(90);
-        android.animation.ObjectAnimator up = android.animation.ObjectAnimator.ofPropertyValuesHolder(
-                btnStart,
-                android.animation.PropertyValuesHolder.ofFloat("translationZ", dp(2)),
-                android.animation.PropertyValuesHolder.ofFloat("translationY", 0f));
-        up.setDuration(160);
-        sla.addState(new int[]{android.R.attr.state_pressed}, down);
-        sla.addState(new int[]{}, up);
-        return sla;
+    /** 按下反馈：手指按下时整体下沉 1dp、落影收没；抬手/取消时 160ms 回弹。
+        只跟手指走，不跟 View 的 pressed/enabled 状态走，避免重建背景时动画被重放成「抖两下」 */
+    private void bindPressMotion(final Button b) {
+        b.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.animate().cancel();
+                    v.animate().translationY(dp(1)).setDuration(90).start();
+                    v.setTranslationZ(0f);
+                    v.setPressed(true);
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.animate().cancel();
+                    v.animate().translationY(0f).setDuration(160).start();
+                    v.setTranslationZ(dp(2));
+                    v.setPressed(false);
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
     }
 
     /** 运行中把参数页盖上，停止后自动揭开 */
