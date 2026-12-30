@@ -200,14 +200,21 @@ public final class Flower {
                 endReason = "换刀后读不出隊長位気力 → 停手（请把这次的图发我）";
                 return false;
             }
-            if (tr[0] >= KR) {
-                done++;
-                live();
-                log("换上的这振気力也已经是 " + tr[0] + " ≥ " + KR + " → 直接记一把（" + progress() + "）");
-                if (done >= COUNT) {
-                    endReason = "刷够 " + COUNT + " 把刀 → 收工";
+            /* 挑刀时气力已达标的行本来就跳过，所以这里极少发生（多半是读数偏差）。
+               真碰上了：不计一把（没刷过不能算刷完），直接再去挑下一振，最多补 4 次。 */
+            for (int guard = 0; tr[0] >= KR && tr[0] >= 0 && guard < 4; guard++) {
+                log("换上的这振気力已经是 " + tr[0] + " ≥ " + KR + " → 不计一把，再去挑下一振");
+                if (!pick(core)) return false;
+                tr = readTeam(core);
+                log("再挑完回到部隊選択：" + teamDesc(tr));
+                if (tr[0] < 0) {
+                    endReason = "再挑刀后读不出隊長位気力 → 停手（请把这次的图发我）";
                     return false;
                 }
+            }
+            if (tr[0] >= KR) {
+                endReason = "连挑 5 振気力都已达标（名单读数可能偏差）→ 停手，麻烦看看名单";
+                return false;
             }
         }
 
