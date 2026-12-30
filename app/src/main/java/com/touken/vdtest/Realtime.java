@@ -680,32 +680,33 @@ public class Realtime {
         return c;
     }
 
-    /** 一行：名字 13 / 状态 11 / 右侧两行（倒计时 16 加粗 + 预计 11） */
-    static View row(String name, String state, String hms, long base) {
+    /**
+     * 一行：左边名字 13，右边只放一样东西 ——
+     *   有倒计时：16 加粗 hh:mm:ss + 11 的预计时刻（不写「遠征中」这类状态，省一列）；
+     *   没倒计时：灰字状态（待機中 / 未使用）；
+     *   倒计时已经走完：灰字状态（已帰還 / 完了）。
+     */
+    static View row(String name, String hms, long base, String idle, String done) {
         boolean ok = hms != null && hms.length() == 8;
+        long at = ok ? fireAt(base, hms) : -1;
+        boolean over = at > 0 && at <= System.currentTimeMillis();
+
         LinearLayout r = new LinearLayout(act);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, dp(6), 0, dp(6));
+        r.setPadding(0, dp(7), 0, dp(7));
 
         r.addView(tx(name, FS_MAIN, Theme.text, false));
         r.addView(spacer());
-        if (state != null && state.length() > 0) {
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            slp.rightMargin = dp(10);
-            r.addView(tx(state, FS_SUB, Theme.sub, false), slp);
-        }
 
-        LinearLayout right = new LinearLayout(act);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setGravity(Gravity.RIGHT);
-        TextView t1 = tx(ok ? hms : "—:—:—", ok ? FS_TITLE : FS_MAIN,
-                ok ? Theme.c(0xFF27272A) : Theme.disabled, ok);
-        t1.setGravity(Gravity.RIGHT);
-        try { t1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-        right.addView(t1);
-        if (ok) {
+        if (ok && !over) {
+            LinearLayout right = new LinearLayout(act);
+            right.setOrientation(LinearLayout.VERTICAL);
+            right.setGravity(Gravity.RIGHT);
+            TextView t1 = tx(hms, FS_TITLE, Theme.c(0xFF27272A), true);
+            t1.setGravity(Gravity.RIGHT);
+            try { t1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+            right.addView(t1);
             String eta = etaText(base, hms);
             if (eta.length() > 0) {
                 TextView t2 = tx(eta, FS_SUB, Theme.sub, false);
@@ -713,8 +714,11 @@ public class Realtime {
                 try { t2.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
                 right.addView(t2);
             }
+            r.addView(right);
+        } else {
+            String st = over ? done : (ok ? done : idle);
+            r.addView(tx(st, FS_MAIN, Theme.sub, false));
         }
-        r.addView(right);
         return r;
     }
 
@@ -847,7 +851,7 @@ public class Realtime {
         LinearLayout c1 = card("部隊", "");
         for (int i = 0; i < 5; i++) {
             String v = sp.getString(K_TEAM[i], "");
-            c1.addView(row("部隊" + cn(i), v.length() == 8 ? "遠征中" : "待機中", v, base));
+            c1.addView(row("部隊" + cn(i), v, base, "待機中", "已帰還"));
         }
         host.addView(c1);
 
@@ -867,28 +871,34 @@ public class Realtime {
         c2.setLayoutParams(l2);
         c2.addView(tx("内番", FS_MAIN, Theme.c(0xFF27272A), true),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout nbRight = new LinearLayout(act);
-        nbRight.setOrientation(LinearLayout.VERTICAL);
-        nbRight.setGravity(Gravity.RIGHT);
-        TextView n1 = tx(nbOk ? nb : "—:—:—", nbOk ? FS_TITLE : FS_MAIN,
-                nbOk ? Theme.c(0xFF27272A) : Theme.disabled, nbOk);
-        n1.setGravity(Gravity.RIGHT);
-        try { n1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-        nbRight.addView(n1);
-        if (nbOk) {
-            TextView n2 = tx(etaText(base, nb), FS_SUB, Theme.sub, false);
-            n2.setGravity(Gravity.RIGHT);
-            try { n2.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-            nbRight.addView(n2);
+        long nbAt = nbOk ? fireAt(base, nb) : -1;
+        boolean nbOver = nbAt > 0 && nbAt <= System.currentTimeMillis();
+        if (nbOk && !nbOver) {
+            LinearLayout nbRight = new LinearLayout(act);
+            nbRight.setOrientation(LinearLayout.VERTICAL);
+            nbRight.setGravity(Gravity.RIGHT);
+            TextView n1 = tx(nb, FS_TITLE, Theme.c(0xFF27272A), true);
+            n1.setGravity(Gravity.RIGHT);
+            try { n1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+            nbRight.addView(n1);
+            String eta = etaText(base, nb);
+            if (eta.length() > 0) {
+                TextView n2 = tx(eta, FS_SUB, Theme.sub, false);
+                n2.setGravity(Gravity.RIGHT);
+                try { n2.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+                nbRight.addView(n2);
+            }
+            c2.addView(nbRight);
+        } else {
+            c2.addView(tx(nbOver ? "完了" : "待機中", FS_MAIN, Theme.sub, false));
         }
-        c2.addView(nbRight);
         host.addView(c2);
 
         /* 手入部屋 */
         LinearLayout c3 = card("手入部屋", "");
         for (int i = 0; i < 4; i++) {
             String v = sp.getString(K_HEAL[i], "");
-            c3.addView(row("手入部屋" + cn(i), v.length() == 8 ? "手入中" : "未使用", v, base));
+            c3.addView(row("手入部屋" + cn(i), v, base, "未使用", "完了"));
         }
         host.addView(c3);
 
@@ -896,12 +906,11 @@ public class Realtime {
         LinearLayout c4 = card("鍛錬所", "");
         for (int i = 0; i < 4; i++) {
             String v = sp.getString(K_FORGE[i], "");
-            c4.addView(row("鍛錬所" + cn(i), v.length() == 8 ? "鍛刀中" : "待機中", v, base));
+            c4.addView(row("鍛錬所" + cn(i), v, base, "待機中", "完了"));
         }
         host.addView(c4);
 
-        host.addView(tx("上行 = 倒计时，下行 = 预计完成时刻（跨天标日期）；读不出的行只显示 —:—:—。",
-                FS_SUB, themeSub(), false, 0, 8, 0, 4));
+
     }
 
     static int themeSub() {
