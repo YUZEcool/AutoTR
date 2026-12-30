@@ -28,7 +28,6 @@ public class RemoteActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private FrameView fv;
-    private PetalFx petalFx;
     private TextView tvInfo;
     private VdCore core;
 
@@ -43,11 +42,6 @@ public class RemoteActivity extends Activity {
 
         fv = new FrameView(this);
         root.addView(fv, new FrameLayout.LayoutParams(-1, -1));
-
-        /* 点击特效层：盖在全屏画面上（下面那些信息条、按钮是后加的，仍在上层） */
-        petalFx = new PetalFx(this);
-        root.addView(petalFx, new FrameLayout.LayoutParams(-1, -1));
-        petalFx.setElevation(dp(2));
 
         tvInfo = new TextView(this);
         tvInfo.setTextColor(Color.WHITE);
@@ -177,7 +171,6 @@ public class RemoteActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (petalFx != null) petalFx = null;   /* 整屏特效层随 Activity 一起走 */
         try {
             if (core != null) {
                 core.clearPreview(this);   /* 只清自己的，不碰控制台的预览 */

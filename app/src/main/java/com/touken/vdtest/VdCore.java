@@ -1068,7 +1068,6 @@ public class VdCore {
     }
 
     public String tapAt(int x, int y) {
-        /* 点击特效只认手指（见 MainActivity/RemoteActivity 的 petalFx），脚本注入这里不出花 */
         if (displayId < 0) {
             L("注入失败：还没建屏 → 先建");
             rebuildNow("还没建屏");
