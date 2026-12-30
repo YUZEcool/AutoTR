@@ -959,17 +959,12 @@ public class Realtime {
         host.removeAllViews();
         final SharedPreferences sp = act.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
 
-        /* 标题行只留「实时状态 + 刷新按钮」；上次刷新时刻挪到「部隊」卡的右上角。
-           标题按自己宽度、绝不被挤到换行，中间用弹性空格顶开，
+        /* 页内不再写「实时状态」主标题（左侧分页名已经写了）；
+           这一行只留右下角的「手动刷新」，用弹性空格顶到右上角，
            按钮点下去只变暗不可点、文字不变，行高就不会跳 */
         LinearLayout titleRow = new LinearLayout(act);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView head = tx("实时状态", FS_TITLE, Theme.c(0xFF27272A), true);
-        head.setSingleLine(true);
-        head.setMaxLines(1);
-        titleRow.addView(head, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         titleRow.addView(new android.view.View(act), new LinearLayout.LayoutParams(
                 0, 1, 1f));
 
