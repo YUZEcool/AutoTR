@@ -3118,48 +3118,29 @@ public class MainActivity extends Activity {
         /* 卡：装备状态（两项都可勾，全勾=不筛选） */
         LinearLayout cEq = subCard();
         cEq.addView(cardTitle("装备状态"));
-        LinearLayout eqRow = new LinearLayout(this);
-        eqRow.setOrientation(LinearLayout.HORIZONTAL);
-        eqRow.addView(checkItem("未装备", "flo_eq_une", true));
-        eqRow.addView(checkItem("已装备", "flo_eq_equip", true));
-        cEq.addView(eqRow);
+        cEq.addView(pillGroup(new String[]{"未装备", "已装备"},
+                new String[]{"flo_eq_une", "flo_eq_equip"}, true, 2));
         p.addView(cEq);
 
         /* 卡：极化状态 */
         LinearLayout cPol = subCard();
         cPol.addView(cardTitle("极化状态"));
-        LinearLayout polRow = new LinearLayout(this);
-        polRow.setOrientation(LinearLayout.HORIZONTAL);
-        polRow.addView(checkItem("初始刀", "flo_pol_init", true));
-        polRow.addView(checkItem("极化刀", "flo_pol_kai", true));
-        cPol.addView(polRow);
+        cPol.addView(pillGroup(new String[]{"初始刀", "极化刀"},
+                new String[]{"flo_pol_init", "flo_pol_kai"}, true, 2));
         p.addView(cPol);
 
         /* 卡：刀剑种类（刀种，多选；全勾=不筛选） */
         LinearLayout cType = subCard();
         cType.addView(cardTitle("刀剑种类"));
-        String[] types = {"短刀", "脇差", "打刀", "太刀", "大太刀", "薙刀", "槍"};
-        for (int r0 = 0; r0 < types.length; r0 += 3) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int c0 = 0; c0 < 3; c0++) {
-                int i = r0 + c0;
-                if (i < types.length) {
-                    row.addView(checkItem(types[i], "flo_tp" + i, true));
-                } else {
-                    LinearLayout blank = new LinearLayout(this);
-                    blank.setLayoutParams(new LinearLayout.LayoutParams(0,
-                            LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                    row.addView(blank);
-                }
-            }
-            cType.addView(row);
-        }
+        cType.addView(pillGroup(
+                new String[]{"短刀", "脇差", "打刀", "太刀", "大太刀", "薙刀", "槍"},
+                new String[]{"flo_tp0", "flo_tp1", "flo_tp2", "flo_tp3",
+                        "flo_tp4", "flo_tp5", "flo_tp6"}, true, 3));
         p.addView(cType);
 
         /* 卡：刷几把刀（1–100，不能填 0，没有「全刷完」） */
         LinearLayout cCount = subCard();
-        cCount.addView(numRowBare("刷几把刀", "flo_count", 12, 1, 100, true));
+        cCount.addView(numRowInlineBare("刷几把刀", "flo_count", 12, 1, 100, true));
         cCount.addView(cardNote("填几就刷几把，1–100"));
         p.addView(cCount);
 
@@ -3176,43 +3157,73 @@ public class MainActivity extends Activity {
         p.addView(cStop);
     }
 
-    /** 勾选项：小方块 + 名字，点一下切换并存盘（同一张卡里可多选） */
-    private LinearLayout checkItem(final String name, final String key, final boolean def) {
+    /** 胶囊勾选组：字在胶囊里，选中=实心；同一组至少留一个，防止看着像只读 */
+    private LinearLayout pillGroup(final String[] names, final String[] keys,
+                                   final boolean def, final int perRow) {
         final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
-        LinearLayout item = new LinearLayout(this);
-        item.setOrientation(LinearLayout.HORIZONTAL);
-        item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setPadding(0, dp(6), dp(8), dp(6));
-        item.setLayoutParams(new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final java.util.List<TextView> pills = new java.util.ArrayList<>();
 
-        final TextView box = new TextView(this);
-        box.setGravity(Gravity.CENTER);
-        box.setTextSize(12);
-        box.setTypeface(null, Typeface.BOLD);
-        box.setLayoutParams(new LinearLayout.LayoutParams(dp(19), dp(19)));
-        boolean on = sp.getBoolean(key, def);
-        box.setSelected(on);
-        paintToggleBox(box, on);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0, dp(2), 0, dp(2));
 
-        TextView nm = new TextView(this);
-        nm.setText(name);
-        nm.setTextSize(12);
-        nm.setTextColor(C_TEXT);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        nlp.setMargins(dp(7), 0, 0, 0);
-        nm.setLayoutParams(nlp);
+        LinearLayout row = null;
+        for (int i = 0; i < names.length; i++) {
+            if (i % perRow == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setPadding(0, dp(3), 0, dp(3));
+                wrap.addView(row);
+            }
+            final String key = keys[i];
+            final TextView pill = new TextView(this);
+            pill.setText(names[i]);
+            pill.setTextSize(12);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(dp(12), dp(6), dp(12), dp(6));
+            boolean on = sp.getBoolean(key, def);
+            pill.setSelected(on);
+            paintPill(pill, on);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, dp(8), 0);
+            pill.setLayoutParams(lp);
+            pills.add(pill);
+            pill.setOnClickListener(v -> {
+                boolean cur = pill.isSelected();
+                if (cur) {
+                    int cnt = 0;
+                    for (TextView t : pills) if (t.isSelected()) cnt++;
+                    if (cnt <= 1) {
+                        toast("这组至少要留一个：点一下别的再取消这项");
+                        return;
+                    }
+                }
+                boolean n = !cur;
+                pill.setSelected(n);
+                paintPill(pill, n);
+                sp.edit().putBoolean(key, n).apply();
+            });
+            row.addView(pill);
+        }
+        return wrap;
+    }
 
-        item.addView(box);
-        item.addView(nm);
-        item.setOnClickListener(v -> {
-            boolean n = !box.isSelected();
-            box.setSelected(n);
-            paintToggleBox(box, n);
-            sp.edit().putBoolean(key, n).apply();
-        });
-        return item;
+    /** 胶囊观感：选中实心主色白字，未选中浅底描边 */
+    private void paintPill(TextView t, boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(16));
+        if (on) {
+            g.setColor(C_MAIN);
+            t.setTextColor(Theme.onPrimary());
+            t.setTypeface(null, Typeface.BOLD);
+        } else {
+            g.setColor(Theme.c(0xFFF6F2F3));
+            g.setStroke(dp(1), Theme.c(0xFFE2D6DA));
+            t.setTextColor(Theme.c(0xFF6C6468));
+            t.setTypeface(null, Typeface.NORMAL);
+        }
+        t.setBackground(g);
     }
 
     /** 比较条件行：左侧名称 + 右侧「≥ N / > N」，点右侧弹「大于 / 大于等于 + 填数字」 */
