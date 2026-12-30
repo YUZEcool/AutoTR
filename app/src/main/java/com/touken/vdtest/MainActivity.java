@@ -3146,7 +3146,7 @@ public class MainActivity extends Activity {
 
         /* 卡：刀剑等级（大于 / 大于等于 自选，1–199） */
         LinearLayout cLv = subCard();
-        cLv.addView(cmpRowInt("刀剑等级", "flo_lv", "flo_lv_ge", 5, 1, 199, "1–199，判定固定为大于等于"));
+        cLv.addView(cmpRowInt("刀剑等级", "flo_lv", "flo_lv_ge", 5, 1, 199, "1–199，判定固定为大于等于", true));
         p.addView(cLv);
 
         /* 卡：刷到什么时候停（一个数字阈值，官方状态名只做灰字提示） */
@@ -3302,8 +3302,9 @@ public class MainActivity extends Activity {
 
         TextView l = new TextView(this);
         l.setText(label);
-        l.setTextSize(12);
-        l.setTextColor(C_TEXT);
+        l.setTextSize(13);
+        l.setTypeface(null, Typeface.BOLD);
+        l.setTextColor(C_TITLE);
         line.addView(l, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -3355,6 +3356,13 @@ public class MainActivity extends Activity {
     /** 比较条件行：左侧名称 + 右侧「≥ N / > N」，点右侧弹「大于 / 大于等于 + 填数字」 */
     private LinearLayout cmpRowInt(final String label, final String keyV, final String keyGe,
                                    final int def, final int min, final int max, final String note) {
+        return cmpRowInt(label, keyV, keyGe, def, min, max, note, false);
+    }
+
+    /** @param titleLike true＝行名按卡片标题那样 13 号粗（这张卡片只有一行、没标题的地方用） */
+    private LinearLayout cmpRowInt(final String label, final String keyV, final String keyGe,
+                                   final int def, final int min, final int max, final String note,
+                                   final boolean titleLike) {
         final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
 
         LinearLayout r = new LinearLayout(this);
@@ -3367,8 +3375,9 @@ public class MainActivity extends Activity {
 
         TextView l = new TextView(this);
         l.setText(label);
-        l.setTextSize(12);
-        l.setTextColor(C_TEXT);
+        l.setTextSize(titleLike ? 13 : 12);
+        l.setTypeface(null, titleLike ? Typeface.BOLD : Typeface.NORMAL);
+        l.setTextColor(titleLike ? C_TITLE : C_TEXT);
         line.addView(l, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
