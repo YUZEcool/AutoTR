@@ -20,62 +20,19 @@ import java.util.Random;
  */
 public class PetalFx extends View {
 
-    /* ---------- 挂着的预览层：控制台小预览、全屏远程页，两块都画 ---------- */
-    private static final ArrayList<PetalFx> ACTIVE = new ArrayList<>();
-    private static int tapSeen = 0, noCanvas = 0;
+    /* ---------- 只认手指：这一层铺在窗口最上面，看住所有触摸；自己不拦触摸 ---------- */
 
-    public static void attach(final PetalFx v) {
-        if (v == null || ACTIVE.contains(v)) return;
-        ACTIVE.add(v);
-        /* 自检：挂上 700ms 后在这块预览正中炸一把淡花 —— 一进「任务」页就能看出这层到底画不画 */
-        v.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (v.getWidth() <= 0) {
-                    VdService.logS("⚠ 点击特效自检：预览层没有尺寸（" + v.getWidth() + "x" + v.getHeight() + "）");
-                    return;
-                }
-                v.selfTest();
-                VdService.logS("点击特效自检：已在预览上炸一把（" + v.getWidth() + "x" + v.getHeight()
-                        + "）→ 看不到花瓣就是这层没画出来");
-            }
-        }, 700);
-    }
+    public static void attach(PetalFx v) { /* 兼容旧调用：现在每块层自己看自己的触摸，无需登记 */ }
 
-    /** 自检用：在画面正中炸一小把，不依赖注入 */
-    void selfTest() {
-        burst((int) (getWidth() * 0.5f), (int) (getHeight() * 0.5f), getWidth(), getHeight());
-    }
+    public static void detach(PetalFx v) { }
 
-    public static void detach(PetalFx v) {
-        ACTIVE.remove(v);
-    }
-
-    /** 注入一次点击时调这个（任意线程）：gx/gy 是游戏原坐标，gw/gh 是游戏画面宽高 */
-    public static void onTap(final int gx, final int gy, final int gw, final int gh) {
-        if (gw <= 0 || gh <= 0) return;
-        tapSeen++;
-        PetalFx[] vs = ACTIVE.toArray(new PetalFx[0]);
-        int drawn = 0;
-        for (final PetalFx v : vs) {
-            if (v == null) continue;
-            /* 只往「真的在屏幕上、而且有大小」的那块画：换页后旧预览还挂着属正常 */
-            if (!v.isAttachedToWindow() || !v.isShown() || v.getWidth() <= 0) continue;
-            v.post(new Runnable() {
-                @Override
-                public void run() {
-                    v.burst(gx, gy, gw, gh);
-                }
-            });
-            drawn++;
+    /** 手指按下：就在这个点上炸一把（View 像素坐标，直接画） */
+    @Override
+    public boolean onTouchEvent(android.view.MotionEvent e) {
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+            burstAt(e.getX(), e.getY());
         }
-        /* 自检日志：第一次点、以及「点了但没地方画」时写一行，方便定位花瓣为什么看不见 */
-        if (tapSeen == 1) {
-            VdService.logS("点击特效：第 1 次触发 @(" + gx + "," + gy + ")，"
-                    + (drawn > 0 ? "已往 " + drawn + " 块预览上画" : "⚠ 没有可见的预览层"));
-        } else if (drawn == 0 && noCanvas++ < 3) {
-            VdService.logS("⚠ 点击特效：这次没地方画（预览层不在这页）→ 切到「任务」页或进全屏远程才看得到花瓣");
-        }
+        return false;     /* 返回 false：这一下继续往下传，按钮/预览/滚动都照常 */
     }
 
     /* ---------- 花瓣形状（单位大小，中心在原点，y 向下，尖头朝上） ---------- */
@@ -127,18 +84,9 @@ public class PetalFx extends View {
         glow.setStrokeWidth(2.2f * dp);
     }
 
-    /* 特效不抢触摸：全交给下面的预览 */
-    @Override
-    public boolean onTouchEvent(android.view.MotionEvent e) {
-        return false;
-    }
 
-    private void burst(int gx, int gy, int gw, int gh) {
-        int vw = getWidth(), vh = getHeight();
-        if (vw <= 0 || vh <= 0) return;
-        float s = Math.min((float) vw / gw, (float) vh / gh);
-        float ox = (vw - gw * s) / 2f, oy = (vh - gh * s) / 2f;
-        float cx = ox + gx * s, cy = oy + gy * s;
+    private void burstAt(float cx, float cy) {
+        if (getWidth() <= 0 || getHeight() <= 0) return;
         long now = System.currentTimeMillis();
 
         Ring r = new Ring();

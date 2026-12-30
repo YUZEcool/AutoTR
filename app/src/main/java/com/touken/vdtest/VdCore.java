@@ -1068,8 +1068,7 @@ public class VdCore {
     }
 
     public String tapAt(int x, int y) {
-        /* 点击特效：预览上在这个落点炸一把樱花瓣（纯视觉，不影响注入） */
-        try { PetalFx.onTap(x, y, curW, curH); } catch (Throwable ignored) {}
+        /* 点击特效只认手指（见 MainActivity/RemoteActivity 的 petalFx），脚本注入这里不出花 */
         if (displayId < 0) {
             L("注入失败：还没建屏 → 先建");
             rebuildNow("还没建屏");

@@ -167,7 +167,7 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private VdCore core;
     private ImageView ivPreview;
-    private PetalFx petalFx;
+    private PetalFx petalFx;          /* 整窗一层：手指点哪就在哪炸，纯视觉、不拦触摸 */
     private FrameLayout previewBox;
     private View navBarView;   /* 底部导航，编辑态要一起变暗 */
     private Bitmap prevBmp;
@@ -872,7 +872,16 @@ public class MainActivity extends Activity {
                 }
             });
         }
-        return root;
+        /* 点击特效：整窗铺一层，手指点到哪就在哪炸一把。
+           返回 false 不拦触摸，下面的按钮、滚动、预览都照常；脚本注入的点击不再出花。 */
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.addView(root, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        petalFx = new PetalFx(this);
+        petalFx.setElevation(dp(20));
+        wrap.addView(petalFx, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        return wrap;
     }
 
     private View navBar() {
@@ -1473,12 +1482,6 @@ public class MainActivity extends Activity {
         box.addView(ivPreview, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        /* 点击特效层：盖在预览图上（状态胶囊、全屏按钮在它之后加，仍在上层） */
-        petalFx = new PetalFx(this);
-        box.addView(petalFx, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        petalFx.setElevation(dp(3));       /* 抬一层，确保花瓣压在预览图上面 */
-        PetalFx.attach(petalFx);
 
         tvChip = new TextView(this);
         tvChip.setTextSize(11);

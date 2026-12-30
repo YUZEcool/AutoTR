@@ -48,7 +48,6 @@ public class RemoteActivity extends Activity {
         petalFx = new PetalFx(this);
         root.addView(petalFx, new FrameLayout.LayoutParams(-1, -1));
         petalFx.setElevation(dp(2));
-        PetalFx.attach(petalFx);
 
         tvInfo = new TextView(this);
         tvInfo.setTextColor(Color.WHITE);
@@ -178,7 +177,7 @@ public class RemoteActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (petalFx != null) PetalFx.detach(petalFx);
+        if (petalFx != null) petalFx = null;   /* 整屏特效层随 Activity 一起走 */
         try {
             if (core != null) {
                 core.clearPreview(this);   /* 只清自己的，不碰控制台的预览 */
