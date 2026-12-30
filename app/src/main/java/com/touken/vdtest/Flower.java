@@ -115,6 +115,9 @@ public final class Flower {
     private static final int[] R_EQUIPBTN = {1900, 2010, 230, 365};  /* 部隊選択页 装備按钮 */
     private static final int[] R_SLOT_EQ = {800, 1100, 235, 350};    /* 装備変更页 第一格 */
     private static final int[] R_TEAMKR = {866, 984, 340, 378};      /* 部隊選択页 隊長位気力数字 */
+    /* 左上那颗「戻る」（部隊員入替、部隊選択、地図 这些出陣流程页都在同一位置，
+       实测 2772x1280 下中心约 (268,45)）：挑不到刀时一路点它退回本丸 */
+    private static final double BACK_X = 268.0 / 2772, BACK_Y = 45.0 / 1280;
 
     private enum Page {UNKNOWN, TEAM, LIST, DIALOG, EQUIP}
 
@@ -475,7 +478,9 @@ public final class Flower {
             String tappedPrint = lastPickFinger;
             int tapped = scanAndDecide(core);
             if (tapped < 0) {
-                endReason = Flower.lastScanNote;
+                /* 名单里挑不到能刷的刀：不在这页干停，先退回本丸主界面，再收工 */
+                backToHome(core);
+                endReason = Flower.lastScanNote + " → 已退回本丸主界面，停止任务";
                 return false;
             }
             log("  已点第 " + tapped + " 行的「決定」→ 等回部隊選択");
@@ -504,7 +509,8 @@ public final class Flower {
             return false;
         }
         if (!arrived) {
-            endReason = "连着 3 振「決定」都点不动（远征/内番占用）→ 本次没有能出陣的刀";
+            backToHome(core);
+            endReason = "连着 3 振「決定」都点不动（远征/内番占用）→ 本次没有能出陣的刀，已退回本丸主界面后停止";
             return false;
         }
         return equip(core);
@@ -600,6 +606,29 @@ public final class Flower {
         }
         lastScanNote = "滑了 10 屏还没找到满足刷花条件的刀（" + progress() + "）";
         return -1;
+    }
+
+    /**
+     * 挑不到刀时的收尾：从名单页一路点左上「戻る」，退回本丸主界面就停。
+     * 每步点完再判一次，最多 8 步；退不回去也不硬撑，日志写清楚停在哪。
+     */
+    private static boolean backToHome(VdCore core) {
+        log("  没有能刷的刀 → 先退回本丸主界面再停手（一路点左上的「戻る」）");
+        for (int i = 0; i < 8; i++) {
+            if (Pilot.atHome(core)) {
+                log("  已回到本丸主界面");
+                return true;
+            }
+            tapRatio(core, BACK_X, BACK_Y);
+            sleep(900);
+        }
+        if (Pilot.atHome(core)) {
+            log("  已回到本丸主界面");
+            return true;
+        }
+        log("  ⚠ 点了 8 次「戻る」还没回到本丸主界面 → 就停在这儿了（图已存）");
+        shoot(core, "flower_back_home_fail");
+        return false;
     }
 
     private static String finger(IreiCore.Row r) {

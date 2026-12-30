@@ -388,6 +388,7 @@ public class Pilot {
     }
 
     public static void start(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb) {
+        TPL_ALL = tpls;
         if (running) { dt(cb, "自动驾驶已经在跑了"); return; }
         if (core == null || core.getDisplayId() < 0) { dt(cb, "先建屏再开自动驾驶"); return; }
         VdService.onTaskStarted();   /* 停止任务时交还过屏幕常亮，这里重新接管 */
@@ -750,6 +751,22 @@ public class Pilot {
             } catch (Throwable t) {
                 dt(cb, "实时状态模块出错：" + t);
             }
+        }
+    }
+
+    /** 本次运行用的模板表（start 时记下），给刷花这类模块收尾时判「到本丸了吗」 */
+    static List<Matcher.Tpl> TPL_ALL = new ArrayList<>();
+
+    /** 现在是不是停在本丸主界面（刷花挑不到刀要退回本丸再停，靠这个判） */
+    public static boolean atHome(VdCore core) {
+        try {
+            Bitmap f = core.snapshot();
+            if (f == null) return false;
+            boolean r = isHomePage(f, TPL_ALL);
+            f.recycle();
+            return r;
+        } catch (Throwable t) {
+            return false;
         }
     }
 
