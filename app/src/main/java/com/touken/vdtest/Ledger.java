@@ -1836,9 +1836,9 @@ public class Ledger {
         sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), v0, sb.length(),
                 Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         t.setText(sb);
-        /* 字号对齐「报酬领取」页那行标题（16sp）；名字长、Lv 三位时会放不下，
-           真放不下就自动降一档到 15sp，保证整排始终一行显示不折行 */
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        /* 字号参考「报酬领取」页那行标题再降 2sp → 14sp；名字长、Lv 三位时会放不下，
+           真放不下就自动降一档到 13sp，保证整排始终一行显示不折行 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         t.setSingleLine(true);
         row.addView(t, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -1846,7 +1846,7 @@ public class Ledger {
             try {
                 if (t.getWidth() <= 0) return;
                 float need = android.text.Layout.getDesiredWidth(t.getText(), t.getPaint());
-                if (need > t.getWidth()) t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                if (need > t.getWidth()) t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             } catch (Throwable ignored) {}
         });
 
@@ -1890,8 +1890,8 @@ public class Ledger {
 
         TextView t = new TextView(a);
         t.setText(title);
-        /* 卡片左上角的分区名（資源/貨幣/札/補給）字号对齐「报酬领取」页那行标题：16sp 粗体 */
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        /* 卡片左上角的分区名（資源/貨幣/札/補給）：参考「报酬领取」标题那档再降 2sp → 14sp 粗体 */
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         t.setTypeface(null, Typeface.BOLD);
         t.setTextColor(Theme.title);
         head.addView(t);
@@ -1899,8 +1899,8 @@ public class Ledger {
         head.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
         TextView ts = new TextView(a);
         ts.setText(tsText(a, tsKey));
-        /* 点検时间和实时状态页那条刷新时间同号（11sp 灰字），两页看上去同一套 */
-        ts.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        /* 点検时间参考实时状态页那条刷新时间（11sp）再降 2sp → 9sp 灰字 */
+        ts.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
         ts.setTextColor(Theme.disabled);
         head.addView(ts);
         wrap.addView(head);
