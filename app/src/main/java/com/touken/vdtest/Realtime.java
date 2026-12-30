@@ -762,7 +762,7 @@ public class Realtime {
     }
 
     /* 字号只取三档，跟「报酬领取」一模一样：标题 16 / 卡片标题与主要项 13 / 说明与次要 11 */
-    static final float FS_TITLE = 16f;
+    static final float FS_TITLE = 14f;   /* 行内倒计时字号：比行名稍大即可，太大会显得挤 */
     static final float FS_MAIN = 13f;
     static final float FS_SUB = 11f;
 
