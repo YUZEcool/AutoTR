@@ -1750,6 +1750,17 @@ public class Ledger {
 
     static float scale = 1f;
 
+    /** dp→px：给需要跟其它页面（用 dp 排版）对齐的元素用 */
+    static int dpLs(float d) {
+        return act == null ? Math.round(d * 3f)
+                : Math.round(d * act.getResources().getDisplayMetrics().density);
+    }
+
+    /** 浅色写死色值跟着主题切成深色版 */
+    static int dpColor(int light) {
+        return Theme.c(light);
+    }
+
     static int sx(float px1440) {
         return (int) Math.round(px1440 * scale);
     }
@@ -1890,8 +1901,19 @@ public class Ledger {
         View sp0 = new View(a);
         row.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        TextView rf = chip(a, scanning ? "采集中…" : "刷新", Theme.primaryD);
-        rf.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT, sx(84)));
+        /* 刷新按钮跟实时状态页那颗「手动刷新」同一套造型：
+           12sp 主色深字 + 淡粉底 + 1dp 淡粉描边 + 小圆角，尺寸跟着文字走 */
+        TextView rf = new TextView(a);
+        rf.setText(scanning ? "采集中…" : "刷新");
+        rf.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        rf.setTextColor(Theme.primaryD);
+        rf.setGravity(Gravity.CENTER);
+        rf.setIncludeFontPadding(false);
+        rf.setPadding(dpLs(12), dpLs(5), dpLs(12), dpLs(5));
+        rf.setBackground(round(Theme.soft, dpLs(9), Math.max(1, dpLs(1)), dpColor(0xFFF0DCE3)));
+        if (scanning) rf.setAlpha(0.45f);
+        rf.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
         press(rf, () -> refresh(a));
         row.addView(rf);
         return row;
