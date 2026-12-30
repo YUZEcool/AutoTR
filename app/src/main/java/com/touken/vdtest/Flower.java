@@ -99,6 +99,7 @@ public final class Flower {
      */
     public static boolean step(VdCore core) {
         endReason = null;
+        live();
         if (!prepped) {
             prep(core);
         }
@@ -118,6 +119,7 @@ public final class Flower {
 
         if (tr[0] >= KR) {
             done++;
+            live();
             log("隊長位気力 " + tr[0] + " ≥ " + KR + " → 这振已经刷完（" + progress() + "）");
             if (done >= COUNT) {
                 endReason = "刷够 " + COUNT + " 把刀 → 收工";
@@ -132,6 +134,7 @@ public final class Flower {
             }
             if (tr[0] >= KR) {
                 done++;
+                live();
                 log("换上的这振気力也已经是 " + tr[0] + " ≥ " + KR + " → 直接记一把（" + progress() + "）");
                 if (done >= COUNT) {
                     endReason = "刷够 " + COUNT + " 把刀 → 收工";
@@ -509,5 +512,15 @@ public final class Flower {
 
     static void log(String s) {
         VdService.detail(s);
+        /* 前台卡第三行：只留最新一条（紧凑卡），不滚历史 */
+        VdService.cardCompact("flower", true);
+        VdService.cardBrief("flower", s);
+    }
+
+    /** 第二行「目标 N 振，完成 n 振」：done 一变就刷新 */
+    static void live() {
+        String t = "目标 " + COUNT + " 振，完成 " + done + " 振";
+        VdService.cardLive("flower", t);
+        VdService.notifySub(t);
     }
 }

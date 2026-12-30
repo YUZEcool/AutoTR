@@ -494,6 +494,18 @@ public class Pilot {
                     + "刷 " + Flower.COUNT + " 把刀、刀剑等级 ≥ " + Flower.LV + "、気力 ≥ " + Flower.KR
                     + "、刀种 " + flowerTpText() + "、极化 " + flowerPolText()
                     + "、刀装 " + flowerEqText() + "（刷花模块独占本次任务，其余页本次不跑）");
+            /* 前台卡：先把这一轮的参数摊出来（一段），跑起来之后固定三行
+               第一行「刷花 · 运行中」/ 第二行「目标 N 振，完成 n 振」/ 第三行 动态日志 */
+            VdService.cardOpen("flower", "刷花");
+            VdService.cardLine("flower", "出陣固定 1-1（過去 → 时代第一张 → 地図第一张）");
+            VdService.cardLine("flower", "部队 第 " + (Flower.TEAM + 1) + " 队"
+                    + " · 刀种 " + flowerTpText() + " · 极化 " + flowerPolText());
+            VdService.cardLine("flower", "刀装 " + flowerEqText() + " · 刀剑等级 ≥ " + Flower.LV
+                    + " · 気力 ≥ " + Flower.KR);
+            VdService.cardLine("flower", "目标刷 " + Flower.COUNT + " 振（按刷完的振数计）· 手动停或名单到底就收工");
+            VdService.cardLine("flower", "首轮先做一次：切部队页签 → 刀装视图 → 部隊解散 → 挑第一振");
+            VdService.cardLive("flower", "目标 " + Flower.COUNT + " 振，完成 0 振");
+            VdService.notifySub("目标 " + Flower.COUNT + " 振，完成 0 振");
         }
         String[] pg = PG_NAME;
         StringBuilder ck = new StringBuilder();
@@ -1464,7 +1476,7 @@ public class Pilot {
                     if (!ok) {
                         endReason = Flower.endReason == null ? "换刀失败" : Flower.endReason;
                         dt(cb, "■ 刷花收工：" + endReason + "（" + Flower.progress() + "）");
-                        VdService.cardLine("sortie", "刷花结束：" + endReason);
+                        VdService.cardDone("flower", Flower.progress() + " · " + endReason);
                         f.recycle();
                         break;
                     }
@@ -1512,7 +1524,7 @@ public class Pilot {
                         if (!go) {
                             endReason = Flower.endReason == null ? "刷花流程结束" : Flower.endReason;
                             dt(cb, "■ 刷花收工：" + endReason + "（" + Flower.progress() + "）");
-                            VdService.cardLine("sortie", "刷花结束：" + endReason);
+                            VdService.cardDone("flower", Flower.progress() + " · " + endReason);
                             f.recycle();
                             break;
                         }
@@ -2043,6 +2055,8 @@ public class Pilot {
      * 界面上看就是「什么都没显示」。现在开跑就开卡，跟勾不勾唤醒无关。
      */
     private static void openSortieCard() {
+        /* 刷花自己有一张三行紧凑卡，不再另开这张滚日志的「部队出阵」卡 */
+        if (Flower.ON) return;
         VdService.TASK_NOW = taskIndexInPlan(1);
         VdService.cardOpen("sortie", sortieTitle());
         VdService.notifySub((ERA + 1) + "-" + (MAP + 1)

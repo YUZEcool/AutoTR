@@ -290,6 +290,10 @@ public class VdService extends Service {
         public volatile String status = "运行中";
         /** 卡片顶部那行动态进度（第几轮 / 在干嘛 / 过了几个点），只在跑的时候显示 */
         public volatile String live = "";
+        /** 紧凑卡（刷花那种三行卡）：第一行标题·运行中、第二行 live、第三行 brief，不再滚日志 */
+        public volatile boolean compact = false;
+        /** 紧凑卡第三行：只留最新一条，覆盖写 */
+        public volatile String brief = "";
         public final java.util.List<String> lines =
                 java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
         public volatile long t0 = System.currentTimeMillis();
@@ -370,6 +374,30 @@ public class VdService extends Service {
             c.live = text;
             CARDS_VER++;
             scheduleNotify();
+            return;
+        }
+    }
+
+    /** 切「紧凑卡」：只显示 标题·运行中 / live / brief 三行，不再滚日志 */
+    public static synchronized void cardCompact(String key, boolean on) {
+        for (TaskCard c : CARDS) {
+            if (!c.key.equals(key)) continue;
+            if (c.compact == on) return;
+            c.compact = on;
+            CARDS_VER++;
+            return;
+        }
+    }
+
+    /** 紧凑卡第三行（动态日志）：覆盖写，不追加 */
+    public static synchronized void cardBrief(String key, String text) {
+        for (TaskCard c : CARDS) {
+            if (!c.key.equals(key)) continue;
+            String t = text == null ? "" : text;
+            LAST_BRIEF = t;
+            if (t.equals(c.brief)) return;
+            c.brief = t;
+            CARDS_VER++;
             return;
         }
     }

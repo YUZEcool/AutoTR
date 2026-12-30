@@ -4963,6 +4963,19 @@ public class MainActivity extends Activity {
             box.addView(live);
         }
 
+        /* 紧凑卡（一振刷花）：第三行只显示最新一条动态日志，不滚历史 */
+        if (tc.compact) {
+            TextView brief = new TextView(this);
+            String bt = tc.brief == null || tc.brief.trim().isEmpty() ? "准备中…" : tc.brief;
+            brief.setText(bt);
+            brief.setTextSize(11);
+            brief.setTextColor(C_TEXT);
+            brief.setLineSpacing(dp(2), 1f);
+            brief.setPadding(0, dp(4), 0, 0);
+            box.addView(brief);
+            return box;
+        }
+
         StringBuilder sb = new StringBuilder();
         java.util.List<String> lines;
         synchronized (tc.lines) { lines = new java.util.ArrayList<>(tc.lines); }
