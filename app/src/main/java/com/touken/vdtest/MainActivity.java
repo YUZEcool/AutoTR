@@ -3180,7 +3180,7 @@ public class MainActivity extends Activity {
         pill.setSingleLine(true);
         pill.setGravity(Gravity.CENTER);
         pill.setPadding(dp(6), 0, dp(6), 0);
-        pill.setLayoutParams(new LinearLayout.LayoutParams(dp(58), dp(30)));
+        pill.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(28)));
         boolean on = sp.getBoolean(key, def);
         pill.setSelected(on);
         paintPill(pill, on);
@@ -3220,7 +3220,7 @@ public class MainActivity extends Activity {
             }
             TextView pill = makePill(names[i], keys[i], def, all);
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) pill.getLayoutParams();
-            lp.setMargins(0, 0, dp(8), 0);
+            lp.setMargins(0, 0, dp(6), 0);
             pill.setLayoutParams(lp);
             row.addView(pill);
         }
@@ -3240,14 +3240,14 @@ public class MainActivity extends Activity {
             col.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            clp.setMargins(0, 0, dp(8), 0);
+            clp.setMargins(0, 0, dp(6), 0);
             col.setLayoutParams(clp);
             for (int r = 0; r < per; r++) {
                 int i = c * per + r;
                 if (i >= names.length) break;
                 TextView pill = makePill(names[i], keys[i], def, all);
                 LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) pill.getLayoutParams();
-                lp.setMargins(0, 0, 0, dp(6));
+                lp.setMargins(0, 0, 0, dp(5));
                 pill.setLayoutParams(lp);
                 col.addView(pill);
             }
