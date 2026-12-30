@@ -42,6 +42,7 @@ public final class Flower {
     static int graySkipped = 0;
     static int grayShots = 0;   /* 「決定灰」存图张数上限，免得一张张堆满 */
     public static boolean prepped = false;
+    public static boolean pickedFirst = false;   /* 首轮挑刀做过没有：部队解散后必须先挑一振 */
     static boolean cardUp = false;      /* 刷花卡是不是已经开出来了（只开一次） */   /* 首轮准备做过没有 */
     public static String endReason = null;
 
@@ -132,6 +133,13 @@ public final class Flower {
         live();
         if (!prepped) {
             prep(core);
+        }
+        /* 设计定稿：部队解散之后（哪怕隊長位还有一振）先按参数挑一振，再谈出陣 */
+        if (!pickedFirst) {
+            pickedFirst = true;
+            log("首轮挑刀：部隊解散完 → 进「部隊員入替」按参数挑一振（刀种/极化/装备走絞込，Lv 与気力在名单上核）");
+            if (!pick(core)) return false;
+            log("首轮挑到：" + teamDesc(readTeam(core)));
         }
         int[] tr = readTeam(core);
         log("隊長位复核：" + teamDesc(tr));

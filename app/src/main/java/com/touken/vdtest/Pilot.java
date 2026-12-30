@@ -479,6 +479,7 @@ public class Pilot {
             Flower.POL_KAI = gb(fsp, "flo_pol_kai", false);
             Flower.done = 0;
             Flower.prepped = false;
+            Flower.pickedFirst = false;
             Flower.endReason = null;
             /* 出陣路径固定 1-1 + 参数里的部队；换队长交给刷花自己、循环不限轮 */
             MODE = 0;
@@ -559,7 +560,7 @@ public class Pilot {
                     : "刀装不全警告：取消并暂停 → 点左边那颗 (1129,912) 后停机");
         } else {
             dt(cb, "本次流程顺序：唤起到本丸 → 出陣（固定 1-1）→ 部隊選択 → 首轮编队准备（页签/刀装视图/部隊解散）"
-                    + " → 挑刀（絞込 + 名前门）→ 刀装おまかせ → いざ出陣 → 行軍 → 战斗 → 回本丸 → 下一振");
+                    + " → 首轮挑刀（絞込 + 決定按钮）→ 刀装おまかせ → いざ出陣 → 行軍 → 战斗 → 回本丸 → 下一振");
         }
         dt(cb, TAP_AUTO
                 ? "战斗连点：开，每 " + TAP_GAP_MS + " 毫秒点屏幕底部一次（把演出推过去）"
