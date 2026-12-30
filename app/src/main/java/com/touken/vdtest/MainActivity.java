@@ -3133,9 +3133,9 @@ public class MainActivity extends Activity {
         LinearLayout cType = subCard();
         cType.addView(cardTitle("刀剑种类"));
         cType.addView(pillGroup(
-                new String[]{"短刀", "脇差", "打刀", "太刀", "大太刀", "薙刀", "槍"},
+                new String[]{"短刀", "脇差", "打刀", "太刀", "大太刀", "薙刀", "槍", "剣"},
                 new String[]{"flo_tp0", "flo_tp1", "flo_tp2", "flo_tp3",
-                        "flo_tp4", "flo_tp5", "flo_tp6"}, true, 3));
+                        "flo_tp4", "flo_tp5", "flo_tp6", "flo_tp7"}, true, 3));
         p.addView(cType);
 
         /* 卡：刷几把刀（1–100，不能填 0，没有「全刷完」） */
@@ -3146,7 +3146,7 @@ public class MainActivity extends Activity {
 
         /* 卡：刀剑等级（大于 / 大于等于 自选，1–199） */
         LinearLayout cLv = subCard();
-        cLv.addView(cmpRowInt("刀剑等级", "flo_lv", "flo_lv_ge", 5, 1, 199, "1–199，> 或 ≥ 自己选"));
+        cLv.addView(cmpRowInt("刀剑等级", "flo_lv", "flo_lv_ge", 5, 1, 199, "1–199，判定固定为大于等于"));
         p.addView(cLv);
 
         /* 卡：刷到什么时候停（一个数字阈值，官方状态名只做灰字提示） */
@@ -3320,53 +3320,34 @@ public class MainActivity extends Activity {
         vg.setStroke(dp(1), Theme.c(0xFFEDE3E6));
         val.setBackground(vg);
         val.setPadding(dp(10), dp(6), dp(10), dp(6));
+
+        /* 「≥」放在输入框外面、紧挨着框，框里只留数字 */
+        TextView op = new TextView(this);
+        op.setText("≥");
+        op.setTextSize(14);
+        op.setTypeface(null, Typeface.BOLD);
+        op.setTextColor(C_MAIN_D);
+        op.setPadding(0, 0, dp(6), 0);
+        op.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(op);
         line.addView(val);
         r.addView(line);
 
         final Runnable refresh = () -> {
             int v = Math.max(min, Math.min(max, sp.getInt(keyV, def)));
-            boolean ge = sp.getBoolean(keyGe, true);
-            val.setText((ge ? "≥ " : "> ") + v);
+            val.setText(String.valueOf(v));
         };
         refresh.run();
 
         val.setOnClickListener(v0 -> {
             final int[] cur = {Math.max(min, Math.min(max, sp.getInt(keyV, def)))};
-            final boolean[] ge = {sp.getBoolean(keyGe, true)};
 
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
             box.setPadding(dp(20), dp(14), dp(20), dp(2));
 
-            TextView lab1 = new TextView(this);
-            lab1.setText("比较方式");
-            lab1.setTextSize(12);
-            lab1.setTextColor(C_SUB);
-            box.addView(lab1);
-
-            LinearLayout ops = new LinearLayout(this);
-            ops.setOrientation(LinearLayout.HORIZONTAL);
-            ops.setPadding(0, dp(6), 0, dp(10));
-            final TextView bGt = chip("大于  >");
-            final TextView bGe = chip("大于等于  ≥");
-            ops.addView(bGt);
-            ops.addView(bGe);
-            paintChipBtn(bGt, !ge[0]);
-            paintChipBtn(bGe, ge[0]);
-            bGt.setOnClickListener(c -> {
-                ge[0] = false;
-                paintChipBtn(bGt, true);
-                paintChipBtn(bGe, false);
-            });
-            bGe.setOnClickListener(c -> {
-                ge[0] = true;
-                paintChipBtn(bGe, true);
-                paintChipBtn(bGt, false);
-            });
-            box.addView(ops);
-
             TextView lab2 = new TextView(this);
-            lab2.setText("数字（" + min + "–" + max + "）");
+            lab2.setText("大于等于多少（" + min + "–" + max + "）");
             lab2.setTextSize(12);
             lab2.setTextColor(C_SUB);
             box.addView(lab2);
@@ -3383,8 +3364,7 @@ public class MainActivity extends Activity {
                     .setPositiveButton("确定", (d2, w) -> {
                         try {
                             int n = Integer.parseInt(et.getText().toString().trim());
-                            sp.edit().putInt(keyV, Math.max(min, Math.min(max, n)))
-                                    .putBoolean(keyGe, ge[0]).apply();
+                            sp.edit().putInt(keyV, Math.max(min, Math.min(max, n))).apply();
                             refresh.run();
                         } catch (Throwable t) {
                             toast("请填数字");
