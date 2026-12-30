@@ -340,6 +340,7 @@ public final class Flower {
                     continue;
                 }
                 if (r.lv >= 0 && r.lv < LV) continue;                  /* 等级不够 */
+                if (KR > 0 && r.kiri >= KR) continue;                  /* 気力已经到设定值：这振不用刷了，别浪费轮次 */
                 if (EQ_EQUIP && !EQ_UNEQ && r.filled != 1) continue;    /* 要求装備 */
                 if (EQ_UNEQ && !EQ_EQUIP && r.filled != 0) continue;    /* 要求未装備 */
                 picked = r.y;
