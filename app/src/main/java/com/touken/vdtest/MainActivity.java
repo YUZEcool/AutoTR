@@ -3299,15 +3299,15 @@ public class MainActivity extends Activity {
         val.setTextSize(14);
         val.setTypeface(null, Typeface.BOLD);
         val.setTextColor(Theme.c(0xFF27272A));
-        val.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        val.setGravity(Gravity.CENTER);
         GradientDrawable vg = new GradientDrawable();
         vg.setColor(Theme.c(0xFFF6F2F3));
         vg.setCornerRadius(dp(7));
         vg.setStroke(dp(1), Theme.c(0xFFEDE3E6));
         val.setBackground(vg);
         val.setPadding(dp(8), 0, dp(8), 0);
-        /* 宽度按最大位数（3 位）定死，填 1 位或 3 位都不变形 */
-        val.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(32)));
+        /* 框宽＝三位数字宽度＋左右各 8dp，数字居中，两边留白一样 */
+        val.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(32)));
         line.addView(val);
         r.addView(line);
 
@@ -3364,15 +3364,15 @@ public class MainActivity extends Activity {
         val.setTextSize(14);
         val.setTypeface(null, Typeface.BOLD);
         val.setTextColor(Theme.c(0xFF27272A));
-        val.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        val.setGravity(Gravity.CENTER);
         GradientDrawable vg = new GradientDrawable();
         vg.setColor(Theme.c(0xFFF6F2F3));
         vg.setCornerRadius(dp(7));
         vg.setStroke(dp(1), Theme.c(0xFFEDE3E6));
         val.setBackground(vg);
         val.setPadding(dp(8), 0, dp(8), 0);
-        /* 宽度按最大位数（3 位）定死，填 1 位或 3 位都不变形 */
-        val.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(32)));
+        /* 框宽＝三位数字宽度＋左右各 8dp，数字居中，两边留白一样 */
+        val.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(32)));
 
         /* 「≥」放在输入框外面、紧挨着框，框里只留数字 */
         TextView op = new TextView(this);
