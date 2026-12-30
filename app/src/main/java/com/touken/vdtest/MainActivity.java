@@ -1050,47 +1050,6 @@ public class MainActivity extends Activity {
         });
         c.addView(c3);
 
-        /* 卡片：后台模式 */
-        LinearLayout c4 = card();
-        LinearLayout bm = new LinearLayout(this);
-        bm.setOrientation(LinearLayout.HORIZONTAL);
-        bm.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout bmL = new LinearLayout(this);
-        bmL.setOrientation(LinearLayout.VERTICAL);
-        TextView bt = new TextView(this);
-        bt.setText("运行模式");
-        bt.setTextSize(14);
-        bt.setTextColor(C_TEXT);
-        bmL.addView(bt);
-        bm.addView(bmL, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        final SharedPreferences spBg = getSharedPreferences(PREF, MODE_PRIVATE);
-        boolean bgOn = spBg.getBoolean(KEY_BG_MODE, true);
-        Switch s = themeSwitch();
-        s.setChecked(bgOn);
-        s.setOnCheckedChangeListener((v, checked) -> {
-            getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                    .putBoolean(KEY_BG_MODE, checked).apply();
-            if (checked) {
-                VdService.logS("后台模式开启：允许切到后台、允许息屏继续跑");
-            } else {
-                VdService.exitBlackoutS(getApplicationContext());
-                if (Pilot.running) {
-                    Pilot.stop();
-                    VdService.logS("后台模式关闭：已立即停止当前任务");
-                }
-                VdService.logS("后台模式关闭：只允许前台跑，切走或熄屏即停任务");
-            }
-        });
-        TextView bgTag = new TextView(this);
-        bgTag.setText("后台模式");
-        bgTag.setTextSize(13);
-        bgTag.setTextColor(C_TEXT);
-        bgTag.setPadding(0, 0, dp(8), 0);
-        bm.addView(bgTag);
-        bm.addView(s);
-        c4.addView(bm);
-        c.addView(c4);
 
         c.addView(c2);
 
@@ -4843,6 +4802,43 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         card3.addView(thRow);
         card3.addView(themeSeg());
+
+        /* 运行模式（原首页那张卡搬进来）：开＝允许切后台/息屏继续跑；关＝只允许前台，切走或熄屏即停 */
+        card3.addView(divider());
+        LinearLayout bgRow = new LinearLayout(this);
+        bgRow.setOrientation(LinearLayout.HORIZONTAL);
+        bgRow.setGravity(Gravity.CENTER_VERTICAL);
+        bgRow.setPadding(0, dp(10), 0, dp(2));
+        TextView bgT = rowTitle("运行模式");
+        bgRow.addView(bgT, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final SharedPreferences spBg = getSharedPreferences(PREF, MODE_PRIVATE);
+        final Switch bgSw = themeSwitch();
+        bgSw.setChecked(spBg.getBoolean(KEY_BG_MODE, true));
+        bgSw.setOnCheckedChangeListener((v, checked) -> {
+            spBg.edit().putBoolean(KEY_BG_MODE, checked).apply();
+            if (checked) {
+                VdService.logS("后台模式开启：允许切到后台、允许息屏继续跑");
+            } else {
+                VdService.exitBlackoutS(getApplicationContext());
+                if (Pilot.running) {
+                    Pilot.stop();
+                    VdService.logS("后台模式关闭：已立即停止当前任务");
+                }
+                VdService.logS("后台模式关闭：只允许前台跑，切走或熄屏即停任务");
+            }
+        });
+        bgRow.addView(bgSw);
+        bgRow.setOnClickListener(v -> bgSw.setChecked(!bgSw.isChecked()));
+        card3.addView(bgRow);
+        TextView bgD = new TextView(this);
+        bgD.setText("开着＝切到后台、熄屏也能继续跑；关掉＝只允许前台，切走或熄屏立刻停。");
+        bgD.setTextSize(11);
+        bgD.setTextColor(C_SUB);
+        bgD.setLineSpacing(dp(2), 1f);
+        bgD.setPadding(0, 0, 0, dp(4));
+        card3.addView(bgD);
+
         c.addView(card3);
 
         TextView g2 = new TextView(this);
