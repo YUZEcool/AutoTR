@@ -1,0 +1,513 @@
+package com.touken.vdtest;
+
+import android.graphics.Bitmap;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 一振刷花：只在「部隊選択」页干的那些活 —— 首轮编队准备、挑刀、装刀装、出陣前复核、
+ * 刷完一振换下一振。真正的出陣/行军/战斗还是走 Pilot 既有的战斗引擎。
+ *
+ * 设计口径（用户逐段口述定稿）：
+ *   · 出陣路径固定 1-1，选完地图后点右下「部隊選択」，部队選択页右下那颗「いざ出陣!!」才真出陣。
+ *   · 首轮只做一次：按参数点部队页签 → 切刀装视图 → 部隊解散（はい）→ 隊長位「入替」挑刀。
+ *   · 挑刀走「絞込/並び」：先全選択解除，再按参数勾刀种/初極/刀装状态，決定后回名单页。
+ *   · 名前页一屏 5~6 行，读不出的贴边行不硬读 —— 靠滑动让每一振都落到屏幕中部再看。
+ *   · 每轮回到部隊選択先读隊長位気力：< 设定值就直接出陣；≥ 设定值说明这振刷完了 → 换下一振。
+ *   · 复核只为纠错：挑完刀、点いざ出陣!! 之前，把気力与刀装第一格再核一遍，不对就不出陣。
+ */
+public final class Flower {
+
+    /** 刷花模式开着没有（Pilot.start 读参数时置位） */
+    public static volatile boolean ON = false;
+
+    /* ===== 参数（Pilot.start 从 vd_pref 读，键名跟参数页一致） ===== */
+    public static int TEAM = 0;      /* flo_team：0~4 = 部隊一~五 */
+    public static int COUNT = 12;    /* flo_count：刷几把刀（按刷完的振数计） */
+    public static int LV = 5;        /* flo_lv：刀剑等级下限 */
+    public static int KR = 100;      /* flo_kr：気力值（≥ 这个数算这振刷完） */
+    public static boolean TP0 = true, TP1, TP2, TP3, TP4, TP5, TP6, TP7;  /* 短/脇/打/太/大太/槍/薙/剣 */
+    public static boolean EQ_UNEQ = true, EQ_EQUIP = false;   /* 刀装 未装備 / 装備 */
+    public static boolean POL_INIT = true, POL_KAI = false;   /* 初 / 極 */
+
+    /* ===== 运行态 ===== */
+    public static int done = 0;              /* 已刷完的振数 */
+    public static boolean prepped = false;   /* 首轮准备做过没有 */
+    public static String endReason = null;
+
+    private Flower() {
+    }
+
+    public static String progress() {
+        return "已刷完 " + done + "/" + COUNT + " 振";
+    }
+
+    /* 截屏与实际分辨率无关，全部按 2772x1280 的比例换算 */
+    private static final double BW = 2772.0, BH = 1280.0;
+
+    /* 部隊選択页（实测 2772x1280） */
+    private static final double[] TAB_X = {0.1872, 0.2652, 0.3431, 0.4210, 0.4989};
+    private static final double TAB_Y = 0.1328;
+    private static final double SWITCH_X = 2137 / BW, SWITCH_Y = 168 / BH;   /* 右上圆形显示切换 */
+    private static final double ROW_IN_X = 2086 / BW, ROW_EQ_X = 1959 / BW;   /* 隊長位 入替 / 装備 */
+    private static final double ROW1_Y = 299 / BH;
+    private static final double DISBAND_X = 2382 / BW, DISBAND_Y = 372 / BH;  /* 部隊解散 */
+    private static final double YES_X = 1642 / BW, YES_Y = 913 / BH;          /* 解散确认「はい」 */
+    private static final double SORTIE_X = 2382 / BW, SORTIE_Y = 1114 / BH;   /* いざ出陣!! */
+
+    /* 部隊員入替 名单页 */
+    private static final double LIST_FILTER_X = 2017 / BW, LIST_FILTER_Y = 170 / BH;
+    private static final double LIST_DEC_X = 2394 / BW;
+    private static final int DEC_OFF_Y = 44;                                  /* 決定按钮中心 = 行锚点 y - 44 */
+
+    /* 絞込/並び 弹窗 */
+    private static final double F_CLEAR_X = 1820 / BW, F_CLEAR_Y = 271 / BH;   /* 全選択解除 */
+    private static final double F_OK_X = 1386 / BW, F_OK_Y = 1145 / BH;        /* 決定 */
+    private static final double[][] F_TP = {                                   /* 刀种八颗 */
+            {577 / BW, 403 / BH}, {887 / BW, 403 / BH}, {1197 / BW, 403 / BH}, {1507 / BW, 403 / BH},
+            {1817 / BW, 403 / BH}, {577 / BW, 537 / BH}, {887 / BW, 537 / BH}, {1197 / BW, 537 / BH}};
+    private static final double F_INIT_X = 576 / BW, F_INIT_Y = 803 / BH;      /* 初 */
+    private static final double F_KAI_X = 886 / BW, F_KAI_Y = 803 / BH;        /* 極 */
+    private static final double F_EQ_ON_X = 575 / BW, F_EQ_ON_Y = 939 / BH;    /* 刀装装備 */
+    private static final double F_EQ_OFF_X = 1815 / BW, F_EQ_OFF_Y = 939 / BH; /* 未装備 */
+
+    /* 装備変更页 */
+    private static final double EQ_OMAKASE_X = 1346 / BW, EQ_OMAKASE_Y = 170 / BH;  /* 刀装おまかせ */
+    private static final double EQ_BACK_X = 270 / BW, EQ_BACK_Y = 49 / BH;          /* 左上返回 */
+
+    /* 判据用的区域与阈值（都按基准分辨率量过） */
+    private static final int[] R_SORTIE = {2280, 2500, 990, 1215};   /* いざ出陣 橙块 */
+    private static final int[] R_FILTER = {1909, 2126, 142, 199};    /* 絞込/並び 黑块 */
+    private static final int[] R_OKGREEN = {1208, 1563, 1087, 1202}; /* 弹窗 決定 绿块 */
+    private static final int[] R_YESGREEN = {1464, 1819, 856, 969};  /* 解散 はい 绿块 */
+    private static final int[] R_OMAKASE = {1225, 1466, 140, 200};   /* 刀装おまかせ 黑块 */
+    private static final int[] R_SLOT_TEAM = {995, 1315, 226, 377};  /* 部隊選択页 刀装三格 */
+    private static final int[] R_EQUIPBTN = {1900, 2010, 230, 365};  /* 部隊選択页 装備按钮 */
+    private static final int[] R_SLOT_EQ = {800, 1100, 235, 350};    /* 装備変更页 第一格 */
+    private static final int[] R_TEAMKR = {866, 984, 340, 378};      /* 部隊選択页 隊長位気力数字 */
+
+    private enum Page {UNKNOWN, TEAM, LIST, DIALOG, EQUIP}
+
+    /* ================= 对外入口 ================= */
+
+    /**
+     * 在「編成 / 部隊選択」页调用一次。
+     *
+     * @return true = 现在可以点「いざ出陣!!」了；false = 这一趟该收工（原因在 endReason）
+     */
+    public static boolean step(VdCore core) {
+        endReason = null;
+        if (!prepped) {
+            prep(core);
+        }
+        int[] tr = readTeam(core);
+        log("隊長位复核：" + teamDesc(tr));
+
+        if (tr[0] < 0) {
+            log("隊長位读不到気力（空位或半行）→ 去「部隊員入替」挑一振");
+            if (!pick(core)) return false;
+            tr = readTeam(core);
+            log("挑完刀回到部隊選択：" + teamDesc(tr));
+            if (tr[0] < 0) {
+                endReason = "挑完刀回来读不出隊長位気力 → 停手（请把这次的图发我）";
+                return false;
+            }
+        }
+
+        if (tr[0] >= KR) {
+            done++;
+            log("隊長位気力 " + tr[0] + " ≥ " + KR + " → 这振已经刷完（" + progress() + "）");
+            if (done >= COUNT) {
+                endReason = "刷够 " + COUNT + " 把刀 → 收工";
+                return false;
+            }
+            if (!pick(core)) return false;
+            tr = readTeam(core);
+            log("换刀后回到部隊選択：" + teamDesc(tr));
+            if (tr[0] < 0) {
+                endReason = "换刀后读不出隊長位気力 → 停手（请把这次的图发我）";
+                return false;
+            }
+            if (tr[0] >= KR) {
+                done++;
+                log("换上的这振気力也已经是 " + tr[0] + " ≥ " + KR + " → 直接记一把（" + progress() + "）");
+                if (done >= COUNT) {
+                    endReason = "刷够 " + COUNT + " 把刀 → 收工";
+                    return false;
+                }
+            }
+        }
+
+        if (tr[1] != 1) {
+            log("出陣前复核：刀装第一格不是刀装（" + (tr[1] == 0 ? "空" : "判不准") + "）→ 自动装刀装");
+            if (!equip(core)) return false;
+            tr = readTeam(core);
+            if (tr[1] != 1) {
+                endReason = "装完刀装复核第一格仍不是刀装 → 停手（不带着没刀的队伍出陣）";
+                return false;
+            }
+            log("装好刀装：" + teamDesc(tr));
+        }
+
+        log("出陣前复核通过：気力 " + tr[0] + "、刀装第一格已装（" + progress() + "）→ 点いざ出陣!!");
+        return true;
+    }
+
+    /** 点了「いざ出陣!!」没进图 → 这振出不了阵：换下一振（不算刷完），返回 false 表示该收工 */
+    public static boolean swapAfterBlocked(VdCore core) {
+        log("这振出不了阵 → 去「部隊員入替」换下一振（不计入刷完数）");
+        if (!pick(core)) return false;
+        int[] tr = readTeam(core);
+        if (tr[0] < 0) {
+            endReason = "换刀后读不出隊長位気力 → 停手（请把这次的图发我）";
+            return false;
+        }
+        log("换上一振：" + teamDesc(tr) + "（" + progress() + "）");
+        return true;
+    }
+
+    /* ================= 首轮准备 ================= */
+
+    private static void prep(VdCore core) {
+        log("首轮编队准备：切部队页签 → 刀装视图 → 部隊解散");
+        tab(core, TEAM);
+        sleep(700);
+        if (!inSlotView(core)) {
+            boolean ok = false;
+            for (int i = 0; i < 3 && !ok; i++) {
+                tapRatio(core, SWITCH_X, SWITCH_Y);
+                sleep(700);
+                ok = inSlotView(core);
+                log("  切换显示第 " + (i + 1) + " 次 → " + (ok ? "已到刀装视图" : "还不是刀装视图"));
+            }
+            if (!ok) log("  ⚠ 转了 3 圈仍没认到刀装视图，先按刀装视图继续（装備/复核会再核一次）");
+        } else {
+            log("  已经是刀装视图");
+        }
+
+        tapRatio(core, DISBAND_X, DISBAND_Y);
+        sleep(800);
+        if (greenCount(grab(core), R_YESGREEN) >= 3000) {
+            log("  弹出「部隊解散」确认框 → 点右绿「はい」");
+            tapRatio(core, YES_X, YES_Y);
+            sleep(1100);
+        } else {
+            log("  没弹解散确认框（队里只有隊長一振，按钮是灰的）→ 跳过解散");
+        }
+        prepped = true;
+    }
+
+    private static void tab(VdCore core, int idx) {
+        tapRatio(core, TAB_X[Math.max(0, Math.min(4, idx))], TAB_Y);
+    }
+
+    /* ================= 挑刀 ================= */
+
+    /** 隊長位「入替」→ 絞込 → 扫名单点「決定」→ 回部隊選択 → 装刀装 */
+    private static boolean pick(VdCore core) {
+        tapRatio(core, ROW_IN_X, ROW1_Y);
+        sleep(1000);
+        if (!waitPage(core, Page.LIST, 6, 400)) {
+            endReason = "点了隊長位「入替」但没进「部隊員入替」名单页 → 停手";
+            return false;
+        }
+        log("  已进部隊員入替 → 点「絞込/並び」按参数筛刀");
+        tapRatio(core, LIST_FILTER_X, LIST_FILTER_Y);
+        sleep(900);
+        if (!waitPage(core, Page.DIALOG, 6, 400)) {
+            endReason = "絞込/並び 弹窗没出来 → 停手";
+            return false;
+        }
+
+        tapRatio(core, F_CLEAR_X, F_CLEAR_Y);
+        sleep(300);
+        boolean[] tp = {TP0, TP1, TP2, TP3, TP4, TP5, TP6, TP7};
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            if (!tp[i]) continue;
+            tapRatio(core, F_TP[i][0], F_TP[i][1]);
+            sb.append(sb.length() == 0 ? "" : "/").append(tpName(i));
+            sleep(200);
+        }
+        if (POL_INIT) { tapRatio(core, F_INIT_X, F_INIT_Y); sleep(200); }
+        if (POL_KAI) { tapRatio(core, F_KAI_X, F_KAI_Y); sleep(200); }
+        if (EQ_EQUIP && !EQ_UNEQ) { tapRatio(core, F_EQ_ON_X, F_EQ_ON_Y); sleep(200); }
+        else if (EQ_UNEQ && !EQ_EQUIP) { tapRatio(core, F_EQ_OFF_X, F_EQ_OFF_Y); sleep(200); }
+        log("  絞込条件：刀种 " + (sb.length() == 0 ? "不限" : sb)
+                + "，极化 " + (POL_KAI && !POL_INIT ? "極" : POL_INIT && !POL_KAI ? "初" : "不限")
+                + "，刀装 " + (EQ_EQUIP && !EQ_UNEQ ? "装備" : EQ_UNEQ && !EQ_EQUIP ? "未装備" : "不限")
+                + "，刀剑等级 ≥ " + LV);
+
+        tapRatio(core, F_OK_X, F_OK_Y);
+        sleep(1000);
+        if (!waitPage(core, Page.LIST, 6, 400)) {
+            endReason = "絞込弹窗点了「決定」没回名单页 → 停手";
+            return false;
+        }
+
+        int tapped = scanAndDecide(core);
+        if (tapped < 0) {
+            endReason = Flower.lastScanNote;
+            return false;
+        }
+        log("  已点第 " + tapped + " 行的「決定」→ 等回部隊選択");
+        sleep(900);
+        if (!waitPage(core, Page.TEAM, 8, 400)) {
+            endReason = "名单页点了「決定」没回部隊選択 → 停手";
+            return false;
+        }
+        return equip(core);
+    }
+
+    static String lastScanNote = "没有满足刷花条件的刀";
+
+    /**
+     * 扫名单找第一振可用的：每屏只认「完整可见」的行，滑动时留重叠，
+     * 让每一振都有机会落在屏幕中部被看清；连续两屏内容一模一样就算到底。
+     */
+    private static int scanAndDecide(VdCore core) {
+        String prev = "";
+        int screenNo = 0;
+        for (int n = 0; n < 10; n++) {
+            screenNo++;
+            Bitmap f = core.snapshot();
+            if (f == null) break;
+            List<IreiCore.Row> rows = Irei.scan(f);
+            int W = f.getWidth(), H = f.getHeight();
+            f.recycle();
+            String show = Irei.show(rows);
+            log("  第 " + screenNo + " 屏（" + rows.size() + " 行）：" + show);
+
+            int picked = -1;
+            for (IreiCore.Row r : rows) {
+                int decY = r.y - (int) Math.round(DEC_OFF_Y * H / 1280f);
+                if (decY < 0.16 * H || decY > 0.93 * H) continue;      /* 贴顶/贴底的行不点，等滑动 */
+                if (r.kiri < 0) continue;                              /* 気力读不出：跳过这振，不猜 */
+                if (r.lv >= 0 && r.lv < LV) continue;                  /* 等级不够 */
+                if (EQ_EQUIP && !EQ_UNEQ && r.filled != 1) continue;    /* 要求装備 */
+                if (EQ_UNEQ && !EQ_EQUIP && r.filled != 0) continue;    /* 要求未装備 */
+                picked = r.y;
+                log("  → 选这行：気力 " + r.kiri + "、Lv " + r.lv + "、" + (r.filled == 1 ? "已装" : "空")
+                        + "（距离 " + r.kiriBest + " 领先 " + r.kiriLead + "）");
+                break;
+            }
+            if (picked > 0) {
+                int decY2 = picked - (int) Math.round(DEC_OFF_Y * H / 1280f);
+                tap(core, (int) Math.round(0.8636 * W), decY2);   /* 2394/2772 = 0.8636 */
+                sleep(400);
+                return screenNo;
+            }
+
+            if (show.equals(prev)) {
+                lastScanNote = "名单已经滑到底，没有满足刷花条件的刀（" + progress() + "）";
+                log("  " + lastScanNote);
+                return -1;
+            }
+            prev = show;
+            /* 一屏 6 行、留 2 行重叠：往上滑 4 行高（4×174） */
+            core.swipeAt((int) Math.round(0.45 * W), (int) Math.round(0.86 * H),
+                    (int) Math.round(0.45 * W), (int) Math.round(0.86 * H) - (int) Math.round(4 * 174 * H / 1280f), 420);
+            sleep(700);
+        }
+        lastScanNote = "滑了 10 屏还没找到满足刷花条件的刀（" + progress() + "）";
+        return -1;
+    }
+
+    /* ================= 装刀装 ================= */
+
+    private static boolean equip(VdCore core) {
+        log("  隊長位点「装備」→「装備変更」");
+        tapRatio(core, ROW_EQ_X, ROW1_Y);
+        sleep(900);
+        if (!waitPage(core, Page.EQUIP, 6, 400)) {
+            endReason = "点了「装備」但没进「装備変更」页 → 停手";
+            return false;
+        }
+        tapRatio(core, EQ_OMAKASE_X, EQ_OMAKASE_Y);
+        sleep(1300);
+        int tan = tanCount(grab(core), R_SLOT_EQ);
+        if (tan < 1500) {
+            log("  「刀装おまかせ」后第一格还是空的（tan=" + tan + "）→ 再点一次");
+            tapRatio(core, EQ_OMAKASE_X, EQ_OMAKASE_Y);
+            sleep(1300);
+            tan = tanCount(grab(core), R_SLOT_EQ);
+        }
+        log("  装備変更页第一格 tan=" + tan + (tan >= 1500 ? "（已装上）" : "（仍空，回部隊選択再复核）"));
+        tapRatio(core, EQ_BACK_X, EQ_BACK_Y);
+        sleep(900);
+        if (!waitPage(core, Page.TEAM, 8, 400)) {
+            endReason = "装備変更页点返回后没回部隊選択 → 停手";
+            return false;
+        }
+        return true;
+    }
+
+    /* ================= 读部隊選択页 ================= */
+
+    /** 读隊長位：{気力, 刀装第一格(1装/0空/-1判不准), 距离, 领先} */
+    public static int[] readTeam(VdCore core) {
+        Bitmap b = core.snapshot();
+        if (b == null) return new int[]{-1, -1, 999, 0};
+        int W = b.getWidth(), H = b.getHeight();
+        int[] px = new int[W * H];
+        b.getPixels(px, 0, W, 0, 0, W, H);
+        b.recycle();
+        int[] m = new int[2];
+        int x0 = (int) Math.round(R_TEAMKR[0] * W / BW), x1 = (int) Math.round(R_TEAMKR[1] * W / BW);
+        int y0 = (int) Math.round(R_TEAMKR[2] * H / BH), y1 = (int) Math.round(R_TEAMKR[3] * H / BH);
+        String raw = IreiCore.readNum(px, W, H, x0, x1, y0, y1, m);
+        int kiri = IreiCore.parse(raw, 100);
+        int tan = tanCount(px, W, H, R_SLOT_TEAM);
+        int filled = tan >= 2000 ? 1 : tan <= 500 ? 0 : -1;
+        return new int[]{kiri, filled, m[0], m[1], tan};
+    }
+
+    private static String teamDesc(int[] tr) {
+        return "気力 " + (tr[0] < 0 ? "读不出" : String.valueOf(tr[0]))
+                + "（距离 " + tr[2] + " 领先 " + tr[3] + "），刀装第一格 "
+                + (tr[1] == 1 ? "已装" : tr[1] == 0 ? "空" : "判不准") + "（tan=" + tr[4] + "）";
+    }
+
+    /* ================= 页面判据（没有模板，全靠像素块） ================= */
+
+    private static Page page(VdCore core) {
+        Bitmap b = core.snapshot();
+        if (b == null) return Page.UNKNOWN;
+        Page p = Page.UNKNOWN;
+        /* 顺序很重要：部隊選択页右下的橙色 いざ出陣 是这页的身份证，先认它；
+           弹窗的绿「決定」、名单页的「絞込/並び」黑块、装備変更页的「刀装おまかせ」黑块各有固定位置。 */
+        if (orangeCount(b, R_SORTIE) >= 5000) p = Page.TEAM;
+        else if (greenCount(b, R_OKGREEN) >= 2000) p = Page.DIALOG;
+        else if (darkCount(b, R_FILTER) >= 5000) p = Page.LIST;
+        else if (darkCount(b, R_OMAKASE) >= 5000) p = Page.EQUIP;
+        b.recycle();
+        return p;
+    }
+
+    private static boolean waitPage(VdCore core, Page want, int times, int gapMs) {
+        for (int i = 0; i < times; i++) {
+            if (page(core) == want) return true;
+            sleep(gapMs);
+        }
+        return page(core) == want;
+    }
+
+    private static boolean inSlotView(VdCore core) {
+        Bitmap b = core.snapshot();
+        if (b == null) return false;
+        int slots = darkCount(b, R_SLOT_TEAM);
+        int eq = darkCount(b, R_EQUIPBTN);
+        b.recycle();
+        log("    刀装视图判据：刀装三格暗像素 " + slots + "，装備按钮暗像素 " + eq);
+        return slots >= 2500 && slots <= 9000 && eq >= 8000;
+    }
+
+    /* ================= 像素工具 ================= */
+
+    private static Bitmap grab(VdCore core) {
+        Bitmap b = core.snapshot();
+        return b == null ? Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) : b;
+    }
+
+    private static int darkCount(Bitmap b, int[] r) {
+        int W = b.getWidth(), H = b.getHeight();
+        int[] px = new int[W * H];
+        b.getPixels(px, 0, W, 0, 0, W, H);
+        return darkCount(px, W, H, r);
+    }
+
+    private static int darkCount(int[] px, int W, int H, int[] r) {
+        int x0 = (int) Math.round(r[0] * W / BW), x1 = (int) Math.round(r[1] * W / BW);
+        int y0 = (int) Math.round(r[2] * H / BH), y1 = (int) Math.round(r[3] * H / BH);
+        int n = 0;
+        for (int y = y0; y < y1 && y < H; y++) {
+            for (int x = x0; x < x1 && x < W; x++) {
+                int p = px[y * W + x];
+                int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                if (Math.max(rr, Math.max(gg, bb)) < 95) n++;
+            }
+        }
+        return n;
+    }
+
+    private static int greenCount(Bitmap b, int[] r) {
+        int W = b.getWidth(), H = b.getHeight();
+        int[] px = new int[W * H];
+        b.getPixels(px, 0, W, 0, 0, W, H);
+        int x0 = (int) Math.round(r[0] * W / BW), x1 = (int) Math.round(r[1] * W / BW);
+        int y0 = (int) Math.round(r[2] * H / BH), y1 = (int) Math.round(r[3] * H / BH);
+        int n = 0;
+        for (int y = y0; y < y1 && y < H; y++) {
+            for (int x = x0; x < x1 && x < W; x++) {
+                int p = px[y * W + x];
+                int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                if (gg > 130 && rr > 60 && rr < 175 && bb < 110) n++;
+            }
+        }
+        return n;
+    }
+
+    private static int orangeCount(Bitmap b, int[] r) {
+        int W = b.getWidth(), H = b.getHeight();
+        int[] px = new int[W * H];
+        b.getPixels(px, 0, W, 0, 0, W, H);
+        int x0 = (int) Math.round(r[0] * W / BW), x1 = (int) Math.round(r[1] * W / BW);
+        int y0 = (int) Math.round(r[2] * H / BH), y1 = (int) Math.round(r[3] * H / BH);
+        int n = 0;
+        for (int y = y0; y < y1 && y < H; y++) {
+            for (int x = x0; x < x1 && x < W; x++) {
+                int p = px[y * W + x];
+                int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                if (rr > 195 && gg > 85 && gg < 175 && bb < 85) n++;
+            }
+        }
+        return n;
+    }
+
+    private static int tanCount(Bitmap b, int[] r) {
+        int W = b.getWidth(), H = b.getHeight();
+        int[] px = new int[W * H];
+        b.getPixels(px, 0, W, 0, 0, W, H);
+        return tanCount(px, W, H, r);
+    }
+
+    private static int tanCount(int[] px, int W, int H, int[] r) {
+        int x0 = (int) Math.round(r[0] * W / BW), x1 = (int) Math.round(r[1] * W / BW);
+        int y0 = (int) Math.round(r[2] * H / BH), y1 = (int) Math.round(r[3] * H / BH);
+        int n = 0;
+        for (int y = y0; y < y1 && y < H; y++) {
+            for (int x = x0; x < x1 && x < W; x++) {
+                int p = px[y * W + x];
+                int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                int mx = Math.max(rr, Math.max(gg, bb)), mn = Math.min(rr, Math.min(gg, bb));
+                if (rr > 170 && gg > 130 && bb < 170 && mx - mn > 35) n++;
+            }
+        }
+        return n;
+    }
+
+    /* ================= 杂项 ================= */
+
+    static void tap(VdCore core, int x, int y) {
+        core.tapAt(x, y);
+    }
+
+    static void tapRatio(VdCore core, double rx, double ry) {
+        core.tapAt((int) Math.round(rx * core.curWidth()), (int) Math.round(ry * core.curHeight()));
+    }
+
+    static void sleep(int ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+
+    private static String tpName(int i) {
+        String[] n = {"短刀", "脇差", "打刀", "太刀", "大太刀", "槍", "薙刀", "剣"};
+        return n[Math.max(0, Math.min(7, i))];
+    }
+
+    static void log(String s) {
+        VdService.detail(s);
+    }
+}

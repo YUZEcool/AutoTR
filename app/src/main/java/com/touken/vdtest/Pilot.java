@@ -455,6 +455,46 @@ public class Pilot {
         ROUND_DONE = 0;
         rwDoneRound = false;
         PLAN_POS = 0;
+        /* ===== 一振刷花（勾了第 8 项就整趟按刷花跑） =====
+           出陣段按用户口径固定死：過去 → 时代第一张 → 地図第一张（1-1）→ 部隊選択，
+           部队、刀种、极化、刀装、等级、気力、刷几把刀 全部走刷花自己的参数，不跟「部队出阵」共用。 */
+        android.content.SharedPreferences fsp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
+        Flower.ON = gb(fsp, "chk_8", false);
+        if (Flower.ON) {
+            Flower.TEAM = Math.max(0, Math.min(4, gi(fsp, "flo_team", 0)));
+            Flower.COUNT = Math.max(1, Math.min(100, gi(fsp, "flo_count", 12)));
+            Flower.LV = Math.max(1, Math.min(199, gi(fsp, "flo_lv", 5)));
+            Flower.KR = Math.max(0, Math.min(100, gi(fsp, "flo_kr", 100)));
+            Flower.TP0 = gb(fsp, "flo_tp0", true);
+            Flower.TP1 = gb(fsp, "flo_tp1", false);
+            Flower.TP2 = gb(fsp, "flo_tp2", false);
+            Flower.TP3 = gb(fsp, "flo_tp3", false);
+            Flower.TP4 = gb(fsp, "flo_tp4", false);
+            Flower.TP5 = gb(fsp, "flo_tp5", false);
+            Flower.TP6 = gb(fsp, "flo_tp6", false);
+            Flower.TP7 = gb(fsp, "flo_tp7", false);
+            Flower.EQ_UNEQ = gb(fsp, "flo_eq_une", true);
+            Flower.EQ_EQUIP = gb(fsp, "flo_eq_equip", false);
+            Flower.POL_INIT = gb(fsp, "flo_pol_init", true);
+            Flower.POL_KAI = gb(fsp, "flo_pol_kai", false);
+            Flower.done = 0;
+            Flower.prepped = false;
+            Flower.endReason = null;
+            /* 出陣路径固定 1-1 + 参数里的部队；换队长交给刷花自己、循环不限轮 */
+            MODE = 0;
+            ERA = 0;
+            MAP = 0;
+            TEAM = Flower.TEAM;
+            CHG_ON = false;
+            LOOP_TIMES = 0;
+            /* 借用「部队出阵」的执行器走 目録→出陣→合戦場→過去→时代卡→地図卡→部隊選択 这一段 */
+            CHK[1] = true;
+            CHK[8] = false;
+            dt(cb, "一振刷花：已接管本次任务 —— 固定 1-1、部队第 " + (Flower.TEAM + 1) + " 队、"
+                    + "刷 " + Flower.COUNT + " 把刀、刀剑等级 ≥ " + Flower.LV + "、気力 ≥ " + Flower.KR
+                    + "、刀种 " + flowerTpText() + "、极化 " + flowerPolText()
+                    + "、刀装 " + flowerEqText() + "（刷花模块独占本次任务，其余页本次不跑）");
+        }
         String[] pg = PG_NAME;
         StringBuilder ck = new StringBuilder();
         for (int i = 0; i < pg.length; i++) if (CHK[i]) ck.append(ck.length() == 0 ? "" : " / ").append(pg[i]);
@@ -1410,6 +1450,27 @@ public class Pilot {
                     f.recycle();
                     continue;
                 }
+                /* 刷花：上一次点了「いざ出陣!!」画面没往前走 → 这振出不了阵（重伤/被拦），
+                   不再重复点它，直接换下一振（这振不算刷完）。 */
+                if (Flower.ON && "編成".equals(page) && pageHits == 2) {
+                    dt(cb, "  ↳ 点了「いざ出陣!!」没进图（这振出不了阵）→ 换下一振");
+                    boolean ok;
+                    try {
+                        ok = Flower.swapAfterBlocked(core);
+                    } catch (Throwable t) {
+                        ok = false;
+                        Flower.endReason = "换刀出错：" + t;
+                    }
+                    if (!ok) {
+                        endReason = Flower.endReason == null ? "换刀失败" : Flower.endReason;
+                        dt(cb, "■ 刷花收工：" + endReason + "（" + Flower.progress() + "）");
+                        VdService.cardLine("sortie", "刷花结束：" + endReason);
+                        f.recycle();
+                        break;
+                    }
+                    f.recycle();
+                    continue;
+                }
                 if (pageHits == 2) {
                     /* 刀装警告有“能出阵”和“不让出阵”两种结果：第一次点右边「はい」，画面没走
                        说明这次游戏不放行（或按钮文字/位置不同），改点左边「いいえ」退出并停下，
@@ -1439,14 +1500,32 @@ public class Pilot {
                    按开关和次数决定要不要先换队长。注意「部隊選択」那个模板是地域選択页右下角的红按钮，
                    那一页没有気力数字、右上也不是 ⇄，所以换队长必须挂在「編成」这一页。 */
                 if ("編成".equals(page) && pageHits == 1) {
-                    /* 出陣前先把六行気力读一遍：换队长开关关着也要读，卡片上要显示这一队的气力 */
-                    FAT_ROW = readFatigueRow(core, cb);
-                    FAT_MIN = FAT_ROW == null ? -1 : minOf(FAT_ROW);
-                    if (!teamReady) {
-                        dt(cb, "  ↳ 部队确认：进「部隊選択」那一步没切成功，这里补切一次");
-                        ensureTeam(core, cb);
+                    if (Flower.ON) {
+                        /* 一振刷花：挑刀 / 装刀装 / 复核都在这里一次做完，做完就点いざ出陣!!（下面的流程动作） */
+                        boolean go;
+                        try {
+                            go = Flower.step(core);
+                        } catch (Throwable t) {
+                            go = false;
+                            Flower.endReason = "刷花模块出错：" + t;
+                        }
+                        if (!go) {
+                            endReason = Flower.endReason == null ? "刷花流程结束" : Flower.endReason;
+                            dt(cb, "■ 刷花收工：" + endReason + "（" + Flower.progress() + "）");
+                            VdService.cardLine("sortie", "刷花结束：" + endReason);
+                            f.recycle();
+                            break;
+                        }
+                    } else {
+                        /* 出陣前先把六行気力读一遍：换队长开关关着也要读，卡片上要显示这一队的气力 */
+                        FAT_ROW = readFatigueRow(core, cb);
+                        FAT_MIN = FAT_ROW == null ? -1 : minOf(FAT_ROW);
+                        if (!teamReady) {
+                            dt(cb, "  ↳ 部队确认：进「部隊選択」那一步没切成功，这里补切一次");
+                            ensureTeam(core, cb);
+                        }
+                        maybeSwapLeader(core, cb);
                     }
-                    maybeSwapLeader(core, cb);
                 }
                 if ("出陣".equals(page)) teamReady = false;
                 if ("本丸".equals(page) && homing) {
@@ -1931,6 +2010,29 @@ public class Pilot {
        dt(...) = 详细日志：逐步识别、模板分数、注入耗时全写进去，只在 log/ 的文件里，发给豆包排查用；
        ky(...) = 关键日志：同时显示在界面「运行日志」面板，客户要看的就这几件事。 */
     private static void dt(Cb cb, String s) { VdService.detail(s); }
+
+    /* ===== 刷花参数在日志里的中文摘要 ===== */
+    private static String flowerTpText() {
+        boolean[] tp = {Flower.TP0, Flower.TP1, Flower.TP2, Flower.TP3, Flower.TP4, Flower.TP5, Flower.TP6, Flower.TP7};
+        String[] nm = {"短刀", "脇差", "打刀", "太刀", "大太刀", "槍", "薙刀", "剣"};
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 8; i++) if (tp[i]) sb.append(sb.length() == 0 ? "" : "/").append(nm[i]);
+        return sb.length() == 0 ? "不限" : sb.toString();
+    }
+
+    private static String flowerPolText() {
+        if (Flower.POL_INIT && Flower.POL_KAI) return "初＋極";
+        if (Flower.POL_INIT) return "初";
+        if (Flower.POL_KAI) return "極";
+        return "不限";
+    }
+
+    private static String flowerEqText() {
+        if (Flower.EQ_EQUIP && Flower.EQ_UNEQ) return "不限";
+        if (Flower.EQ_EQUIP) return "装備";
+        if (Flower.EQ_UNEQ) return "未装備";
+        return "不限";
+    }
 
     private static void ky(String s) { VdService.status(s); }
 
