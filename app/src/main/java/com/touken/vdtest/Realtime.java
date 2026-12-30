@@ -787,7 +787,7 @@ public class Realtime {
         return v;
     }
 
-    /** 一张只读卡：标题 13 加粗 + 若干行 */
+    /** 一张只读卡：可选标题 13 加粗 + 若干行；right 放在卡片右上角（整页级别的信息都走这里） */
     static LinearLayout card(String title, String right) {
         LinearLayout c = new LinearLayout(act);
         c.setOrientation(LinearLayout.VERTICAL);
@@ -800,13 +800,22 @@ public class Realtime {
         lp.setMargins(0, dp(10), 0, 0);
         c.setLayoutParams(lp);
 
-        LinearLayout head = new LinearLayout(act);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(tx(title, FS_MAIN, Theme.c(0xFF27272A), true),
-                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        if (right != null && right.length() > 0) head.addView(tx(right, FS_SUB, Theme.disabled, false));
-        c.addView(head);
+        boolean hasTitle = title != null && title.length() > 0;
+        boolean hasRight = right != null && right.length() > 0;
+        if (hasTitle || hasRight) {
+            LinearLayout head = new LinearLayout(act);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            if (hasTitle) {
+                head.addView(tx(title, FS_MAIN, Theme.c(0xFF27272A), true),
+                        new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            } else {
+                /* 没有标题时用弹性空格把 right 顶到卡片右上角 */
+                head.addView(new View(act), new LinearLayout.LayoutParams(0, 1, 1f));
+            }
+            if (hasRight) head.addView(tx(right, FS_SUB, Theme.disabled, false));
+            c.addView(head);
+        }
         return c;
     }
 
@@ -1037,7 +1046,7 @@ public class Realtime {
         long base = ts();
 
         /* 部隊 */
-        LinearLayout c1 = card("部隊", tsText());
+        LinearLayout c1 = card("", tsText());        /* 卡头不再写「部隊」，只把整页的上次刷新时刻靠右上角 */
         for (int i = 0; i < 5; i++) {
             String v = sp.getString(K_TEAM[i], "");
             c1.addView(row("部隊" + cn(i), v, base, "已帰還"));
@@ -1087,7 +1096,7 @@ public class Realtime {
         host.addView(c2);
 
         /* 手入部屋 */
-        LinearLayout c3 = card("手入部屋", "");
+        LinearLayout c3 = card("", "");
         for (int i = 0; i < 4; i++) {
             String v = sp.getString(K_HEAL[i], "");
             c3.addView(row("手入部屋" + cn(i), v, base, "完成"));
@@ -1095,7 +1104,7 @@ public class Realtime {
         host.addView(c3);
 
         /* 鍛錬所 */
-        LinearLayout c4 = card("鍛錬所", "");
+        LinearLayout c4 = card("", "");
         for (int i = 0; i < 4; i++) {
             String v = sp.getString(K_FORGE[i], "");
             c4.addView(row("鍛錬所" + cn(i), v, base, "完成"));
