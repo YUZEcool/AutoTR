@@ -3180,7 +3180,8 @@ public class MainActivity extends Activity {
     private void buildWakePanel(LinearLayout p) {
         p.addView(subTitle("开始唤醒"));
         p.addView(subNote("左侧「开始唤醒」的勾选是总开关：勾上=开始任务时由本 App 去碰游戏；"
-                + "不勾=游戏由你自己开好，App 只按当前画面接着干。"));
+                + "不勾=游戏由你自己开好，App 只按当前画面接着干。"
+                + "如需手动启动游戏请点击下方【快捷操作】-【启动游戏】。"));
 
         /* 卡片零：区服（暂时只做显示，不允许更改；默认日服） */
         LinearLayout c0 = subCard();
