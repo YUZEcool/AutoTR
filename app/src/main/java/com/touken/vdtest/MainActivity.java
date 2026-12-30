@@ -3157,6 +3157,19 @@ public class MainActivity extends Activity {
         p.addView(cStop);
     }
 
+    /** 读整数参数：老版本用浮点数存过同一个键，类型不一致会直接崩，这里两种都认 */
+    private int prefInt(SharedPreferences sp, String key, int def) {
+        try {
+            return sp.getInt(key, def);
+        } catch (Throwable t1) {
+            try {
+                return (int) Math.round(sp.getFloat(key, def));
+            } catch (Throwable t2) {
+                return def;
+            }
+        }
+    }
+
     /** 胶囊勾选组：字在胶囊里，选中=实心；同一组至少留一个，防止看着像只读 */
     private LinearLayout pillGroup(final String[] names, final String[] keys,
                                    final boolean def, final int perRow) {
@@ -3261,7 +3274,7 @@ public class MainActivity extends Activity {
         r.addView(line);
 
         final Runnable refresh = () -> {
-            int v = Math.max(min, Math.min(max, sp.getInt(key, def)));
+            int v = Math.max(min, Math.min(max, prefInt(sp, key, def)));
             val.setText(v + unit);
         };
         refresh.run();
@@ -3269,7 +3282,7 @@ public class MainActivity extends Activity {
         val.setOnClickListener(v0 -> {
             final android.widget.EditText et = new android.widget.EditText(this);
             et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-            et.setText(String.valueOf(Math.max(min, Math.min(max, sp.getInt(key, def)))));
+            et.setText(String.valueOf(Math.max(min, Math.min(max, prefInt(sp, key, def)))));
             et.setSelection(et.getText().length());
             new AlertDialog.Builder(this)
                     .setTitle(label + "（" + min + "–" + max + "）")
@@ -3334,13 +3347,13 @@ public class MainActivity extends Activity {
         r.addView(line);
 
         final Runnable refresh = () -> {
-            int v = Math.max(min, Math.min(max, sp.getInt(keyV, def)));
+            int v = Math.max(min, Math.min(max, prefInt(sp, keyV, def)));
             val.setText(String.valueOf(v));
         };
         refresh.run();
 
         val.setOnClickListener(v0 -> {
-            final int[] cur = {Math.max(min, Math.min(max, sp.getInt(keyV, def)))};
+            final int[] cur = {Math.max(min, Math.min(max, prefInt(sp, keyV, def)))};
 
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
