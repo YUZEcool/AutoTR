@@ -54,16 +54,21 @@ public class Realtime {
     static final int[] TEAM_BX = {330, 750};                   /* 整行带（右侧 + 号、冒号都在里面） */
     static final int TEAM_DY = 40;                             /* 行高 ±40 */
 
-    static final int[] HEAL_Y = {63, 177, 288, 373};           /* 手入部屋一~四：标签行 y */
+    static final int[] HEAL_Y = {65, 175, 285, 395};           /* 手入部屋一~四：标签行 y（间距 110） */
     static final int[] HEAL_BX = {2100, 2545};
     static final int[] HEAL_BY = {25, 82};                     /* 倒计时在标签下面那一行 */
 
     static final int[] NAIBAN_BX = {2020, 2545};               /* 内番中(hh:mm:ss) 那一行的带 */
     static final int[] NAIBAN_BY = {545, 605};
 
-    static final int[] FORGE_Y = {1057, 1110, 1162, 1208};     /* 鍛錬所一~四：标签行 y */
+    static final int[] FORGE_Y = {1047, 1107, 1167, 1227};     /* 鍛錬所一~四：标签行 y（间距 60） */
     static final int[] FORGE_BX = {2140, 2545};                /* 倒计时跟标签同一行，在名字右边 */
     static final int[] FORGE_BY = {-37, 21};
+
+    /* 没倒计时时状态词出现的左上角（实测：部隊 294,46 / 手入 2247,46 / 鍛錬 2197,1027） */
+    static final int TEAM_WX = 294, TEAM_WDY = -18;
+    static final int HEAL_WX = 2247, HEAL_WDY = -17;
+    static final int FORGE_WX = 2197, FORGE_WDY = -20;
 
     static final int RED_PLATE_X = 150;
     static final int[] SAMPLE_Y = TEAM_Y;
@@ -223,7 +228,8 @@ public class Realtime {
      * 带里读一个 (hh:mm:ss)：从右往左，最右必然是「)」，再按 d d : d d : d d 取六枚数字。
      * 任何一位认不出、或数字只读到一半，直接返回 null（显示 —:—:—），绝不猜。
      */
-    static String readCountdown(int[] g, int bw, int bh) {
+    static String readCountdown(int[] g, int bw, int bh, double s) {
+        double sc = s <= 0 ? 1 : s;
         for (int thr : new int[]{200, 210, 190}) {
             List<Seg> sg = segs(g, bw, bh, thr);
             if (sg.size() < 9) continue;
@@ -231,13 +237,13 @@ public class Realtime {
             for (int i = sg.size() - 1; i >= 0 && rev.size() < 9; i--) rev.add(sg.get(i));
             boolean ok = true;
             for (int i = 0; i < 9; i++) {
-                Seg s = rev.get(i);
+                Seg seg = rev.get(i);
                 if (i == 0) {
-                    if (!(s.w() <= 18 && s.h() >= 26)) ok = false;
+                    if (!(seg.w() <= 18 * sc && seg.h() >= 26 * sc)) ok = false;
                 } else if (i == 3 || i == 6) {
-                    if (!(s.w() <= 12 && s.h() <= 24)) ok = false;
+                    if (!(seg.w() <= 12 * sc && seg.h() <= 24 * sc)) ok = false;
                 } else {
-                    if (!(s.h() >= 26 && s.w() >= 5)) ok = false;
+                    if (!(seg.h() >= 26 * sc && seg.w() >= 5 * sc)) ok = false;
                 }
                 if (!ok) break;
             }
@@ -251,8 +257,8 @@ public class Realtime {
                     for (int x = 0; x < w; x++)
                         one[y * w + x] = g[(d[i].y0 + y) * bw + (d[i].x0 + x)];
                 double[] v = Glyph.vector(one, w, h);
-                double[] sc = new double[2];
-                char ch = Glyph.match(v, sc);
+                double[] scores = new double[2];
+                char ch = Glyph.match(v, scores);
                 if (ch == '?') { sb.setLength(0); break; }
                 sb.append(ch);
                 if (i == 1 || i == 3) sb.append(':');
@@ -260,6 +266,23 @@ public class Realtime {
             if (sb.length() == 8) return sb.toString();
         }
         return null;
+    }
+
+    static Bitmap GS;
+    static int[] GC;
+    static int GW, GH;
+
+    /** 同一帧只转一次灰度，14 行共用 */
+    static int[] gray(Bitmap f) {
+        if (GC != null && GS == f) return GC;
+        int w = f.getWidth(), h = f.getHeight();
+        int[] p = new int[w * h];
+        f.getPixels(p, 0, w, 0, 0, w, h);
+        GC = Matcher.gray(p, w, h);
+        GW = w;
+        GH = h;
+        GS = f;
+        return GC;
     }
 
     /** 从整帧里按基准坐标切一段带读一个倒计时 */
@@ -273,14 +296,108 @@ public class Realtime {
         y0 = Math.max(0, Math.min(f.getHeight() - 2, y0));
         y1 = Math.max(y0 + 2, Math.min(f.getHeight(), y1));
         int bw = x1 - x0, bh = y1 - y0;
-        int[] p = new int[f.getWidth() * f.getHeight()];
-        f.getPixels(p, 0, f.getWidth(), 0, 0, f.getWidth(), f.getHeight());
-        int[] g = Matcher.gray(p, f.getWidth(), f.getHeight());
+        int[] g = gray(f);
+        int w = GW;
         int[] band = new int[bw * bh];
         for (int y = 0; y < bh; y++)
             for (int x = 0; x < bw; x++)
-                band[y * bw + x] = g[(y0 + y) * f.getWidth() + (x0 + x)];
-        return readCountdown(band, bw, bh);
+                band[y * bw + x] = g[(y0 + y) * w + (x0 + x)];
+        return readCountdown(band, bw, bh, fy);
+    }
+
+    /* ======================= 状态词（待機中 / 未使用 / 完成）======================= */
+
+    /**
+     * 面板上没倒计时的行只写一个状态词，词也是字形：三张随包下发的模板，
+     * 在「词该出现的位置」左右各滑几像素比一下，够像才认，不像就返回 null。
+     */
+    static final class State {
+        static final String[] NAMES = {"待機中", "未使用", "完成"};
+        static final String[] FILES = {"wait", "unused", "done"};
+        static double[][] T;
+        static int[] TW = new int[3], TH = new int[3];
+        static boolean loaded = false;
+
+        static void load(Context c) {
+            if (loaded) return;
+            loaded = true;
+            T = new double[3][];
+            for (int i = 0; i < 3; i++) {
+                try (InputStream in = c.getAssets().open("rt/s/" + FILES[i] + ".png")) {
+                    Bitmap b = BitmapFactory.decodeStream(in);
+                    int w = b.getWidth(), h = b.getHeight();
+                    int[] p = new int[w * h];
+                    b.getPixels(p, 0, w, 0, 0, w, h);
+                    b.recycle();
+                    int[] g = Matcher.gray(p, w, h);
+                    double mn = 255, mx = 0;
+                    for (int k = 0; k < w * h; k++) { if (g[k] < mn) mn = g[k]; if (g[k] > mx) mx = g[k]; }
+                    double[] v = new double[w * h];
+                    for (int k = 0; k < w * h; k++) v[k] = (g[k] - mn) / (mx - mn + 1e-6);
+                    T[i] = Glyph.normalize(v);
+                    TW[i] = w;
+                    TH[i] = h;
+                } catch (Throwable t) {
+                    T[i] = null;
+                }
+            }
+        }
+
+        /** 帧里一块矩形按块平均采成 tw×th */
+        static double[] box(int[] g, int W, int x0, int y0, int x1, int y1, int tw, int th) {
+            double[] c = new double[tw * th];
+            for (int y = 0; y < th; y++) {
+                int sy0 = y0 + (int) (y * (y1 - y0) / (double) th);
+                int sy1 = y0 + (int) ((y + 1) * (y1 - y0) / (double) th);
+                if (sy1 <= sy0) sy1 = sy0 + 1;
+                for (int x = 0; x < tw; x++) {
+                    int sx0 = x0 + (int) (x * (x1 - x0) / (double) tw);
+                    int sx1 = x0 + (int) ((x + 1) * (x1 - x0) / (double) tw);
+                    if (sx1 <= sx0) sx1 = sx0 + 1;
+                    int sm = 0, n = 0;
+                    for (int yy = sy0; yy < sy1; yy++)
+                        for (int xx = sx0; xx < sx1; xx++) { sm += g[yy * W + xx]; n++; }
+                    c[y * tw + x] = n == 0 ? 0 : sm / (double) n;
+                }
+            }
+            double mn = 255, mx = 0;
+            for (double v : c) { if (v < mn) mn = v; if (v > mx) mx = v; }
+            for (int i = 0; i < c.length; i++) c[i] = (c[i] - mn) / (mx - mn + 1e-6);
+            return c;
+        }
+
+        /** 基准坐标 (bx,by) 是词的左上角；左右上下各滑一点找最像的那次 */
+        static String at(Bitmap f, int bx, int by) {
+            if (f == null || T == null) return null;
+            int[] g = gray(f);
+            int W = GW, H = GH;
+            double fx = W / (double) BW, fy = H / (double) BH;
+            int pad = Math.max(2, (int) Math.round(9 * Math.max(fx, fy)));
+            String best = null;
+            double bs = -2, second = -2;
+            for (int i = 0; i < 3; i++) {
+                if (T[i] == null) continue;
+                int tw = TW[i], th = TH[i];
+                double perTpl = -2;
+                int wpx = Math.max(8, (int) Math.round(tw * fx));
+                int hpx = Math.max(8, (int) Math.round(th * fy));
+                for (int dy = -pad; dy <= pad; dy++) {
+                    for (int dx = -pad; dx <= pad; dx++) {
+                        int x0 = (int) Math.round(bx * fx) + dx;
+                        int y0 = (int) Math.round(by * fy) + dy;
+                        if (x0 < 0 || y0 < 0 || x0 + wpx >= W || y0 + hpx >= H) continue;
+                        double[] v = Glyph.normalize(box(g, W, x0, y0, x0 + wpx, y0 + hpx, tw, th));
+                        if (v == null) continue;
+                        double sc = 0;
+                        for (int k = 0; k < tw * th; k++) sc += T[i][k] * v[k];
+                        if (sc > perTpl) perTpl = sc;
+                    }
+                }
+                if (perTpl > bs) { second = bs; bs = perTpl; best = NAMES[i]; }
+                else if (perTpl > second) second = perTpl;
+            }
+            return (best != null && bs >= 0.80 && bs - second >= 0.15) ? best : null;
+        }
     }
 
     /* ======================= 面板开 / 关 判定 ======================= */
@@ -394,20 +511,28 @@ public class Realtime {
         String[] heal = new String[4];
         String[] forge = new String[4];
         String naiban;
-        for (int i = 0; i < 5; i++)
+        State.load(ctx);
+        for (int i = 0; i < 5; i++) {
             team[i] = readAt(r, TEAM_BX[0], TEAM_BX[1], TEAM_Y[i] - TEAM_DY, TEAM_Y[i] + TEAM_DY);
-        for (int i = 0; i < 4; i++)
+            if (team[i] == null) team[i] = State.at(r, TEAM_WX, TEAM_Y[i] + TEAM_WDY);
+        }
+        for (int i = 0; i < 4; i++) {
             heal[i] = readAt(r, HEAL_BX[0], HEAL_BX[1], HEAL_Y[i] + HEAL_BY[0], HEAL_Y[i] + HEAL_BY[1]);
+            if (heal[i] == null) heal[i] = State.at(r, HEAL_WX, HEAL_Y[i] + HEAL_WDY);
+        }
         naiban = readAt(r, NAIBAN_BX[0], NAIBAN_BX[1], NAIBAN_BY[0], NAIBAN_BY[1]);
-        for (int i = 0; i < 4; i++)
+        if (naiban == null) naiban = State.at(r, 2330, 557);
+        for (int i = 0; i < 4; i++) {
             forge[i] = readAt(r, FORGE_BX[0], FORGE_BX[1], FORGE_Y[i] + FORGE_BY[0], FORGE_Y[i] + FORGE_BY[1]);
+            if (forge[i] == null) forge[i] = State.at(r, FORGE_WX, FORGE_Y[i] + FORGE_WDY);
+        }
         r.recycle();
 
         StringBuilder lg = new StringBuilder("实时状态：读得 ");
-        for (int i = 0; i < 5; i++) lg.append("部隊").append(i + 1).append("=").append(team[i] == null ? "—" : team[i]).append("　");
-        for (int i = 0; i < 4; i++) lg.append("手入").append(i + 1).append("=").append(heal[i] == null ? "—" : heal[i]).append("　");
-        lg.append("内番=").append(naiban == null ? "—" : naiban).append("　");
-        for (int i = 0; i < 4; i++) lg.append("鍛錬").append(i + 1).append("=").append(forge[i] == null ? "—" : forge[i]).append(i < 3 ? "　" : "");
+        for (int i = 0; i < 5; i++) lg.append("部隊").append(i + 1).append("=").append(vn(team[i])).append("　");
+        for (int i = 0; i < 4; i++) lg.append("手入").append(i + 1).append("=").append(vn(heal[i])).append("　");
+        lg.append("内番=").append(vn(naiban)).append("　");
+        for (int i = 0; i < 4; i++) lg.append("鍛錬").append(i + 1).append("=").append(vn(forge[i])).append(i < 3 ? "　" : "");
         cb.log(lg.toString());
 
         /* 4) 点画面中间收面板，并确认真的关掉 */
@@ -456,6 +581,10 @@ public class Realtime {
     }
 
     /* ======================= 提醒：排闹钟 ======================= */
+
+    static String vn(String v) {
+        return (v == null || v.length() == 0) ? "—" : v;
+    }
 
     static String cn(int idx) {
         return new String[]{"一", "二", "三", "四", "五"}[(idx < 0 ? 0 : idx) % 5];
@@ -683,14 +812,16 @@ public class Realtime {
 
     /**
      * 一行：左边名字 13，右边只放一样东西 ——
-     *   有倒计时：16 加粗 hh:mm:ss + 11 的预计时刻（不写「遠征中」这类状态，省一列）；
-     *   没倒计时：灰字状态（待機中 / 未使用）；
-     *   倒计时已经走完：灰字状态（已帰還 / 完了）。
+     *   面板上读到倒计时：16 加粗 hh:mm:ss + 11 的预计时刻；
+     *   面板上读到状态词（待機中 / 未使用 / 完成）：原样灰字显示，跟游戏一字不差；
+     *   读到倒计时但已经走完：部隊写 已帰還，其余写 完成；
+     *   什么都没读到：未识别（不猜）。
      */
-    static View row(String name, String hms, long base, String idle, String done) {
-        boolean ok = hms != null && hms.length() == 8;
-        long at = ok ? fireAt(base, hms) : -1;
+    static View row(String name, String v, long base, String doneWord) {
+        boolean ok = v != null && v.length() == 8;
+        long at = ok ? fireAt(base, v) : -1;
         boolean over = at > 0 && at <= System.currentTimeMillis();
+        String word = (v != null && !ok && v.length() > 0) ? v : null;
 
         LinearLayout r = new LinearLayout(act);
         r.setOrientation(LinearLayout.HORIZONTAL);
@@ -704,11 +835,11 @@ public class Realtime {
             LinearLayout right = new LinearLayout(act);
             right.setOrientation(LinearLayout.VERTICAL);
             right.setGravity(Gravity.RIGHT);
-            TextView t1 = tx(hms, FS_TITLE, Theme.c(0xFF27272A), true);
+            TextView t1 = tx(v, FS_TITLE, Theme.c(0xFF27272A), true);
             t1.setGravity(Gravity.RIGHT);
             try { t1.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
             right.addView(t1);
-            String eta = etaText(base, hms);
+            String eta = etaText(base, v);
             if (eta.length() > 0) {
                 TextView t2 = tx(eta, FS_SUB, Theme.sub, false);
                 t2.setGravity(Gravity.RIGHT);
@@ -716,9 +847,11 @@ public class Realtime {
                 right.addView(t2);
             }
             r.addView(right);
+        } else if (ok && over) {
+            r.addView(tx(doneWord, FS_MAIN, Theme.sub, false));
         } else {
-            String st = over ? done : (ok ? done : idle);
-            r.addView(tx(st, FS_MAIN, Theme.sub, false));
+            r.addView(tx(word != null ? word : "未识别", FS_MAIN,
+                    word != null ? Theme.text : Theme.disabled, false));
         }
         return r;
     }
@@ -798,7 +931,7 @@ public class Realtime {
     static String tsText() {
         long t = ts();
         if (t <= 0) return "未采集";
-        return "点検 " + new SimpleDateFormat("MM-dd HH:mm", Locale.US).format(new Date(t));
+        return new SimpleDateFormat("MM-dd HH:mm", Locale.US).format(new Date(t));
     }
 
     static String etaText(long base, String hms) {
@@ -824,11 +957,6 @@ public class Realtime {
         titleRow.addView(tx("实时状态", FS_TITLE, Theme.c(0xFF27272A), true),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        tlp.rightMargin = dp(8);
-        titleRow.addView(tx(tsText(), FS_SUB, Theme.disabled, false), tlp);
-
         TextView btn = new TextView(act);
         btn.setText(refreshing ? "刷新中…" : "刷新");
         btn.setTextSize(FS_SUB + 1);
@@ -842,7 +970,23 @@ public class Realtime {
         btn.setAlpha(refreshing ? 0.5f : 1f);
         btn.setOnClickListener(v -> manualRefresh(act, MainActivity.INSTANCE == null
                 ? null : MainActivity.INSTANCE.rtCore()));
-        titleRow.addView(btn);
+
+        /* 按钮在上、上次刷新时刻在下，右侧贴着排；没刷过就写「未采集」，不再带「点検」两字 */
+        LinearLayout rightCol = new LinearLayout(act);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        blp.gravity = Gravity.RIGHT;
+        rightCol.addView(btn, blp);
+        TextView stamp = tx(tsText(), FS_SUB, Theme.disabled, false);
+        stamp.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.gravity = Gravity.RIGHT;
+        slp.topMargin = dp(3);
+        rightCol.addView(stamp, slp);
+        titleRow.addView(rightCol);
         host.addView(titleRow);
         host.addView(tx("轮到本项时点「状況」读一次，读完点中间关掉并确认关好，接着下一项。",
                 FS_SUB, themeSub(), false, 0, 0, 0, 4));
@@ -904,7 +1048,7 @@ public class Realtime {
         LinearLayout c1 = card("部隊", "");
         for (int i = 0; i < 5; i++) {
             String v = sp.getString(K_TEAM[i], "");
-            c1.addView(row("部隊" + cn(i), v, base, "待機中", "已帰還"));
+            c1.addView(row("部隊" + cn(i), v, base, "已帰還"));
         }
         host.addView(c1);
 
@@ -942,8 +1086,11 @@ public class Realtime {
                 nbRight.addView(n2);
             }
             c2.addView(nbRight);
+        } else if (nbOk) {
+            c2.addView(tx("完成", FS_MAIN, Theme.sub, false));
         } else {
-            c2.addView(tx(nbOver ? "完了" : "待機中", FS_MAIN, Theme.sub, false));
+            c2.addView(tx(nb != null && nb.length() > 0 ? nb : "未识别", FS_MAIN,
+                    nb != null && nb.length() > 0 ? Theme.text : Theme.disabled, false));
         }
         host.addView(c2);
 
@@ -951,7 +1098,7 @@ public class Realtime {
         LinearLayout c3 = card("手入部屋", "");
         for (int i = 0; i < 4; i++) {
             String v = sp.getString(K_HEAL[i], "");
-            c3.addView(row("手入部屋" + cn(i), v, base, "未使用", "完了"));
+            c3.addView(row("手入部屋" + cn(i), v, base, "完成"));
         }
         host.addView(c3);
 
@@ -959,7 +1106,7 @@ public class Realtime {
         LinearLayout c4 = card("鍛錬所", "");
         for (int i = 0; i < 4; i++) {
             String v = sp.getString(K_FORGE[i], "");
-            c4.addView(row("鍛錬所" + cn(i), v, base, "待機中", "完了"));
+            c4.addView(row("鍛錬所" + cn(i), v, base, "完成"));
         }
         host.addView(c4);
 
