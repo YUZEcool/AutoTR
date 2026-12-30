@@ -115,9 +115,11 @@ public final class Flower {
     private static final int[] R_EQUIPBTN = {1900, 2010, 230, 365};  /* 部隊選択页 装備按钮 */
     private static final int[] R_SLOT_EQ = {800, 1100, 235, 350};    /* 装備変更页 第一格 */
     private static final int[] R_TEAMKR = {866, 984, 340, 378};      /* 部隊選択页 隊長位気力数字 */
-    /* 左上那颗「戻る」（部隊員入替、部隊選択、地図 这些出陣流程页都在同一位置，
-       实测 2772x1280 下中心约 (268,45)）：挑不到刀时一路点它退回本丸 */
-    private static final double BACK_X = 268.0 / 2772, BACK_Y = 45.0 / 1280;
+    /* 回本丸就两步：点右上「目録」→ 面板里点「本丸」（坐标与台账刷新归位用的是同一套）。
+       点之前先点一下 ✕（2470,62）收掉可能开着的面板，不然那一下会打到面板里的「設定」上 */
+    private static final double MENU_X = 2676.0 / 2772, MENU_Y = 64.0 / 1280;
+    private static final double MENU_HOME_X = 2190.0 / 2772, MENU_HOME_Y = 345.0 / 1280;
+    private static final double CLOSE_X = 2470.0 / 2772, CLOSE_Y = 62.0 / 1280;
 
     private enum Page {UNKNOWN, TEAM, LIST, DIALOG, EQUIP}
 
@@ -609,24 +611,28 @@ public final class Flower {
     }
 
     /**
-     * 挑不到刀时的收尾：从名单页一路点左上「戻る」，退回本丸主界面就停。
-     * 每步点完再判一次，最多 8 步；退不回去也不硬撑，日志写清楚停在哪。
+     * 挑不到刀时的收尾：点右上「目録」→ 点面板里的「本丸」，回到本丸主界面再停。
+     * 最多试 3 次；退不回去也不硬撑，日志写清楚、存图。
      */
     private static boolean backToHome(VdCore core) {
-        log("  没有能刷的刀 → 先退回本丸主界面再停手（一路点左上的「戻る」）");
-        for (int i = 0; i < 8; i++) {
-            if (Pilot.atHome(core)) {
+        log("  没有能刷的刀 → 先回本丸主界面再停手（点右上「目録」→「本丸」）");
+        for (int i = 0; i < 3; i++) {
+            if (Ledger.atHome(core)) {
                 log("  已回到本丸主界面");
                 return true;
             }
-            tapRatio(core, BACK_X, BACK_Y);
+            tapRatio(core, CLOSE_X, CLOSE_Y);      /* 先收掉开着的面板，免得下一步点到面板里 */
+            sleep(700);
+            tapRatio(core, MENU_X, MENU_Y);
             sleep(900);
+            tapRatio(core, MENU_HOME_X, MENU_HOME_Y);
+            sleep(1400);
         }
-        if (Pilot.atHome(core)) {
+        if (Ledger.atHome(core)) {
             log("  已回到本丸主界面");
             return true;
         }
-        log("  ⚠ 点了 8 次「戻る」还没回到本丸主界面 → 就停在这儿了（图已存）");
+        log("  ⚠ 试了 3 次「目録 → 本丸」还没回到本丸主界面 → 就停在这儿了（图已存）");
         shoot(core, "flower_back_home_fail");
         return false;
     }
