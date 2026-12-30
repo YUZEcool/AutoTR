@@ -648,64 +648,33 @@ public final class Flower {
 
     /* ================= 读部隊選択页 ================= */
 
-    /** 读隊長位：{気力, 刀装第一格(1装/0空/-1判不准), 距离, 领先} */
+    /** 读隊長位：{気力, 刀装第一格(1装/0空/-1判不准), tan, 0} */
     public static int[] readTeam(VdCore core) {
         Bitmap b = core.snapshot();
-        if (b == null) return new int[]{-1, -1, 999, 0};
+        if (b == null) return new int[]{-1, -1, 0, 0};
         int W = b.getWidth(), H = b.getHeight();
+        /* 気力直接复用「自动换队长」那套 Fatigue 读数：同一页、同一行、同一种字号，
+           真机上长期跑过，打出 100 也能读成 100。之前另写一套只看两位数字的模板，
+           一遇到 100 就只剩下最后那个 0，才被读成 0。 */
+        StringBuilder kr = new StringBuilder();
+        int kiri = Fatigue.read(b, kr, Fatigue.MODE_MAIN)[0];
+        lastKiriRaw = kr.toString();
         int[] px = new int[W * H];
         b.getPixels(px, 0, W, 0, 0, W, H);
         b.recycle();
-        int[] m = new int[2];
-        int x0 = (int) Math.round(R_TEAMKR[0] * W / BW), x1 = (int) Math.round(R_TEAMKR[1] * W / BW);
-        int y0 = (int) Math.round(R_TEAMKR[2] * H / BH), y1 = (int) Math.round(R_TEAMKR[3] * H / BH);
-        String raw = IreiCore.readNum(px, W, H, x0, x1, y0, y1, m);
-        /* 部隊選択页的気力写成「95/100」，斜杠会被读成 ?，取斜杠前的分子就够 */
-        int q = raw.indexOf('?');
-        String num = q >= 0 ? raw.substring(0, q) : raw;
-        int kiri = IreiCore.parse(num, 100);
-        /* 分子的位数按墨迹列分组数算：1 位≈15px、2 位≈33px、3 位≈43px。
-           打出 100 时两位数字那套原型容易把前两位并成一个认不出的块，只剩最后那个 0，
-           于是整格被读成 0 —— 所以三位一律按 100 处理（気力上限就是 100）。 */
-        int digits = colGroups(px, W,
-                (int) Math.round(868 * W / BW), (int) Math.round(908 * W / BW),
-                (int) Math.round(336 * H / BH), (int) Math.round(380 * H / BH));
-        if (digits >= 3) kiri = 100;
-        else if (digits > 0 && num.length() != digits && raw.indexOf('?') >= 0) kiri = -1;
-        if (kiri < 0) log("  ⚠ 隊長位気力读数='" + raw + "'（距离 " + m[0] + "）→ 当读不出处理");
+        if (kiri < 0) log("  ⚠ 隊長位気力读数\"" + lastKiriRaw + "\" → 当读不出处理");
         int tan = tanCount(px, W, H, R_SLOT_TEAM);
         int filled = tan >= 2000 ? 1 : tan <= 500 ? 0 : -1;
-        return new int[]{kiri, filled, m[0], m[1], tan};
+        return new int[]{kiri, filled, tan, 0};
     }
 
-    /** 数某块区域里「数字」被切成几组：按列有没有墨迹，空隙 ≥2 列算断开 */
-    private static int colGroups(int[] px, int W, int x0, int x1, int y0, int y1) {
-        int n = 0, gap = 3, sx1 = Math.min(x1, W), sy1 = Math.min(y1, 1281);
-        boolean onPrev = false;
-        for (int x = Math.max(0, x0); x < sx1; x++) {
-            boolean on = false;
-            for (int y = Math.max(0, y0); y < sy1; y++) {
-                int p = px[y * W + x];
-                if (((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF) < 300) { on = true; break; }
-            }
-            if (on) {
-                if (!onPrev) n++;
-                gap = 0;
-            } else if (gap < 3) {
-                gap++;
-            } else {
-                onPrev = false;
-                continue;
-            }
-            onPrev = on;
-        }
-        return n;
-    }
+    /** 上一次隊長位気力识别的六行原始串，日志用 */
+    private static String lastKiriRaw = "";
 
     private static String teamDesc(int[] tr) {
         return "気力 " + (tr[0] < 0 ? "读不出" : String.valueOf(tr[0]))
-                + "（距离 " + tr[2] + " 领先 " + tr[3] + "），刀装第一格 "
-                + (tr[1] == 1 ? "已装" : tr[1] == 0 ? "空" : "判不准") + "（tan=" + tr[4] + "）";
+                + "（原始 '" + lastKiriRaw + "'），刀装第一格 "
+                + (tr[1] == 1 ? "已装" : tr[1] == 0 ? "空" : "判不准") + "（tan=" + tr[2] + "）";
     }
 
     /* ================= 页面判据（没有模板，全靠像素块） ================= */
