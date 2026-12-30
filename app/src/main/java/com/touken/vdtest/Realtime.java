@@ -75,6 +75,9 @@ public class Realtime {
 
     /* ---- 参数键 ---- */
     static final String K_TS = "rt.ts";
+    /* 每行倒计时的目标时刻（对表后存下；0 = 没有，退回「基准+面板数字」） */
+    static final String[] K_Z = {"rt.z0", "rt.z1", "rt.z2", "rt.z3", "rt.z4", "rt.z5", "rt.z6",
+            "rt.z7", "rt.z8", "rt.z9", "rt.z10", "rt.z11", "rt.z12", "rt.z13"};
     static final String[] K_TEAM = {"rt.v.a1", "rt.v.a2", "rt.v.a3", "rt.v.a4", "rt.v.a5"};
     static final String[] K_HEAL = {"rt.v.h1", "rt.v.h2", "rt.v.h3", "rt.v.h4"};
     static final String K_NAIBAN = "rt.v.nb";
@@ -530,10 +533,11 @@ public class Realtime {
             return false;
         }
 
-        /* 3) 读 14 项。采集时刻 = 取到这一帧的时刻（不能先记时间再截图，
-              否则基准比画面旧几百毫秒，倒计时会整体偏快） */
+        /* 3) 读 14 项。基准时刻取「发起截图」那一刻：帧里的画面就是那时截下来的，
+           等图回来再记时间会凭空多算一段截图耗时 */
+        long tShot = System.currentTimeMillis();
         Bitmap r = shot(core);
-        long readAt = System.currentTimeMillis();
+        long readAt = tShot;
         if (r == null) {
             cb.log("实时状态：面板打开但取不到帧 → 跳过");
             VdService.cardDone("rt", "取帧失败");
@@ -591,6 +595,53 @@ public class Realtime {
                     + (still.isEmpty() ? "全部补到" : "还差 " + listStr(still)));
         }
 
+        /* 4) 对表：游戏里每一行都在「自己那一秒」的边界上减一。
+           连抓十几帧，抓到每一行第一次减一的时刻 tFlip —— 这一行的目标时刻 = tFlip + 减一后的秒数×1000。
+           用它排显示，减一的瞬间跟游戏同一拍，不会再整体差一秒。
+           抓不到的（比如刚好在两次抓帧之间跳过了）就用「基准 + 面板数字」兜底。 */
+        String[] vals = {team[0], team[1], team[2], team[3], team[4],
+                heal[0], heal[1], heal[2], heal[3], naiban,
+                forge[0], forge[1], forge[2], forge[3]};
+        long[] zero = new long[14];
+        int[] saw = new int[14];
+        int total = 0;
+        for (int i = 0; i < 14; i++) {
+            int sec = hmsSecs(vals[i]);
+            saw[i] = sec;
+            zero[i] = sec < 0 ? -1 : readAt + sec * 1000L;
+            if (sec >= 0) total++;
+        }
+        boolean[] locked = new boolean[14];
+        long prevT = readAt;
+        for (int round = 0; round < 16; round++) {
+            int left = 0;
+            for (int i = 0; i < 14; i++) if (saw[i] >= 0) left++;
+            if (left == 0) break;
+            sleep(90);
+            Bitmap c2 = shot(core);
+            long now = System.currentTimeMillis();
+            if (c2 == null) break;
+            for (int i = 0; i < 14; i++) {
+                if (saw[i] < 0) continue;
+                int s2 = hmsSecs(readRowAt(c2, i));
+                if (s2 < 0) continue;
+                if (s2 < saw[i]) {
+                    /* 这一秒是在 (prevT, now] 之间翻的，取中点最准 */
+                    zero[i] = (prevT + now) / 2 + s2 * 1000L;
+                    locked[i] = true;
+                    saw[i] = -1;
+                }
+            }
+            c2.recycle();
+            prevT = now;
+        }
+        int lockedN = 0;
+        for (int i = 0; i < 14; i++) if (locked[i]) lockedN++;
+        if (total > 0) {
+            cb.log("实时状态：对表 " + lockedN + "/" + total + " 行抓到减一的瞬间"
+                    + (lockedN < total ? "（其余按面板数字兜底，误差最多 1 秒内）" : "，跟游戏同一拍"));
+        }
+
         StringBuilder lg = new StringBuilder("实时状态：读得 ");
         for (int i = 0; i < 5; i++) lg.append("部隊").append(i + 1).append("=").append(vn(team[i])).append("　");
         for (int i = 0; i < 4; i++) lg.append("手入").append(i + 1).append("=").append(vn(heal[i])).append("　");
@@ -634,6 +685,7 @@ public class Realtime {
         for (int i = 0; i < 4; i++) e.putString(K_HEAL[i], heal[i] == null ? "" : heal[i]);
         for (int i = 0; i < 4; i++) e.putString(K_FORGE[i], forge[i] == null ? "" : forge[i]);
         e.putString(K_NAIBAN, naiban == null ? "" : naiban);
+        for (int i = 0; i < 14; i++) e.putLong(K_Z[i], zero[i] > 0 ? zero[i] : 0L);
         e.putLong(K_TS, readAt);
         e.apply();
 
@@ -641,6 +693,30 @@ public class Realtime {
         VdService.cardDone("rt", closed ? "点検完成，面板已关好" : "点检完成（面板未确认关闭）");
         if (MainActivity.INSTANCE != null) MainActivity.INSTANCE.refreshRealtimePage();
         return true;
+    }
+
+    /** hh:mm:ss → 总秒数；不是合法的倒计时返回 -1 */
+    static int hmsSecs(String v) {
+        if (v == null || v.length() != 8) return -1;
+        try {
+            int hh = Integer.parseInt(v.substring(0, 2));
+            int mm = Integer.parseInt(v.substring(3, 5));
+            int ss = Integer.parseInt(v.substring(6, 8));
+            if (mm > 59 || ss > 59) return -1;
+            return hh * 3600 + mm * 60 + ss;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** 按第 i 行（0~4 部隊、5~8 手入、9 内番、10~13 鍛錬）读一次倒计时 */
+    static String readRowAt(Bitmap f, int idx) {
+        if (idx < 5) return readAt(f, TEAM_BX[0], TEAM_BX[1], TEAM_Y[idx] - TEAM_DY, TEAM_Y[idx] + TEAM_DY);
+        if (idx < 9) return readAt(f, HEAL_BX[0], HEAL_BX[1],
+                HEAL_Y[idx - 5] + HEAL_BY[0], HEAL_Y[idx - 5] + HEAL_BY[1]);
+        if (idx == 9) return readAt(f, NAIBAN_BX[0], NAIBAN_BX[1], NAIBAN_BY[0], NAIBAN_BY[1]);
+        return readAt(f, FORGE_BX[0], FORGE_BX[1],
+                FORGE_Y[idx - 10] + FORGE_BY[0], FORGE_Y[idx - 10] + FORGE_BY[1]);
     }
 
     /** 还没读到的项，按页面上的叫法列出来（补读 & 日志用） */
@@ -908,9 +984,11 @@ public class Realtime {
      *   读到倒计时但已经走完：部隊写 已帰還，其余写 完成；
      *   什么都没读到：未识别（不猜）。
      */
-    static View row(String name, String v, long base, String doneWord) {
+    static View row(String name, String v, long base, String doneWord, long z) {
         boolean ok = v != null && v.length() == 8;
-        long at = ok ? fireAt(base, v) : -1;
+        long alt = ok ? fireAt(base, v) : -1;
+        /* 对表算出来的目标时刻优先；跟「基准+面板数字」差得离谱（改过系统时间）就退回兜底 */
+        long at = (ok && z > 0 && Math.abs(z - alt) < 5000) ? z : alt;
         boolean over = at > 0 && at <= System.currentTimeMillis();
         String word = (v != null && !ok && v.length() > 0) ? v : null;
 
@@ -994,21 +1072,29 @@ public class Realtime {
         tickRun = new Runnable() {
             @Override public void run() {
                 long now = System.currentTimeMillis();
+                long next = 1200;
                 for (int i = 0; i < lives.size(); i++) {
                     Live l = lives.get(i);
                     long rem = l.at - now;
                     String text = rem <= 0 ? l.done : hms(rem);
-                    if (l.last != null && l.last.equals(text)) continue;
-                    l.last = text;
-                    try {
-                        l.tv.setText(text);
-                        if (rem <= 0) l.tv.setTextColor(Theme.sub);
-                    } catch (Throwable ignored) {}
+                    if (l.last == null || !l.last.equals(text)) {
+                        l.last = text;
+                        try {
+                            l.tv.setText(text);
+                            if (rem <= 0) l.tv.setTextColor(Theme.sub);
+                        } catch (Throwable ignored) {}
+                    }
+                    if (rem > 0) {
+                        /* 下一次减一发生在 rem 走到整秒的时候；直接睡到那个点，显示跟游戏同一瞬间翻字 */
+                        long toNext = rem - (rem / 1000) * 1000;
+                        if (toNext < 30) toNext += 1000;
+                        if (toNext < next) next = toNext;
+                    }
                 }
-                if (host != null && host.isAttachedToWindow()) tick.postDelayed(this, 1000);
+                if (host != null && host.isAttachedToWindow()) tick.postDelayed(this, next);
             }
         };
-        tick.postDelayed(tickRun, 1000);
+        tick.postDelayed(tickRun, 0);
     }
 
     static boolean refreshing = false;
@@ -1177,12 +1263,14 @@ public class Realtime {
         host.addView(rc);
 
         long base = ts();
+        long[] z = new long[14];
+        for (int i = 0; i < 14; i++) z[i] = sp.getLong(K_Z[i], 0L);
 
         /* 部隊 */
         LinearLayout c1 = card("", "");        /* 卡头不写「部隊」；上次采集时刻已挪到第一排 */
         for (int i = 0; i < 5; i++) {
             String v = sp.getString(K_TEAM[i], "");
-            c1.addView(row("部隊" + cn(i), v, base, "已帰還"));
+            c1.addView(row("部隊" + cn(i), v, base, "已帰還", z[i]));
         }
         host.addView(c1);
 
@@ -1202,7 +1290,8 @@ public class Realtime {
         c2.setLayoutParams(l2);
         c2.addView(tx("内番", FS_MAIN, Theme.c(0xFF27272A), true),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        long nbAt = nbOk ? fireAt(base, nb) : -1;
+        long nbAlt = nbOk ? fireAt(base, nb) : -1;
+        long nbAt = (nbOk && z[9] > 0 && Math.abs(z[9] - nbAlt) < 5000) ? z[9] : nbAlt;
         boolean nbOver = nbAt > 0 && nbAt <= System.currentTimeMillis();
         if (nbOk && !nbOver) {
             LinearLayout nbRight = new LinearLayout(act);
@@ -1233,7 +1322,7 @@ public class Realtime {
         LinearLayout c3 = card("", "");
         for (int i = 0; i < 4; i++) {
             String v = sp.getString(K_HEAL[i], "");
-            c3.addView(row("手入部屋" + cn(i), v, base, "完成"));
+            c3.addView(row("手入部屋" + cn(i), v, base, "完成", z[5 + i]));
         }
         host.addView(c3);
 
@@ -1241,7 +1330,7 @@ public class Realtime {
         LinearLayout c4 = card("", "");
         for (int i = 0; i < 4; i++) {
             String v = sp.getString(K_FORGE[i], "");
-            c4.addView(row("鍛錬所" + cn(i), v, base, "完成"));
+            c4.addView(row("鍛錬所" + cn(i), v, base, "完成", z[10 + i]));
         }
         host.addView(c4);
 
