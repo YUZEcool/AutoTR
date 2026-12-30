@@ -100,7 +100,8 @@ public final class Flower {
     private static final int[] R_FILTER = {1909, 2126, 142, 199};    /* 絞込/並び 黑块 */
     private static final int[] R_OKGREEN = {1208, 1563, 1087, 1202}; /* 弹窗 決定 绿块 */
     private static final int[] R_YESGREEN = {1464, 1819, 856, 969};  /* 解散 はい 绿块 */
-    private static final int[] R_OMAKASE = {1225, 1466, 140, 200};   /* 刀装おまかせ 黑块 */
+    private static final int[] R_OMAKASE = {1240, 1470, 120, 182};   /* 刀装おまかせ 黑块 */
+    private static final int[] R_TABS_RED = {250, 1720, 80, 180};      /* 部隊選択页 顶部五条红页签 */
     private static final int[] R_SLOT_TEAM = {995, 1315, 226, 377};  /* 部隊選択页 刀装三格 */
     private static final int[] R_EQUIPBTN = {1900, 2010, 230, 365};  /* 部隊選択页 装備按钮 */
     private static final int[] R_SLOT_EQ = {800, 1100, 235, 350};    /* 装備変更页 第一格 */
@@ -311,8 +312,9 @@ public final class Flower {
         if (b == null) return "抓不到帧";
         int o = orangeCount(b, R_SORTIE), g = greenCount(b, R_OKGREEN);
         int f = darkCount(b, R_FILTER), m = darkCount(b, R_OMAKASE);
+        int rd = redCount(b, R_TABS_RED), yg = greenCount(b, R_YESGREEN);
         b.recycle();
-        return "橙=" + o + " 绿=" + g + " 絞込暗=" + f + " おまかせ暗=" + m;
+        return "红条=" + rd + " 橙=" + o + " 绿=" + g + "/" + yg + " 絞込暗=" + f + " おまかせ暗=" + m;
     }
 
     /** 在部隊選択页按黑块找最难位的「入替」按钮：入替是右列那块 97x129 的黑块，装備在它左边一列 */
@@ -634,15 +636,35 @@ public final class Flower {
     private static Page page(VdCore core) {
         Bitmap b = core.snapshot();
         if (b == null) return Page.UNKNOWN;
-        Page p = Page.UNKNOWN;
-        /* 顺序很重要：部隊選択页右下的橙色 いざ出陣 是这页的身份证，先认它；
-           弹窗的绿「決定」、名单页的「絞込/並び」黑块、装備変更页的「刀装おまかせ」黑块各有固定位置。 */
-        if (orangeCount(b, R_SORTIE) >= 5000) p = Page.TEAM;
-        else if (greenCount(b, R_OKGREEN) >= 2000) p = Page.DIALOG;
+        /* 顺序：弹窗（两块绿）→ 部隊選択（顶部五条红页签 / 右下橙色いざ出陣）→ 名单页（絞込黑块）
+           → 装備変更（刀装おまかせ黑块）。部队页签是最稳的身份证：实测红条 26000 上下，
+           装備変更只有 3400、名单页和弹窗是 0。 */
+        Page p;
+        if (greenCount(b, R_OKGREEN) >= 2000 || greenCount(b, R_YESGREEN) >= 3000) p = Page.DIALOG;
+        else if (redCount(b, R_TABS_RED) >= 12000 || orangeCount(b, R_SORTIE) >= 5000) p = Page.TEAM;
         else if (darkCount(b, R_FILTER) >= 5000) p = Page.LIST;
-        else if (darkCount(b, R_OMAKASE) >= 5000) p = Page.EQUIP;
+        else if (darkCount(b, R_OMAKASE) >= 4000) p = Page.EQUIP;
+        else p = Page.UNKNOWN;
         b.recycle();
         return p;
+    }
+
+    /** 数偏红的像素（部隊選択顶部页签那种红） */
+    private static int redCount(Bitmap b, int[] r) {
+        int W = b.getWidth(), H = b.getHeight();
+        int[] px = new int[W * H];
+        b.getPixels(px, 0, W, 0, 0, W, H);
+        int x0 = (int) Math.round(r[0] * W / BW), x1 = (int) Math.round(r[1] * W / BW);
+        int y0 = (int) Math.round(r[2] * H / BH), y1 = (int) Math.round(r[3] * H / BH);
+        int n = 0;
+        for (int y = y0; y < y1 && y < H; y++) {
+            for (int x = x0; x < x1 && x < W; x++) {
+                int p = px[y * W + x];
+                int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                if (rr > 150 && gg < 95 && bb < 95) n++;
+            }
+        }
+        return n;
     }
 
     private static boolean waitPage(VdCore core, Page want, int times, int gapMs) {
