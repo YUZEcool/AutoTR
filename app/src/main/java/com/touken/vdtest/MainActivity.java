@@ -1578,17 +1578,16 @@ public class MainActivity extends Activity {
         btnStart.setAllCaps(false);
         btnStart.setTypeface(null, Typeface.BOLD);
         btnStart.setTextColor(Theme.onPrimary());
-        GradientDrawable bg1 = new GradientDrawable();
-        bg1.setColor(C_MAIN);
-        bg1.setCornerRadius(dp(14));
-        btnStart.setBackground(bg1);
+        btnStart.setBackground(new SoftButton(C_MAIN, dp(13)));
         btnStart.setMinHeight(0);
         btnStart.setMinimumHeight(0);
         btnStart.setMinimumWidth(0);
         btnStart.setGravity(Gravity.CENTER);
         btnStart.setPadding(dp(6), 0, dp(6), 0);
-        btnStart.setStateListAnimator(null);
+        /* 立体皮肤 + 按下反馈：下沉 1dp、落影收没、底色压暗；抬手 160ms 回弹 */
         btnStart.setElevation(0f);
+        btnStart.setTranslationZ(dp(2));
+        btnStart.setStateListAnimator(startBtnPressAnim());
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(46), 1f);
         blp.setMargins(0, 0, dp(10), 0);
         btnStart.setLayoutParams(blp);
@@ -5141,20 +5140,35 @@ public class MainActivity extends Activity {
     private void paintStartBtn() {
         if (btnStart == null) return;
         boolean active = Pilot.running || starting;
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(16));
         if (active) {
             btnStart.setText("停止任务");
             btnStart.setTextColor(C_BAD);
-            g.setColor(Theme.c(0xFFE7E1E3));
+            btnStart.setBackground(new SoftButton(Theme.c(0xFFE7E1E3), dp(13)));
         } else {
             btnStart.setText("开始任务");
             btnStart.setTextColor(Theme.onPrimary());
-            g.setColor(C_MAIN);
+            btnStart.setBackground(new SoftButton(C_MAIN, dp(13)));
         }
-        btnStart.setBackground(g);
         btnStart.setEnabled(true);
         paintParamLock();
+    }
+
+    /** 「开始任务」的按下反馈：按下时整体下沉 1dp、落影收没（translationZ 2dp→0），底图同时压暗；抬手回弹 */
+    private android.animation.StateListAnimator startBtnPressAnim() {
+        android.animation.StateListAnimator sla = new android.animation.StateListAnimator();
+        android.animation.ObjectAnimator down = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                btnStart,
+                android.animation.PropertyValuesHolder.ofFloat("translationZ", 0f),
+                android.animation.PropertyValuesHolder.ofFloat("translationY", dp(1)));
+        down.setDuration(90);
+        android.animation.ObjectAnimator up = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                btnStart,
+                android.animation.PropertyValuesHolder.ofFloat("translationZ", dp(2)),
+                android.animation.PropertyValuesHolder.ofFloat("translationY", 0f));
+        up.setDuration(160);
+        sla.addState(new int[]{android.R.attr.state_pressed}, down);
+        sla.addState(new int[]{}, up);
+        return sla;
     }
 
     /** 运行中把参数页盖上，停止后自动揭开 */
