@@ -283,8 +283,8 @@ public final class IreiCore {
             }
         }
 
-        /* 気力条：只在数字读不出时量一下，写进日志当参考，不参与判定 */
-        if (r.kiri < 0) r.barPct = barPct(px, W, H, y);
+        /* 気力条：每行都量（很便宜），用来跟数字互相校验 —— 条明显没满就能确定这振没刷够 */
+        r.barPct = barPct(px, W, H, y);
 
         int ly = y + (int) Math.round(LV_DY * H);
         if (ly - scale(BAND_UP, H) >= 0 && ly + scale(BAND_DN, H) <= H) {

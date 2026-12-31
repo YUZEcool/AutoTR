@@ -591,6 +591,7 @@ public final class Flower {
     static String lastScanNote = "没有满足刷花条件的刀";
     /* 这一遍扫描里累计有多少行因为気力读不出被跳过（>0 就再回扫一遍） */
     private static int kiriUnkTotal = 0;
+    private static int badShots = 0;      /* 可疑读数存图次数（每次任务最多 12 张） */
     private static int sw = 2772, sh = 1280;
     static String lastPickFinger = null;
 
@@ -598,6 +599,19 @@ public final class Flower {
      * 扫名单找第一振可用的：每屏只认「完整可见」的行，滑动时留重叠，
      * 让每一振都有机会落在屏幕中部被看清；连续两屏内容一模一样就算到底。
      */
+    /** 这一屏有没有可疑读数（读不出 / 数字跟条对不上）：返回一句说明，没有就 null */
+    private static String suspect(List<IreiCore.Row> rows, int H) {
+        for (IreiCore.Row r : rows) {
+            int decY = r.y - (int) Math.round(DEC_OFF_Y * H / 1280f);
+            if (decY < 0.22 * H || decY > 0.86 * H) continue;
+            int i = rows.indexOf(r) + 1;
+            if (r.kiri < 0) return "第 " + i + " 行 気力读不出（raw=" + r.raw + " 距离 " + r.kiriBest + "）";
+            if (KR > 0 && r.kiri >= KR && r.barPct >= 0 && r.barPct <= KR - 10)
+                return "第 " + i + " 行 数字 " + r.kiri + " 但条只有 " + r.barPct + "%";
+        }
+        return null;
+    }
+
     /** 两帧同一屏的读数合起来：每一行都取「读得最全」的那次（気力/等级/按钮/刀装各字段单独挑） */
     private static List<IreiCore.Row> mergeRows(List<IreiCore.Row> a, List<IreiCore.Row> b) {
         List<IreiCore.Row> out = new ArrayList<>(a.size());
@@ -663,6 +677,19 @@ public final class Flower {
                 f2.recycle();
                 if (again.size() == rows.size()) rows = mergeRows(rows, again);   /* 行数不一样就不合，免得错位 */
             }
+            /* 诊断用：这一屏只要出现「读不出」或「数字跟条对不上」，就把整屏存一张图。
+               下次把图发我，就能在真帧上复现，不用再猜是哪一帧出的问题。 */
+            String susp = suspect(rows, H);
+            if (susp != null && badShots < 12) {
+                badShots++;
+                Bitmap bb = core.snapshot();
+                if (bb != null) {
+                    String pth = core.saveFrame(bb, "flower_bad_s" + screenNo + "_"
+                            + new SimpleDateFormat("MMdd_HHmmss", Locale.US).format(new Date()));
+                    bb.recycle();
+                    log("  ↳ " + susp + " → 已存图：" + pth);
+                }
+            }
             String show = Irei.show(rows);
             log("  第 " + screenNo + " 屏（" + rows.size() + " 行）：" + show);
 
@@ -687,6 +714,15 @@ public final class Flower {
                                 + "）→ 跳过这振（判定只认数字，不猜）");
                         continue;
                     }
+                }
+                /* 跟気力条对一遍：数字说「已经到设定值」，可条明显没满（差 10 个点以上）——
+                   条满不满是一眼能看出来的，短了就是没满，说明这次数字读错了，
+                   不能因为它把一振没刷够的刀漏掉，按没刷够照挑，日志留痕。 */
+                if (KR > 0 && r.kiri >= KR && r.barPct >= 0 && r.barPct <= KR - 10) {
+                    log("  → 第 " + (rows.indexOf(r) + 1) + " 行 数字读成 " + r.kiri + "，但条只填了 "
+                            + r.barPct + "%、明显没到 " + KR + " → 这次数字读错了，按没刷够照挑它");
+                    r.kiri = r.barPct;
+                    r.kiriFromBar = true;
                 }
                 /* 左侧竖排标签只用来“说明这振在哪支部队”，挑不挑得动看按钮：
                    标签是别的部队但「決定」是红的（那支部队遠征已结束、待机）→ 照样可以挑；
