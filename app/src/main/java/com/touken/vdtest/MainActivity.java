@@ -6569,7 +6569,7 @@ public class MainActivity extends Activity {
         c2.addView(subTitle("资料分类"));
         String[][] q = {
                 {"刀帐一览", "番号 · 分类", "刀剑乱舞:刀帐"},
-                {"掉率统计", "刀名 · 地图 · 分类", ""},
+                {"掉率统计", "合战场数据", ""},
                 {"合战场地图", "资源 · 掉刀 · 回想", "刀剑乱舞/合战场"}
         };
         int qn = q.length;
