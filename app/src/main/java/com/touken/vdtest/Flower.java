@@ -646,48 +646,134 @@ public final class Flower {
                 return screenNo;
             }
 
-            /* 判到底只看「这一滑画面到底动没动」，绝不比行文字：
-               絞込 之后每一行的字都长得一样（気力100 Lv99 刀装空），比文字会把「滑过一屏、
-               下面还压着一堆刀」当成到底，直接漏刀。 */
+            /* 判到底 / 防漏刀：滑完不去比行文字（絞込 之后每行字都一样，一比就误判到底），
+               分三步看：
+                 ① 画面到底动没动（帧差 <1.5% = 没动）→ 换长手势再滑一次，仍不动才算到底；
+                 ② 动了就量「实际走了多少像素」：跟计划的 4 行比，走过头就补滑回来，中间的刀不会跳过去；
+                 ③ 位移匹配分太糙（滑太快/两帧对不上）→ 这一屏不认，往回补滑 2 行重读，绝不靠猜。 */
+            int stepPx = (int) Math.round(4 * 174 * H / 1280f);
             Bitmap pre = core.snapshot();
-            /* 一屏 6 行、留 2 行重叠：往上滑 4 行高（4×174） */
             core.swipeAt((int) Math.round(0.45 * W), (int) Math.round(0.86 * H),
-                    (int) Math.round(0.45 * W), (int) Math.round(0.86 * H) - (int) Math.round(4 * 174 * H / 1280f), 420);
+                    (int) Math.round(0.45 * W), (int) Math.round(0.86 * H) - stepPx, 420);
             sleep(900);
-            float moved = swipeMoved(core, pre);
-            if (pre != null) pre.recycle();
-            log("  ↳ 第 " + screenNo + " 屏滑完，画面变化 " + String.format(Locale.US, "%.1f", moved) + "%");
-            if (moved < 1.5f) {
-                /* 这一滑没动：可能是真到底了，也可能这一下没滑到 → 换个手势再试一次，仍不动才算到底 */
-                log("  ↳ 名单没动，可能是到底了 → 换手势再滑一次确认");
+            Bitmap nowF = core.snapshot();
+            float diff = (pre != null && nowF != null) ? Ledger.frameDiff(pre, nowF) : 100f;
+            int shift = verticalShift(pre, nowF);
+            double q = shiftScore;
+            if (nowF != null) nowF.recycle();
+            log("  ↳ 第 " + screenNo + " 屏滑完：画面变化 " + String.format(Locale.US, "%.1f", diff)
+                    + "%，实际位移 " + (shift == Integer.MIN_VALUE ? "量不出" : shift + "px")
+                    + "（计划 " + stepPx + "px，一屏约 6 行，匹配分 "
+                    + (q == Double.MAX_VALUE ? "-" : String.format(Locale.US, "%.1f", q)) + "）");
+            boolean stuck = diff < 1.5f || (shift != Integer.MIN_VALUE && Math.abs(shift) < 60 && q <= 3.0);
+            if (stuck) {
+                if (pre != null) pre.recycle();
+                log("  ↳ 这一滑几乎没动 → 换长手势再滑一次，确认是不是到底了");
                 Bitmap pre2 = core.snapshot();
                 core.swipeAt((int) Math.round(0.45 * W), (int) Math.round(0.90 * H),
                         (int) Math.round(0.45 * W), (int) Math.round(0.42 * H), 700);
                 sleep(900);
-                float moved2 = swipeMoved(core, pre2);
+                Bitmap now2 = core.snapshot();
+                float diff2 = (pre2 != null && now2 != null) ? Ledger.frameDiff(pre2, now2) : 100f;
+                if (now2 != null) now2.recycle();
                 if (pre2 != null) pre2.recycle();
-                log("  ↳ 再滑一次画面变化 " + String.format(Locale.US, "%.1f", moved2) + "%");
-                if (moved2 < 1.5f) {
+                log("  ↳ 再滑一次画面变化 " + String.format(Locale.US, "%.1f", diff2) + "%");
+                if (diff2 < 1.5f) {
                     lastScanNote = "名单已经滑到底，没有满足刷花条件的刀（" + progress() + "）";
                     log("  " + lastScanNote);
                     return -1;
                 }
+                continue;
+            }
+            if (shift != Integer.MIN_VALUE && q <= 3.0 && shift > stepPx + (int) Math.round(0.15 * H)) {
+                int back = shift - stepPx;
+                if (pre != null) pre.recycle();
+                log("  ↳ 一次滑过头 " + back + "px（中间那些刀会被跳过）→ 往回补滑再看");
+                core.swipeAt((int) Math.round(0.45 * W), (int) Math.round(0.28 * H),
+                        (int) Math.round(0.45 * W), (int) Math.round(0.28 * H) + back, 700);
+                sleep(900);
+                continue;
+            }
+            if (pre != null) pre.recycle();
+            if (shift == Integer.MIN_VALUE || q > 3.0) {
+                /* 位移数不可信：宁可退回来重读，也不拿"好像滑了一屏"当真（会漏刀） */
+                log("  ↳ 位移量不准（匹配分偏高/两帧对不上）→ 这一屏作废，往回补滑 2 行重读");
+                core.swipeAt((int) Math.round(0.45 * W), (int) Math.round(0.30 * H),
+                        (int) Math.round(0.45 * W), (int) Math.round(0.30 * H) + (int) Math.round(2 * 174 * H / 1280f), 600);
+                sleep(900);
+                continue;
             }
         }
         lastScanNote = "滑了 10 屏还没找到满足刷花条件的刀（" + progress() + "）";
         return -1;
     }
 
-    /** 滑完之后画面到底动没动（0~100）：拿滑动前的帧跟现在的帧比 */
-    private static float swipeMoved(VdCore core, Bitmap pre) {
-        Bitmap now = core.snapshot();
-        if (pre == null || now == null) {
-            if (now != null) now.recycle();
-            return 100f;
+    /**
+     * 量这一滑列表实际走了多少像素（正数 = 内容往上走了，负数 = 往下弹回去）。
+     * 做法：把中间那条竖带降采样成小灰度图，拿「滑前一帧」在「滑后一帧」里上下挪着比，
+     * 找最像的那个上下偏移。量不出来（重叠太少/两帧都不对）返回 Integer.MIN_VALUE。
+     */
+    private static int verticalShift(Bitmap pre, Bitmap now) {
+        /* 这次的位移匹配有多像（0 最好）：越大说明两帧对不上、位移数不可信 */
+        shiftScore = Double.MAX_VALUE;
+        if (pre == null || now == null) return Integer.MIN_VALUE;
+        int W = now.getWidth(), H = now.getHeight();
+        int x0 = (int) (0.16 * W), x1 = (int) (0.80 * W);
+        int y0 = (int) (0.10 * H), y1 = (int) (0.95 * H);
+        int step = 8;
+        int[] a = regionGray(pre, x0, y0, x1, y1, step);
+        int[] b = regionGray(now, x0, y0, x1, y1, step);
+        if (a == null || b == null) return Integer.MIN_VALUE;
+        int sw = (x1 - x0) / step, sh = (y1 - y0) / step;
+        if (sw < 4 || sh < 12) return Integer.MIN_VALUE;
+        int maxD = (int) (sh * 0.75), bestD = 0;
+        double best = Double.MAX_VALUE;
+        for (int d = -maxD; d <= maxD; d++) {
+            int from = Math.max(0, d), to = Math.min(sh, sh + d);
+            if (to - from < sh / 5) continue;
+            long sum = 0;
+            int n = 0;
+            for (int yy = from; yy < to; yy++) {
+                int ia = yy * sw, ib = (yy - d) * sw;
+                for (int xx = 0; xx < sw; xx++) {
+                    int dv = a[ia + xx] - b[ib + xx];
+                    sum += dv < 0 ? -dv : dv;
+                    n++;
+                }
+            }
+            double score = n == 0 ? Double.MAX_VALUE : (double) sum / n;
+            if (score < best) {
+                best = score;
+                bestD = d;
+            }
         }
-        float d = Ledger.frameDiff(pre, now);
-        now.recycle();
-        return d;
+        shiftScore = best;
+        return bestD * step;
+    }
+
+    private static double shiftScore = Double.MAX_VALUE;
+
+    /** 把一块区域按 step 降采样成小灰度图 */
+    private static int[] regionGray(Bitmap bm, int x0, int y0, int x1, int y1, int step) {
+        int w = x1 - x0, h = y1 - y0;
+        if (w < step * 4 || h < step * 8) return null;
+        int[] px = new int[w * h];
+        try {
+            bm.getPixels(px, 0, w, x0, y0, w, h);
+        } catch (Throwable t) {
+            return null;
+        }
+        int sw = w / step, sh = h / step;
+        int[] out = new int[sw * sh];
+        for (int yy = 0; yy < sh; yy++) {
+            int base = yy * step * w;
+            for (int xx = 0; xx < sw; xx++) {
+                int p = px[base + xx * step];
+                int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, bb = p & 0xFF;
+                out[yy * sw + xx] = (r * 77 + g * 151 + bb * 28) >> 8;
+            }
+        }
+        return out;
     }
 
     /** 「目録 → 本丸」要用的小模板（面板里那颗绿色「本丸」格），由 Pilot 传进来一次即可 */
