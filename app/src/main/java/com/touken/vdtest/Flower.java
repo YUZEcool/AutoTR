@@ -646,73 +646,97 @@ public final class Flower {
                 return screenNo;
             }
 
-            if (show.equals(prev)) {
-                lastScanNote = "名单已经滑到底，没有满足刷花条件的刀（" + progress() + "）";
-                log("  " + lastScanNote);
-                return -1;
-            }
-            prev = show;
+            /* 判到底只看「这一滑画面到底动没动」，绝不比行文字：
+               絞込 之后每一行的字都长得一样（気力100 Lv99 刀装空），比文字会把「滑过一屏、
+               下面还压着一堆刀」当成到底，直接漏刀。 */
+            Bitmap pre = core.snapshot();
             /* 一屏 6 行、留 2 行重叠：往上滑 4 行高（4×174） */
             core.swipeAt((int) Math.round(0.45 * W), (int) Math.round(0.86 * H),
                     (int) Math.round(0.45 * W), (int) Math.round(0.86 * H) - (int) Math.round(4 * 174 * H / 1280f), 420);
-            sleep(700);
+            sleep(900);
+            float moved = swipeMoved(core, pre);
+            if (pre != null) pre.recycle();
+            log("  ↳ 第 " + screenNo + " 屏滑完，画面变化 " + String.format(Locale.US, "%.1f", moved) + "%");
+            if (moved < 1.5f) {
+                /* 这一滑没动：可能是真到底了，也可能这一下没滑到 → 换个手势再试一次，仍不动才算到底 */
+                log("  ↳ 名单没动，可能是到底了 → 换手势再滑一次确认");
+                Bitmap pre2 = core.snapshot();
+                core.swipeAt((int) Math.round(0.45 * W), (int) Math.round(0.90 * H),
+                        (int) Math.round(0.45 * W), (int) Math.round(0.42 * H), 700);
+                sleep(900);
+                float moved2 = swipeMoved(core, pre2);
+                if (pre2 != null) pre2.recycle();
+                log("  ↳ 再滑一次画面变化 " + String.format(Locale.US, "%.1f", moved2) + "%");
+                if (moved2 < 1.5f) {
+                    lastScanNote = "名单已经滑到底，没有满足刷花条件的刀（" + progress() + "）";
+                    log("  " + lastScanNote);
+                    return -1;
+                }
+            }
         }
         lastScanNote = "滑了 10 屏还没找到满足刷花条件的刀（" + progress() + "）";
         return -1;
     }
 
+    /** 滑完之后画面到底动没动（0~100）：拿滑动前的帧跟现在的帧比 */
+    private static float swipeMoved(VdCore core, Bitmap pre) {
+        Bitmap now = core.snapshot();
+        if (pre == null || now == null) {
+            if (now != null) now.recycle();
+            return 100f;
+        }
+        float d = Ledger.frameDiff(pre, now);
+        now.recycle();
+        return d;
+    }
+
     /**
      * 挑不到刀时的收尾：把画面带回本丸主界面再停。
-     * v0.595 起不再闭眼三连点：先看现在停在哪一页——
-     *   还在「部隊員入替」名单页 → 那颗目録按钮根本不在画面上，先点左上返回退出名单；
-     *   只有画面真的因为点了「目録」而变了，才去点面板里的「本丸」，
-     *   每轮都把「当前页 + 目録点了画面变化多少」写进日志，失败也看得出卡在哪一步。
+     * v0.596 起改成「一路点左上『戻る』」：名单页 → 部隊選択 → 地図 → 本丸 一层层退出去，
+     * 每退一下都拿画面变化确认这一下真吃到了，认出本丸就停。
+     * 原来那套「点右上目録 → 盲点面板里的本丸」不再用：面板开着时那一格实际打在「設定」上，
+     * 三连点只是在开关面板，永远回不去。
      */
     private static boolean backToHome(VdCore core) {
-        log("  没有能刷的刀 → 先回本丸主界面再停手（退出名单 → 点右上「目録」→ 面板里的「本丸」）");
-        for (int i = 0; i < 6; i++) {
+        log("  没有能刷的刀 → 先回本丸主界面再停手（一路点左上「戻る」退出名单/部隊選択/地図）");
+        int stuck = 0;
+        for (int i = 0; i < 8; i++) {
             if (Ledger.atHome(core)) {
                 log("  已回到本丸主界面");
                 return true;
             }
             Page p = page(core);
-            if (p == Page.LIST) {
-                /* 名单页上没有目録：那一拍点目録等于空点，先退出去 */
-                log("  第 " + (i + 1) + " 次归位：停在「部隊員入替」名单页 → 先点左上返回退出名单");
-                tapRatio(core, EQ_BACK_X, EQ_BACK_Y);
-                sleep(1200);
-                if (page(core) == Page.LIST) {
-                    log("  ↳ 一下没退出去 → 再点一次左上返回");
-                    tapRatio(core, EQ_BACK_X, EQ_BACK_Y);
-                    sleep(1200);
-                }
-                continue;
-            }
-            log("  第 " + (i + 1) + " 次归位：当前页 = " + p + " → 先点 ✕ 收面板，再点右上「目録」");
+            log("  第 " + (i + 1) + " 次归位：当前页 = " + p + " → 点左上「戻る」(270,49)");
             Bitmap before = core.snapshot();
-            tapRatio(core, CLOSE_X, CLOSE_Y);
-            sleep(800);
-            tapRatio(core, MENU_X, MENU_Y);
-            sleep(1100);
-            Bitmap after = core.snapshot();
-            float d = (before != null && after != null) ? Ledger.frameDiff(before, after) : 100f;
+            tapRatio(core, EQ_BACK_X, EQ_BACK_Y);
+            sleep(1200);
+            float d = swipeMoved(core, before);
             if (before != null) before.recycle();
-            if (after != null) after.recycle();
-            log("  ↳ 点「目録」后画面变化 " + String.format(Locale.US, "%.1f", d) + "%");
-            if (d < 3f) {
-                log("  ↳ 画面没动 = 这一页没有目録按钮 → 先退回上一页，下一轮再找目録");
-                tapRatio(core, EQ_BACK_X, EQ_BACK_Y);
-                sleep(1300);
-                continue;
+            log("  ↳ 点「戻る」后画面变化 " + String.format(Locale.US, "%.1f", d) + "%");
+            if (d < 1.5f) {
+                /* 这一下没动：多半是撞上演出/弹窗，先把演出点掉再看下一轮 */
+                stuck++;
+                log("  ↳ 这一下没反应 → 点屏幕最下方把演出/弹窗推掉（第 " + stuck + " 次）");
+                tapRatio(core, 0.5, 0.95);
+                sleep(900);
+                if (page(core) == Page.DIALOG) {
+                    tapRatio(core, 0.5, 0.95);
+                    sleep(900);
+                }
+            } else {
+                stuck = 0;
             }
-            tapRatio(core, MENU_HOME_X, MENU_HOME_Y);
-            sleep(1500);
+            if (stuck >= 3) {
+                log("  ⚠ 连点 3 次「戻る」画面都不动 → 回不去了，就停在这儿（图已存）");
+                shoot(core, "flower_back_home_fail");
+                return false;
+            }
         }
         if (Ledger.atHome(core)) {
             log("  已回到本丸主界面");
             return true;
         }
-        log("  ⚠ 试了 6 次还没回到本丸主界面 → 就停在这儿了（图已存）");
+        log("  ⚠ 试了 8 次还没回到本丸主界面 → 就停在这儿了（图已存）");
         shoot(core, "flower_back_home_fail");
         return false;
     }
