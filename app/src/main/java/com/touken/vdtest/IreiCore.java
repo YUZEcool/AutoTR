@@ -29,6 +29,8 @@ public final class IreiCore {
     /* ===== 基准 2772x1280 实测比例 ===== */
     public static final double SLASH_X0 = 1211.0 / 2772, SLASH_X1 = 1225.0 / 2772;
     public static final double KR_X0 = 1146.0 / 2772, KR_X1 = 1209.0 / 2772;
+    /* 気力那串数字右对齐贴着「/」，右边缘实测固定在 1206 */
+    public static final double KR_RIGHT = 1206.0 / 2772;
     public static final double LV_X0 = 1216.0 / 2772, LV_X1 = 1282.0 / 2772;
     public static final double SLOT_X0 = 1300.0 / 2772, SLOT_X1 = 1420.0 / 2772;
     public static final double SLOT_DY0 = -120.0 / 1280, SLOT_DY1 = 55.0 / 1280;
@@ -113,6 +115,8 @@ public final class IreiCore {
         public int barPct = -1;
         /** 这行的気力是不是「用条估出来」的（日志标明，方便有疑问时回看） */
         public boolean kiriFromBar;
+        /** 気力数字没读全时，读出来的那几个字能定出的上下界（如 "8?" → 80~89）；-1 = 一点都没读出来 */
+        public int kiriLo = -1, kiriHi = -1;
 
         @Override
         public String toString() {
@@ -262,8 +266,24 @@ public final class IreiCore {
         r.kiriLead = km[1];
         r.raw = ks;
         r.kiri = parse(ks, 100);
+        int[] rg = range(ks, 100);
+        if (rg != null) { r.kiriLo = rg[0]; r.kiriHi = rg[1]; }
 
-        /* 気力条：数字读不出时用它兜底（条满 = 100，条短 = 没到） */
+        /* 数字是右对齐贴着「/」左边的，右边缘位置固定（基准 1206）。右边缘偏得远，
+           说明这次读的是一段被裁过/错位的数字，不能信 —— 宁可当没读出，也不能报一个假低值把满的刀挑走。 */
+        if (r.kiri >= 0) {
+            int rx = inkRight(px, W, (int) Math.round(KR_X0 * W), (int) Math.round(KR_X1 * W),
+                    Math.max(0, y - scale(BAND_UP, H)), Math.min(H, y + scale(BAND_DN, H)));
+            int want = (int) Math.round(KR_RIGHT * W);
+            int tol = Math.max(4, (int) Math.round(6.0 * W / 2772));
+            if (rx < 0 || Math.abs(rx - want) > tol) {
+                r.kiri = -1;
+                r.kiriLo = -1;
+                r.kiriHi = -1;                  /* 数字被裁过，区间也不可信 */
+            }
+        }
+
+        /* 気力条：只在数字读不出时量一下，写进日志当参考，不参与判定 */
         if (r.kiri < 0) r.barPct = barPct(px, W, H, y);
 
         int ly = y + (int) Math.round(LV_DY * H);
@@ -460,17 +480,21 @@ public final class IreiCore {
             if (d < 0 || d > 9) continue;
             int best = 9999;
             for (int dy = -1; dy <= 1; dy++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    int H2 = Math.max(mh, ph) + 2, W2 = Math.max(mw, pw) + 2;
+                for (int dx = -2; dx <= 2; dx++) {
+                    int H2 = Math.max(mh, ph) + 3, W2 = Math.max(mw, pw) + 4;
                     int s = 0;
                     for (int yy = 0; yy < H2; yy++) {
                         int py = yy - dy;
                         int bits = (py >= 0 && py < ph) ? p[3 + py] : 0;
+                        /* 字高可能差 1~2 像素（渲染/缩放），先按比例把这一行的墨迹对到字库的行上再比 */
+                        int my = (py >= 0 && py < ph && ph > 1)
+                                ? (int) Math.round(py * (mh - 1) / (double) (ph - 1)) : -1;
+                        boolean rowIn = my >= 0 && my < mh;
                         for (int xx = 0; xx < W2; xx++) {
                             int qx = xx - dx;
                             boolean a = py >= 0 && py < ph && qx >= 0 && qx < pw
                                     && ((bits >>> (pw - 1 - qx)) & 1) != 0;
-                            boolean b = yy < mh && xx < mw && m[yy][xx];
+                            boolean b = rowIn && xx < mw && m[my][xx];
                             if (a != b) s++;
                         }
                     }
@@ -491,11 +515,45 @@ public final class IreiCore {
     }
 
     /** 只认纯数字、且不超上限，含 ? 一律算读不出 */
+    /**
+     * 把带「?」的读数展开成一个区间，比如 "8?" → {80, 89}、"?2" → {2, 92}。
+     * 这不是猜：凡是区间整段落在设定值下面，就能确定这振没刷够，可以放心挑，不用读全。
+     */
+    public static int[] range(String s, int max) {
+        if (s == null) return null;
+        s = s.trim();
+        if (s.isEmpty() || s.length() > 3) return null;
+        int lo = 0, hi = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            lo *= 10;
+            hi *= 10;
+            if (c >= '0' && c <= '9') { lo += c - '0'; hi += c - '0'; }
+            else if (c == '?') { hi += 9; }
+            else return null;
+        }
+        if (lo > max) return null;
+        if (hi > max) hi = max;
+        return new int[]{lo, hi};
+    }
+
     public static int parse(String s, int max) {
         if (s == null || s.isEmpty() || s.length() > 3) return -1;
         for (int i = 0; i < s.length(); i++) if (s.charAt(i) < '0' || s.charAt(i) > '9') return -1;
         int v = Integer.parseInt(s);
         return (v >= 0 && v <= max) ? v : -1;
+    }
+
+    /** 一段窗口里最右边那个有墨迹的列（没有则 -1） */
+    static int inkRight(int[] px, int W, int x0, int x1, int y0, int y1) {
+        int right = -1;
+        for (int y = Math.max(0, y0); y < y1; y++) {
+            int base = y * W;
+            for (int x = Math.min(W, x1) - 1; x >= x0; x--) {
+                if (gray(px[base + x]) < INK) { if (x > right) right = x; break; }
+            }
+        }
+        return right;
     }
 
     static int gray(int argb) {

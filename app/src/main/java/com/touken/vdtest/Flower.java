@@ -589,12 +589,31 @@ public final class Flower {
     }
 
     static String lastScanNote = "没有满足刷花条件的刀";
+    /* 这一遍扫描里累计有多少行因为気力读不出被跳过（>0 就再回扫一遍） */
+    private static int kiriUnkTotal = 0;
+    private static int sw = 2772, sh = 1280;
     static String lastPickFinger = null;
 
     /**
      * 扫名单找第一振可用的：每屏只认「完整可见」的行，滑动时留重叠，
      * 让每一振都有机会落在屏幕中部被看清；连续两屏内容一模一样就算到底。
      */
+    /** 两帧同一屏的读数合起来：每一行都取「读得最全」的那次（気力/等级/按钮/刀装各字段单独挑） */
+    private static List<IreiCore.Row> mergeRows(List<IreiCore.Row> a, List<IreiCore.Row> b) {
+        List<IreiCore.Row> out = new ArrayList<>(a.size());
+        for (int i = 0; i < a.size(); i++) {
+            IreiCore.Row x = a.get(i), y = b.get(i);
+            if (x.kiri < 0 && y.kiri >= 0) x.kiri = y.kiri;
+            if (x.kiriLo < 0 && y.kiriLo >= 0) { x.kiriLo = y.kiriLo; x.kiriHi = y.kiriHi; }
+            if (x.lv < 0 && y.lv >= 0) x.lv = y.lv;
+            if (x.canPick == -1 && y.canPick != -1) x.canPick = y.canPick;
+            if (x.filled == -1 && y.filled != -1) x.filled = y.filled;
+            if (x.teamNo == -9 && y.teamNo != -9) x.teamNo = y.teamNo;
+            out.add(x);
+        }
+        return out;
+    }
+
     /** 这一屏里有几行的気力数字没读出来（用来决定要不要重抓一帧） */
     private static int countKiriUnk(List<IreiCore.Row> rows, int H) {
         int n = 0;
@@ -607,6 +626,21 @@ public final class Flower {
     }
 
     private static int scanAndDecide(VdCore core) {
+        kiriUnkTotal = 0;
+        int r = scanOnce(core);
+        if (r != -1) return r;
+        /* 这一遍有行因为「気力数字读不出」被跳过：不能就这么当成没有刀，
+           滑回名单顶部再扫一遍，给这些行第二次露脸的机会（同一行第二遍通常就读出来了）。 */
+        if (kiriUnkTotal > 0) {
+            log("↳ 这一遍有 " + kiriUnkTotal + " 行気力没读出来 → 滑回名单顶部再扫一遍，确认没漏刀");
+            scrollToTop(core);
+            r = scanOnce(core);
+        }
+        return r;
+    }
+
+    /** 一遍完整扫描（从上往下） */
+    private static int scanOnce(VdCore core) {
         String prev = "";
         int screenNo = 0;
         boolean lowAtBottomSeen = false;   /* 上一屏底部出现过「等级不够」的刀：再滑一屏确认后就能收工 */
@@ -616,18 +650,18 @@ public final class Flower {
             if (f == null) break;
             List<IreiCore.Row> rows = Irei.scan(f);
             int W = f.getWidth(), H = f.getHeight();
+            sw = W; sh = H;
             f.recycle();
-            /* 有人的気力数字读不出：多半是这一帧赶上动画/叠字，先重抓一帧再读一次，
-               数字能读出来就用准确值，别急着拿条去估 */
-            if (countKiriUnk(rows, H) > 0) {
-                log("  这一屏有 " + countKiriUnk(rows, H) + " 行気力读不出 → 重抓一帧再读一次");
-                sleep(120);                                         /* 换个时间点抓，躲开动画最花的那一瞬 */
+            /* 判定只认気力数字。有行读不出时不是参数问题，而是那一帧不干净：
+               换个时间点重抓重读，最多读 3 帧，再把三帧里每一行「读得最全」的那次合起来用。 */
+            for (int retry = 1; retry <= 2 && countKiriUnk(rows, H) > 0; retry++) {
+                log("  这一屏有 " + countKiriUnk(rows, H) + " 行気力读不出 → 重抓一帧再读（第 " + (retry + 1) + " 次读）");
+                sleep(120 + retry * 80);                            /* 换个时间点抓，躲开动画最花的那一瞬 */
                 Bitmap f2 = core.snapshot();
-                if (f2 != null) {
-                    List<IreiCore.Row> again = Irei.scan(f2);
-                    f2.recycle();
-                    if (again.size() == rows.size()) rows = again;   /* 行数不一样就不换，免得错位 */
-                }
+                if (f2 == null) continue;
+                List<IreiCore.Row> again = Irei.scan(f2);
+                f2.recycle();
+                if (again.size() == rows.size()) rows = mergeRows(rows, again);   /* 行数不一样就不合，免得错位 */
             }
             String show = Irei.show(rows);
             log("  第 " + screenNo + " 屏（" + rows.size() + " 行）：" + show);
@@ -639,29 +673,20 @@ public final class Flower {
                 /* 只点「整行完整露出来」的：贴顶、以及最下面被裁掉的那一行都只读不点，
                    等它滑到中间再点（真机上点底部那行的「決定」经常没反应，会把好刀当成"点不动"丢掉） */
                 if (decY < 0.22 * H || decY > 0.86 * H) { sEdge++; continue; }
-                if (r.kiri < 0) {                                        /* 気力数字读不出：看条，条满就当它已经刷够了，条短就照挑 */
-                    /* 条只有两种状态是可信的：①整根都是粉 = 満（気力 100）→ 这振不用刷，跳过；
-                       ②明显没满 → 挑它。至于「差一点点」的百分比，条只准到 ±1~2%，不拿它当精确值，
-                       所以估出来的数统一往低了按 3 个点，保证它落在设定值下面、这振一定被挑走，不漏。 */
-                    int pct = r.barPct;
-                    if (pct >= 100) {
+                if (r.kiri < 0) {                                        /* 気力只看数字：三帧都没读全时，能定出区间就按区间判，定不出才跳过 */
+                    if (r.kiriHi >= 0 && KR > 0 && r.kiriHi < KR) {
+                        /* 数字只认出几位，但把没认出的位填满也到不了设定值 —— 这是确定的结论，不是猜 */
+                        log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力只认出「" + r.raw + "」，"
+                                + "不管缺的那位补几都最多 " + r.kiriHi + "，肯定没到 " + KR + " → 挑它");
+                        r.kiri = r.kiriHi;
+                    } else {
                         sKiriUnk++;
-                        log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力数字读不出（raw=" + r.raw
-                                + "），但気力条整根都是粉、满了 → 已经刷够，跳过这振");
+                        log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力三帧都没读全（raw=" + r.raw
+                                + "，区间 " + (r.kiriHi < 0 ? "定不出" : r.kiriLo + "~" + r.kiriHi)
+                                + "，条参考值 " + (r.barPct < 0 ? "看不全" : r.barPct + "%")
+                                + "）→ 跳过这振（判定只认数字，不猜）");
                         continue;
                     }
-                    if (KR > 0 && pct >= KR) {
-                        sKiriUnk++;
-                        log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力数字读不出（raw=" + r.raw
-                                + "），但気力条填了 " + pct + "%、已经到（或过了）设定值 " + KR + " → 跳过这振");
-                        continue;
-                    }
-                    r.kiri = pct >= 0 ? Math.max(0, pct - 3) : 0;
-                    r.kiriFromBar = true;
-                    log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力数字读不出（raw=" + r.raw + " 距离 "
-                            + r.kiriBest + " 领先 " + r.kiriLead + "），条 "
-                            + (pct < 0 ? "也看不全" : "只填了 " + pct + "%") + " → 往低了按 " + r.kiri
-                            + " 处理，照样挑它（宁可多刷一轮，不漏）");
                 }
                 /* 左侧竖排标签只用来“说明这振在哪支部队”，挑不挑得动看按钮：
                    标签是别的部队但「決定」是红的（那支部队遠征已结束、待机）→ 照样可以挑；
@@ -705,6 +730,7 @@ public final class Flower {
                         + "按钮红的；距离 " + r.kiriBest + " 领先 " + r.kiriLead + "）");
                 break;
             }
+            kiriUnkTotal += sKiriUnk;
             log("  本屏筛掉：等级不足 " + sLv + " 行、等级读不出 " + sLvUnk + " 行、気力已达标 " + sKr
                     + " 行、按钮灰 " + sGray + " 行、判不准 " + sNotSure + " 行、贴边等滑动 " + sEdge
                     + " 行、気力读不出 " + sKiriUnk + " 行（门槛：Lv ≥ " + LV + "、気力 < " + KR + "）");
@@ -766,6 +792,25 @@ public final class Flower {
         }
         lastScanNote = "滑了 20 屏还没找到满足刷花条件的刀（" + progress() + "）";
         return -1;
+    }
+
+    /** 把名单滑回顶部：往下拖（内容往下走），拖到画面不再变化就认为到顶 */
+    private static void scrollToTop(VdCore core) {
+        for (int i = 0; i < 12; i++) {
+            Bitmap pre = core.snapshot();
+            core.scrollDrag((int) Math.round(0.45 * sw), (int) Math.round(0.20 * sh),
+                    (int) Math.round(0.86 * sh), 6, 55, 150);
+            waitStill(core, 1600);
+            Bitmap now = core.snapshot();
+            float diff = (pre != null && now != null) ? Ledger.frameDiff(pre, now) : 100f;
+            if (pre != null) pre.recycle();
+            if (now != null) now.recycle();
+            if (diff < 1.5f) {
+                log("  ↳ 已回到名单顶部（第 " + (i + 1) + " 次上滑画面没动）");
+                return;
+            }
+        }
+        log("  ↳ 上滑 12 次画面都还在动，就按当前这屏继续扫");
     }
 
     /** 名单往下滚一段：分步拖 + 抬手前停住（速度归零，不甩过头、到底也不回弹） */
