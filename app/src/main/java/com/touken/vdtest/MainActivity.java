@@ -3168,9 +3168,9 @@ public class MainActivity extends Activity {
 
         /* 卡：符合疲劳设定值的刀剑自动卸装（二选一单选，放在轮间休息上面） */
         LinearLayout cUneq = subCard();
-        cUneq.addView(cardTitle("符合疲劳设定值的刀剑自动卸装"));
+        cUneq.addView(cardTitle("自动卸装"));
         cUneq.addView(pillEither("是", "否", "flo_uneq", false));
-        cUneq.addView(cardNote("只在刷花里生效：第二轮起、部隊選択页复核队长気力已达标、\n还没开始挑刀之前，把这一振的刀装全卸掉。"));
+        cUneq.addView(cardNote("第二轮起、部隊選択页复核队长気力已达标、\n还没开始挑刀之前，先把这一振的刀装全卸掉。"));
         p.addView(cUneq);
 
         /* 卡：流程（只有这一项，写法跟部队出阵那张「流程」里的同名行一致） */
