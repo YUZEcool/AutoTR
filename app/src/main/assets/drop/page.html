@@ -1,0 +1,176 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:__BG__;font-family:sans-serif;padding:12px 12px 22px;color:__TEXT__}
+#q{width:100%;height:40px;border:0;border-radius:20px;background:__SOFT__;color:__TEXT__;
+font-size:13px;padding:0 16px;outline:none}
+#q::placeholder{color:__SUB__}
+.row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px}
+.cp{position:relative;height:36px;border-radius:18px;background:__SOFT__;color:__SUB__;
+font-size:11.5px;line-height:36px;text-align:center;overflow:hidden;white-space:nowrap}
+.cp b{position:absolute;right:5px;bottom:1px;font-size:8px;font-weight:normal;opacity:.65;line-height:9px}
+.cp.on{background:__PRIM__;color:__ONP__;font-weight:bold}
+.cp.on b{opacity:.75}
+.rmap{color:__TEXT__}
+.meta{display:flex;align-items:flex-end;justify-content:space-between;margin-top:14px}
+.meta .l{font-size:13px;font-weight:bold;color:__TITLE__}
+.meta .r{font-size:10.5px;color:__SUB__;padding-bottom:1px}
+.g{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+.cl{background:__SOFT__;border:1px solid __LINE__;border-radius:8px;padding:7px 4px 8px;
+display:flex;flex-direction:column;align-items:center;min-width:0}
+.cl .i{font-size:7.5px;color:__SUB__;line-height:9px}
+.cl .p{font-size:15px;font-weight:bold;color:__PRI__;letter-spacing:-.4px;margin:7px 0 5px;white-space:nowrap}
+.cl .p span{font-size:9px;font-weight:normal;margin-left:.5px}
+.cl .p.low{color:__WARN__}
+.cl .n{font-size:9.5px;color:__TEXT__;line-height:12px;white-space:nowrap;overflow:hidden}
+.lst{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.cd{background:__SOFT__;border:1px solid __LINE__;border-radius:10px;padding:8px 9px 7px}
+.cd .t{display:flex;align-items:flex-start;justify-content:space-between}
+.cd .mk{font-size:12px;font-weight:bold;color:__TITLE__;white-space:nowrap}
+.cd .mk em{font-size:9.5px;font-weight:normal;font-style:normal;color:__SUB__;margin-right:3px}
+.cd .mp{font-size:9px;color:__TEXT__;margin-top:2px;white-space:nowrap}
+.cd .v{font-size:15px;font-weight:bold;color:__PRI__;letter-spacing:-.4px;text-align:right;white-space:nowrap}
+.cd .v span{font-size:9px;font-weight:normal}
+.cd .v.low{color:__WARN__}
+.cd .s{font-size:8.5px;color:__SUB__;text-align:right;margin-top:1px}
+.cd .s.w{color:__WARN__}
+.cands{margin-top:8px;border:1px solid __LINE__;border-radius:10px;background:__SOFT__;overflow:hidden}
+.cands .ci{padding:10px 12px;font-size:13px;color:__TEXT__;border-top:1px solid __LINE__}
+.cands .ci:first-child{border-top:0}
+.cands .ci em{float:right;font-style:normal;font-size:10px;color:__SUB__}
+.cands .ci.on{color:__PRI__;font-weight:bold}
+.none{color:__SUB__;font-size:12px;line-height:1.7;padding:22px 6px;text-align:center}
+.nd{background:__SOFT__;border:1px dashed __LINE__;border-radius:10px;padding:14px 12px;margin-top:8px;
+text-align:center;color:__SUB__;font-size:11.5px;line-height:1.7}
+.nd b{display:block;color:__WARN__;font-size:13px;margin-bottom:4px}
+</style>
+</head>
+<body>
+<input id="q" placeholder="搜刀名，看它掉哪几张图" autocomplete="off">
+<div id="view"></div>
+<script>
+var DATA = __DATA__;
+var MAPS = [], SW = {}, NAMES = [];
+(function () {
+  for (var k in DATA.maps) { var m = DATA.maps[k]; m.key = k; MAPS.push(m); }
+  MAPS.sort(function (a, b) { return a.era - b.era || a.slot - b.slot; });
+  for (var i = 0; i < MAPS.length; i++) {
+    var m = MAPS[i];
+    for (var j = 0; j < m.drops.length; j++) {
+      var d = m.drops[j];
+      if (!SW[d.n]) { SW[d.n] = []; NAMES.push(d.n); }
+      SW[d.n].push({ key: m.key, era: DATA.eras[m.era - 1], map: m.name,
+        p: d.p, all: d.all, sample: m.sample, status: m.status });
+    }
+  }
+  for (var n in SW) SW[n].sort(function (a, b) { return b.p - a.p; });
+})();
+var curEra = 0, curSlot = 0, mode = 'map';
+function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function pickMap(e, s) {
+  for (var i = 0; i < MAPS.length; i++) if (MAPS[i].era === e && MAPS[i].slot === s) return MAPS[i];
+  return null;
+}
+function viewMap() {
+  mode = 'map';
+  var m = pickMap(curEra + 1, curSlot + 1);
+  var h = '<div class="row">';
+  for (var e = 0; e < 8; e++) {
+    h += '<div class="cp' + (e === curEra ? ' on' : '') + '" data-e="' + e + '">' + DATA.eras[e] +
+      '<b>' + (e + 1) + '</b></div>';
+  }
+  h += '</div><div class="row">';
+  for (var s = 0; s < 4; s++) {
+    var mm = pickMap(curEra + 1, s + 1);
+    h += '<div class="cp rmap' + (s === curSlot ? ' on' : '') + '" data-s="' + s + '">' +
+      (mm ? mm.name : '') + '<b>' + (s + 1) + '</b></div>';
+  }
+  h += '</div>';
+  if (!m) { document.getElementById('view').innerHTML = h + '<div class="none">这张图没有数据</div>'; return; }
+  var live = [];
+  for (var i = 0; i < m.drops.length; i++) if (m.drops[i].p > 0) live.push(m.drops[i]);
+  live.sort(function (a, b) { return b.p - a.p; });
+  h += '<div class="meta"><span class="l">' + m.key + ' ' + m.name + '</span><span class="r">' +
+    live.length + ' 振 · ' + fmt(m.sample) + ' 个战斗点 · 近 30 天</span></div>';
+  if (!live.length) { h += ndBlock(m); } else {
+    h += '<div class="g">';
+    for (var i = 0; i < live.length; i++) {
+      var d = live[i];
+      h += '<div class="cl"><div class="i">' + pad(i + 1) + '</div><div class="p' + (d.p < 0.5 ? ' low' : '') +
+        '">' + d.p.toFixed(2) + '<span>%</span></div><div class="n">' + d.n + '</div></div>';
+    }
+    h += '</div>';
+  }
+  document.getElementById('view').innerHTML = h;
+  wireMap();
+}
+function ndBlock(m) {
+  var z = [];
+  for (var i = 0; i < m.drops.length; i++) if (m.drops[i].p === 0) z.push(m.drops[i].n);
+  return '<div class="nd"><b>暂无数据</b>' + (z.length ? z.join('、') + ' 有这把刀的掉落池<br>但近 30 天没有玩家上报，不给 0%' : '近 30 天没有玩家上报') + '</div>';
+}
+function pad(n) { return n < 10 ? '00' + n : (n < 100 ? '0' + n : '' + n); }
+function wireMap() {
+  var a = document.querySelectorAll('.cp[data-e]');
+  for (var i = 0; i < a.length; i++) a[i].onclick = function () { curEra = +this.getAttribute('data-e'); curSlot = 0; viewMap(); };
+  var b = document.querySelectorAll('.cp[data-s]');
+  for (var i = 0; i < b.length; i++) b[i].onclick = function () { curSlot = +this.getAttribute('data-s'); viewMap(); };
+}
+function viewSearch(q) {
+  mode = 'search';
+  var ql = q.toLowerCase(), hit = [];
+  for (var i = 0; i < NAMES.length; i++) if (NAMES[i].toLowerCase().indexOf(ql) >= 0) hit.push(NAMES[i]);
+  hit.sort(function (a, b) { return SW[b].length - SW[a].length; });
+  var exact = SW[q] ? q : null;
+  var h = '';
+  if (!exact && hit.length) {
+    h += '<div class="cands">';
+    for (var i = 0; i < hit.length && i < 8; i++) {
+      h += '<div class="ci' + (i === 0 ? ' on' : '') + '" data-n="' + hit[i] + '">' + hit[i] +
+        '<em>' + SW[hit[i]].length + ' 张图</em></div>';
+    }
+    h += '</div>';
+    document.getElementById('view').innerHTML = h + '<div class="none">点上面的一条，看这把刀掉哪几张图</div>';
+    var c = document.querySelectorAll('.ci');
+    for (var i = 0; i < c.length; i++) c[i].onclick = function () {
+      document.getElementById('q').value = this.getAttribute('data-n'); viewSearch(this.getAttribute('data-n'));
+    };
+    return;
+  }
+  if (!exact) { document.getElementById('view').innerHTML = '<div class="none">库里没有这把刀的掉落记录<br>换两个字试试，或者按时代和图查</div>'; return; }
+  var arr = SW[exact], pos = [], zero = [];
+  for (var i = 0; i < arr.length; i++) { if (arr[i].p > 0) pos.push(arr[i]); else zero.push(arr[i]); }
+  h += '<div class="meta"><span class="l">' + exact + '</span><span class="r">' +
+    (pos.length ? '共 ' + pos.length + ' 张图会掉 · 从高到低' : '共 ' + zero.length + ' 张图有掉落池') + '</span></div>';
+  if (pos.length) {
+    h += '<div class="lst">';
+    for (var i = 0; i < pos.length; i++) {
+      var r = pos[i], thin = r.sample < DATA.minSample;
+      h += '<div class="cd"><div class="t"><div><div class="mk"><em>' + r.key + '</em>' + r.map + '</div>' +
+        '<div class="mp">' + r.era + '</div></div><div><div class="v' + (r.p < 0.5 ? ' low' : '') + '">' +
+        r.p.toFixed(2) + '<span>%</span></div><div class="s' + (thin ? ' w' : '') + '">' +
+        (thin ? '样本少 ' + fmt(r.sample) + ' 点' : fmt(r.sample) + ' 个战斗点') + '</div></div></div></div>';
+    }
+    h += '</div>';
+  }
+  if (zero.length) {
+    var zt = [];
+    for (var i = 0; i < zero.length; i++) zt.push(zero[i].key + ' ' + zero[i].map);
+    h += '<div class="nd"><b>暂无数据</b>' + zt.join('、') +
+      ' 有掉落池<br>但近 30 天没有玩家上报，不给 0%</div>';
+  }
+  document.getElementById('view').innerHTML = h;
+}
+document.getElementById('q').oninput = function () {
+  var v = this.value.trim();
+  if (!v) { viewMap(); return; }
+  viewSearch(v);
+};
+viewMap();
+</script>
+</body>
+</html>

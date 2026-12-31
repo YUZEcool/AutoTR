@@ -6090,6 +6090,7 @@ public class MainActivity extends Activity {
     /* ======================= 刀帐一览：自有页面（全部读安装包内置资源，不联网） ======================= */
 
     private boolean guideIsSword = false;
+    private boolean guideIsDrop = false;   /* 掉率统计：同样是纯内置页 */
     private TextView guideRefreshTv = null;   /* 只在网页/课表页显示，刀帐一览不需要刷新 */
     private volatile boolean swordBusy = false;
     /** 每项：{番号, 名称, 刀种, 缩略图地址, 八项数值(用|分隔)} */
@@ -6151,6 +6152,7 @@ public class MainActivity extends Activity {
         if (guideOverlay == null) buildGuideOverlay();
         if (guideOverlay == null) { toast("资料页没建起来"); return; }
         guideIsSword = true;
+        guideIsDrop = false;
         guideIsSchedule = false;
         guideCurUrl = "";
         guideCurTitle = "刀帐一览（更新日期：" + swordUpdatedDate() + "）";
@@ -6294,6 +6296,99 @@ public class MainActivity extends Activity {
             + "for(var k=0;k<sgs.length;k++){(function(el){el.onclick=function(){"
             + "for(var j=0;j<sgs.length;j++)sgs[j].classList.remove('on');el.classList.add('on');W=el.getAttribute('data-w');f();};})(sgs[k]);}"
             + "</script></body></html>";
+    }
+
+
+    /* ======================= 掉率统计：自有页面（数据随安装包下发，不联网） ======================= */
+
+    /** 掉率库的更新日期：读内置 drop/updated.txt；文件缺失时退回安装时间，保证标题不空 */
+    private String dropUpdatedDate() {
+        String d = "";
+        try {
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(getAssets().open("drop/updated.txt"), "UTF-8"));
+            String line = r.readLine();
+            r.close();
+            if (line != null) d = line.trim();
+        } catch (Throwable ignored) {}
+        if (d.length() >= 8) return d;
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager()
+                    .getPackageInfo(getPackageName(), 0);
+            return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    .format(new java.util.Date(pi.lastUpdateTime));
+        } catch (Throwable t) {
+            return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                    .format(new java.util.Date());
+        }
+    }
+
+    private static String assetText(android.content.res.AssetManager am, String name) {
+        java.io.InputStream in = null;
+        try {
+            in = am.open(name);
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            return new String(bo.toByteArray(), "UTF-8");
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            try { if (in != null) in.close(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** 打开掉率统计（和刀帐一览同一套外壳：标题带更新日期、纯内置、不联网） */
+    private void openDropStats() {
+        if (guideOverlay == null) buildGuideOverlay();
+        if (guideOverlay == null) { toast("资料页没建起来"); return; }
+        guideIsSword = false;
+        guideIsDrop = true;
+        guideIsSchedule = false;
+        guideCurUrl = "";
+        guideCurTitle = "掉率统计（更新日期：" + dropUpdatedDate() + "）";
+        if (guideTitleTv != null) {
+            guideTitleTv.setText(guideCurTitle);
+            guideTitleTv.setTextSize(12);   /* 带日期后缩一号，跟刀帐一览一致 */
+        }
+        if (guideMoreTv != null) guideMoreTv.setVisibility(View.GONE);
+        if (guideRefreshTv != null) guideRefreshTv.setVisibility(View.GONE);   /* 纯内置，没有可刷的东西 */
+        guideOverlay.setVisibility(View.VISIBLE);
+        if (navBarView != null) navBarView.setVisibility(View.GONE);
+        guideForceDark(WebSettings.FORCE_DARK_OFF);   /* 自己的页面自带配色，不让网页夜间化改色 */
+        showDropHtml();
+    }
+
+    /** 把内置库塞进页面模板后交给 WebView：颜色全部取自当前主题色板 */
+    private void showDropHtml() {
+        if (guideWeb == null) return;
+        String tpl = assetText(getAssets(), "drop/page.html");
+        String json = assetText(getAssets(), "drop/stats.json");
+        if (tpl == null || json == null) {
+            guideWeb.loadDataWithBaseURL(null, "<html><body style='background:#161314;color:#A2969B;"
+                    + "font:14px/1.7 sans-serif;padding:28px'>掉率数据没打进安装包</body></html>",
+                    "text/html", "UTF-8", null);
+            return;
+        }
+        String html = tpl
+                .replace("__BG__", hex(C_BG))
+                .replace("__SOFT__", hex(Theme.soft))
+                .replace("__LINE__", hex(Theme.line))
+                .replace("__TITLE__", hex(Theme.title))
+                .replace("__TEXT__", hex(Theme.text))
+                .replace("__SUB__", hex(Theme.sub))
+                .replace("__PRIM__", hex(Theme.primary))
+                .replace("__ONP__", hex(Theme.onPrimary))
+                .replace("__PRI__", hex(Theme.primaryD))
+                .replace("__WARN__", hex(Theme.warn))
+                .replace("__DATA__", json);
+        try {
+            guideWeb.getSettings().setAllowFileAccess(true);
+            guideWeb.setBackgroundColor(C_BG);
+        } catch (Throwable ignored) {}
+        try { guideWeb.clearHistory(); } catch (Throwable ignored) {}
+        guideWeb.loadDataWithBaseURL("https://dropstats.local/", html, "text/html", "UTF-8", null);
     }
 
     private String esc(String s) {
@@ -6474,8 +6569,8 @@ public class MainActivity extends Activity {
         c2.addView(subTitle("资料分类"));
         String[][] q = {
                 {"刀帐一览", "番号 · 分类", "刀剑乱舞:刀帐"},
-                {"合战场地图", "资源 · 掉刀 · 回想", "刀剑乱舞/合战场"},
-                {"活动攻略", "本期与历次活动", "刀剑乱舞/活动"}
+                {"掉率统计", "哪张图掉什么 · 掉多少", ""},
+                {"合战场地图", "资源 · 掉刀 · 回想", "刀剑乱舞/合战场"}
         };
         int qn = q.length;
         for (int r = 0; r < (qn + 1) / 2; r++) {
@@ -6531,6 +6626,8 @@ public class MainActivity extends Activity {
                 final String page = q[idx][2];
                 if (idx == 0) {
                     box.setOnClickListener(v -> openSwordList());   /* 刀帐一览走自有页面 */
+                } else if (idx == 1) {
+                    box.setOnClickListener(v -> openDropStats());   /* 掉率统计也走自有页面 */
                 } else {
                     box.setOnClickListener(v -> openGuide(GUIDE_VIEW + Uri.encode(page), q[idx][0]));
                 }
@@ -6687,6 +6784,12 @@ public class MainActivity extends Activity {
                 fetchKeihyo(true);          /* 课表页的刷新 = 重新抓一次官方月表 */
                 return;
             }
+            if (guideIsDrop) {
+                /* 掉率数据随安装包下发，App 不联网抓：这里只重画一次页面 */
+                showDropHtml();
+                toast("掉率数据随版本下发，装新版才会更新");
+                return;
+            }
             if (guideIsSword) {
                 /* 刀帐全内置：刷新 = 重读内置名单、重绘页面、清掉缓存副本，不联网 */
                 swordEntries.clear();
@@ -6825,6 +6928,7 @@ public class MainActivity extends Activity {
         }
         guideIsSchedule = false;
         guideIsSword = false;
+        guideIsDrop = false;
         if (guideMoreTv != null) guideMoreTv.setVisibility(View.VISIBLE);
         if (guideRefreshTv != null) guideRefreshTv.setVisibility(View.VISIBLE);
         guideCurUrl = url;
