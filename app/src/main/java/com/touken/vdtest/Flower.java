@@ -659,8 +659,7 @@ public final class Flower {
                 log("  ↳ 本屏底部出现等级不够的刀（Lv < " + LV + "）→ 再滑一屏确认，若也挑不到就结束刷花");
             }
             if (picked > 0) {
-                int decY2 = picked - (int) Math.round(DEC_OFF_Y * H / 1280f);
-                tap(core, (int) Math.round(0.8636 * W), decY2);   /* 2394/2772 = 0.8636 */
+                tapDecide(core, picked, W, H);
                 sleep(400);
                 return screenNo;
             }
@@ -709,6 +708,82 @@ public final class Flower {
         }
         lastScanNote = "滑了 20 屏还没找到满足刷花条件的刀（" + progress() + "）";
         return -1;
+    }
+
+    /**
+     * 点这一行的「決定」：在右侧按钮那一竖条里找红色按钮块，点这块的中心。
+     * 不按行高去推算 y —— 真机上贴边/被裁的行锚点会偏几十像素，推出来的点会落到两颗按钮中间的空隙上，
+     * 表现为「点了没反应」，好刀就被当成点不动丢掉了。
+     * 只认离本行应有位置 ±50px 以内、且够高的红块，宁可报可疑也不去点隔壁那一振。
+     */
+    private static void tapDecide(VdCore core, int rowY, int W, int H) {
+        double want = rowY - DEC_OFF_Y * H / 1280.0;          /* 按钮中心应有位置 */
+        int dx0 = (int) Math.round(2348.0 / 2772 * W), dx1 = (int) Math.round(2442.0 / 2772 * W);
+        Bitmap f = core.snapshot();
+        if (f != null && dx1 - dx0 > 20) {
+            int w = dx1 - dx0;
+            int[] col = new int[w * H];
+            try {
+                f.getPixels(col, 0, w, dx0, 0, w, H);
+                int bestTop = -1, bestBot = -1;
+                double bestD = 1e9;
+                long bx0 = 0, bxn = 0;
+                long sx = 0, sn = 0, st = -1;
+                for (int y = 0; y <= H; y++) {
+                    int n = 0;
+                    long lx = 0;
+                    if (y < H) {
+                        for (int x = 0; x < w; x++) {
+                            int p = col[y * w + x];
+                            int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                            if (rr > 140 && gg < 95 && bb < 95) {
+                                n++;
+                                lx += x;
+                            }
+                        }
+                    }
+                    boolean on = n >= 40;
+                    if (on) {
+                        if (st < 0) {
+                            st = y;
+                            sx = 0;
+                            sn = 0;
+                        }
+                        sx += lx;
+                        sn += n;
+                    } else if (st >= 0) {
+                        int top = (int) st, bot = y - 1;
+                        if (bot - top >= 60 && sn > 0) {          /* 够高的才算一颗完整按钮 */
+                            double d = Math.abs((top + bot) / 2.0 - want);
+                            if (d < bestD) {
+                                bestD = d;
+                                bestTop = top;
+                                bestBot = bot;
+                                bx0 = sx;
+                                bxn = sn;
+                            }
+                        }
+                        st = -1;
+                    }
+                }
+                f.recycle();
+                if (bestTop >= 0 && bxn > 0 && bestD <= 50) {
+                    int cx = dx0 + (int) (bx0 / bxn), cy = (bestTop + bestBot) / 2;
+                    if (bestD > 20) log("  ↳ 「決定」位置比推算的偏了 " + (int) bestD + "px → 按红块中心点 ("
+                            + cx + "," + cy + ")");
+                    tap(core, cx, cy);
+                    return;
+                }
+                if (bestTop >= 0)
+                    log("  ↳ 附近红块离本行太远（偏 " + (int) bestD + "px）→ 不赌，退回按行高推算");
+            } catch (Throwable t) {
+                try { f.recycle(); } catch (Throwable ig) { }
+            }
+        } else if (f != null) {
+            f.recycle();
+        }
+        int decY2 = rowY - (int) Math.round(DEC_OFF_Y * H / 1280f);
+        tap(core, (int) Math.round(0.8636 * W), decY2);
     }
 
     /** 「目録 → 本丸」要用的小模板（面板里那颗绿色「本丸」格），由 Pilot 传进来一次即可 */
