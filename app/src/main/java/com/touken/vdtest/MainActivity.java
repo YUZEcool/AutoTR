@@ -3040,8 +3040,10 @@ public class MainActivity extends Activity {
                     p.addView(subNote("派遣远征、安排内番、到点收回与再派。参数（队伍、目的地、时长）等你定。"));
                     {
                         LinearLayout nbCard = subCard();
-                        nbCard.addView(settingToggle("内番结束后自动续番", KEY_INNER_KEEP, true,
-                                "登录本丸、回本丸时内番刚好结束，会先放「内番終了」→「内番終了報告」两屏"
+                        nbCard.addView(settingToggle("内番结束后自动续番 · 全局", KEY_INNER_KEEP, true,
+                                "这是全局开关，不参与「远征内番」这个任务的流程，放这里只是方便找；"
+                                        + "唤醒、部队出阵、一振刷花都按它走。\n"
+                                        + "登录本丸、回本丸时内番刚好结束，会先放「内番終了」→「内番終了報告」两屏"
                                         + "（点屏幕最下方就能跳过），最后停在一个确认框"
                                         + "「同じ当番で続けて内番を開始しますか？」，那个框不按按钮就会一直卡在本丸外。\n"
                                         + "开（默认）＝点「はい」：接着用同一批刀续番，还是那份肥料；"
