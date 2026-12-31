@@ -301,6 +301,9 @@ public class Pilot {
     /** 本丸模板（start 时从模板表里挑出来）：flagWatch 里认到本丸就立刻退出「地图连采」 */
     static List<Matcher.Tpl> HOME_TPL = new ArrayList<>();
     static int flagOffFrame = 0;      /* 旗子坐标连续落在画面外的帧数 */
+    /** 内番续番确认框点哪颗：false=いいえ（不续番，默认） true=はい（接着派同一批） */
+    static boolean INNER_KEEP = false;
+    static long innerLogAt = 0;
     static long mapWatchSince = 0;    /* 连当「全屏地图」的起点，超过 30 秒就放弃 */
     /** 旗子连续「在路上」的起始时间：久了就说明画面不在大地图上，回去重新认页面 */
     static long flagOnRoadSince = 0;
@@ -465,6 +468,7 @@ public class Pilot {
            出陣段按用户口径固定死：過去 → 时代第一张 → 地図第一张（1-1）→ 部隊選択，
            部队、刀种、极化、刀装、等级、気力、刷几把刀 全部走刷花自己的参数，不跟「部队出阵」共用。 */
         android.content.SharedPreferences fsp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
+        INNER_KEEP = gb(fsp, "inner_keep", false);
         Flower.ON = gb(fsp, "chk_8", false);
         if (Flower.ON) {
             Flower.TEAM = Math.max(0, Math.min(4, gi(fsp, "flo_team", 0)));
@@ -1103,6 +1107,28 @@ public class Pilot {
                    这一框盖在行軍页上，行軍按钮还在画面右下能认出来，旧逻辑会一直去点行軍（被弹窗吞掉），
                    90 秒后按「回本丸超时」停机。所以先专门认这框，认出就点「はい」。
                    放在 skipDialog 之前：这一框点「点屏幕最下方」没用（最下方在弹窗外，会被挡住）。 */
+                /* 内番续番确认框：登录本丸/回本丸时，如果内番刚好结束，会先放「内番終了」→「内番終了報告」两屏
+                   （这两屏点屏幕最下方就能过），最后停在这个弹窗——
+                   「同じ当番で続けて内番を開始しますか？」＋いいえ/はい，是全屏弹窗里唯一必须按下按钮的一步，
+                   不点就永远卡在本丸外，进不了主界面。 */
+                int nb = innerDialog(f);
+                if (nb != 0) {
+                    long nowNb = System.currentTimeMillis();
+                    boolean tapYes = INNER_KEEP;
+                    int bx = (int) Math.round((tapYes ? 0.5863 : 0.4149) * core.curWidth());
+                    int by = (int) Math.round(0.8750 * core.curHeight());
+                    core.tapAt(bx, by);
+                    if (nowNb - innerLogAt > 1200) {
+                        innerLogAt = nowNb;
+                        dt(cb, "  ↳ 认出内番续番确认框（同じ当番で続けて内番を開始しますか？）→ 点「"
+                                + (tapYes ? "はい」续番" : "いいえ」不续番，刀直接空出来")
+                                + " (" + bx + "," + by + ")"
+                                + (tapYes ? "" : "；要改成续番去「设置 → 运行 → 内番结束后自动续番」"));
+                    }
+                    f.recycle();
+                    sleep(900);
+                    continue;
+                }
                 if (homing && !HOME_OK.isEmpty()) {
                     Matcher.Hit hc = pick(Matcher.allIn(f, HOME_OK, S, 0.36, 0.14, 0.64, 0.34), "帰城确认");
                     if (hc != null && hc.score >= TH) {
@@ -1376,7 +1402,10 @@ public class Pilot {
                         dt(cb, "  ↳ 兜底点击 (" + ux + "," + uy + ")");
                         core.tapAt(ux, uy);
                     } else {
-                        core.tapAt(core.curWidth() / 2, core.curHeight() / 2);
+                        /* 认不出的静态画面（内番終了、内番終了報告这类的动画收尾）：
+                           用户口径是「点屏幕最下方就能跳过」，所以点最下方而不是正中 */
+                        core.tapAt((int) Math.round(core.curWidth() * 0.5),
+                                (int) Math.round(core.curHeight() * 0.95));
                     }
                     sleep(700);
                     continue;
@@ -2178,6 +2207,62 @@ public class Pilot {
      * 拿它判会数错、还会晚一步，所以小地图那套整套删掉，不参与任何判定。
      * 找不到旗子、旗子在路上、节点认不出，都只留日志不计点。
      */
+    /**
+     * 内番续番确认框识别：0=不是这框，1=是（默认点いいえ），2=是（也可点はい）。
+     * 不讲模板，直接数三块像素（都在画面偏下那一排）：右边绿色「はい」、左边深灰「いいえ」、
+     * 两颗中间那条米白底。内番那两屏演出（藍色卷轴「内番終了」、半透明「内番終了報告」）
+     * 这两块都是 0，所以不会误判。
+     */
+    private static int innerDialog(Bitmap f) {
+        if (f == null) return 0;
+        int w = f.getWidth(), h = f.getHeight();
+        if (w < 320 || h < 160) return 0;
+        double sx = w / 2772.0, sy = h / 1280.0;
+        int y0 = (int) Math.round(1065 * sy), y1 = (int) Math.round(1175 * sy);
+        int gx0 = (int) Math.round(1445 * sx), gx1 = (int) Math.round(1810 * sx);
+        int dx0 = (int) Math.round(975 * sx), dx1 = (int) Math.round(1325 * sx);
+        int bx0 = (int) Math.round(1340 * sx), bx1 = (int) Math.round(1440 * sx);
+        if (y1 <= y0 || gx1 <= gx0 || dx1 <= dx0 || bx1 <= bx0) return 0;
+        int green = 0, dark = 0, beige = 0;
+        for (int y = y0; y < y1; y += 2) {
+            for (int x = gx0; x < gx1; x += 2) {
+                int p = f.getPixel(x, y);
+                int r = (p >> 16) & 0xff, g = (p >> 8) & 0xff, b = p & 0xff;
+                if (g - r > 20 && g - b > 45 && g > 100 && g < 185) green++;
+            }
+            for (int x = dx0; x < dx1; x += 2) {
+                int p = f.getPixel(x, y);
+                int r = (p >> 16) & 0xff, g = (p >> 8) & 0xff, b = p & 0xff;
+                if (Math.max(Math.max(r, g), b) < 105) dark++;
+            }
+            for (int x = bx0; x < bx1; x += 2) {
+                int p = f.getPixel(x, y);
+                int r = (p >> 16) & 0xff, g = (p >> 8) & 0xff, b = p & 0xff;
+                if (Math.abs(r - 233) < 16 && Math.abs(g - 232) < 16 && Math.abs(b - 224) < 18) beige++;
+            }
+        }
+        /* 第四道：两颗按钮正上方那一大条几乎是纯白/米白（弹窗面板），
+           地图、战斗、部隊選択这些页面这条都是深色画，防止别处一颗绿按钮被误认成这框 */
+        int by0 = (int) Math.round(950 * sy), by1 = (int) Math.round(1030 * sy);
+        int bandX0 = (int) Math.round(400 * sx), bandX1 = (int) Math.round(2300 * sx);
+        int lightN = 0, lightAll = 0;
+        for (int y = by0; y < by1; y += 4) {
+            for (int x = bandX0; x < bandX1; x += 4) {
+                int p = f.getPixel(x, y);
+                int r = (p >> 16) & 0xff, g = (p >> 8) & 0xff, b = p & 0xff;
+                lightAll++;
+                if (r > 200 && g > 200 && b > 190) lightN++;
+            }
+        }
+        if (lightAll == 0 || lightN / (double) lightAll < 0.85) return 0;
+        double ga = ((gx1 - gx0) / 2.0) * ((y1 - y0) / 2.0);
+        double da = ((dx1 - dx0) / 2.0) * ((y1 - y0) / 2.0);
+        double ba = ((bx1 - bx0) / 2.0) * ((y1 - y0) / 2.0);
+        if (ga <= 0 || da <= 0 || ba <= 0) return 0;
+        if (green / ga >= 0.45 && dark / da >= 0.45 && beige / ba >= 0.35) return 1;
+        return 0;
+    }
+
     private static boolean flagWatch(VdCore core, Bitmap f, Context ctx, Cb cb) {
         if (f == null) return false;
         /* 先认本丸：回到本丸就说明早就离开大地图了，立刻退出「地图连采」交回主流程。
