@@ -3170,7 +3170,7 @@ public class MainActivity extends Activity {
         LinearLayout cUneq = subCard();
         cUneq.addView(cardTitle("自动卸装"));
         cUneq.addView(pillEither("是", "否", "flo_uneq", false));
-        cUneq.addView(cardNote("第二轮起，部队选择页的队长気力已达标，会卸掉其刀装。"));
+        cUneq.addView(cardNote("第二轮起，队长気力达标后，换刀前会先卸掉它的刀装。"));
         p.addView(cUneq);
 
         /* 卡：流程（只有这一项，写法跟部队出阵那张「流程」里的同名行一致） */
