@@ -1093,7 +1093,7 @@ public class Realtime {
         sw.setChecked(spT.getBoolean(key, def));
         sw.setOnCheckedChangeListener((v, on) -> spT.edit().putBoolean(key, on).apply());
         r.addView(sw);
-        r.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
+        /* 开关行只让开关本身可点：整行可点滚动参数页时很容易误触 */
         return r;
     }
 
