@@ -690,53 +690,74 @@ public final class Flower {
         return d;
     }
 
+    /** 「目録 → 本丸」要用的小模板（面板里那颗绿色「本丸」格），由 Pilot 传进来一次即可 */
+    static android.content.Context CTX;
+
+    /** 取「目録本丸」模板；取不到返回 null */
+    private static Matcher.Tpl homeTile() {
+        android.content.Context c = CTX;
+        if (c == null) return null;
+        try {
+            for (Matcher.Tpl t : Matcher.loadAll(c, null)) if ("目録本丸".equals(t.name)) return t;
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
     /**
      * 挑不到刀时的收尾：把画面带回本丸主界面再停。
-     * v0.596 起改成「一路点左上『戻る』」：名单页 → 部隊選択 → 地図 → 本丸 一层层退出去，
-     * 每退一下都拿画面变化确认这一下真吃到了，认出本丸就停。
-     * 原来那套「点右上目録 → 盲点面板里的本丸」不再用：面板开着时那一格实际打在「設定」上，
-     * 三连点只是在开关面板，永远回不去。
+     *
+     * 走的就是游戏里那颗固定按钮：右上「目録」(2676,64) → 面板里「本丸」。
+     * 和以前不同的两点（都是真机上踩过的坑）：
+     *   ① 绝不先点 (2470,62)：那颗在「部隊員入替」这种子页面上不是 ✕，是右上角的「設定」齿轮，
+     *      一点就把设定菜单叫出来，后面几下全打在设定页上，永远回不去；
+     *   ② 面板开了以后不是盲点死坐标，而是拿「目録本丸」小模板在画面里找那颗绿格，
+     *      找到才点它中心（老坐标 2190,345 其实也落在格里，问题是前面那一下先把设定打开了）。
      */
     private static boolean backToHome(VdCore core) {
-        log("  没有能刷的刀 → 先回本丸主界面再停手（一路点左上「戻る」退出名单/部隊選択/地図）");
-        int stuck = 0;
-        for (int i = 0; i < 8; i++) {
+        log("  没有能刷的刀 → 回本丸主界面：点右上「目録」→ 面板里点「本丸」那颗绿格");
+        Matcher.Tpl tile = homeTile();
+        if (tile == null) log("  ↳ 包里没找到「目録本丸」模板 → 这一版只能停在这儿");
+        for (int i = 1; i <= 4; i++) {
             if (Ledger.atHome(core)) {
                 log("  已回到本丸主界面");
                 return true;
             }
-            Page p = page(core);
-            log("  第 " + (i + 1) + " 次归位：当前页 = " + p + " → 点左上「戻る」(270,49)");
-            Bitmap before = core.snapshot();
-            tapRatio(core, EQ_BACK_X, EQ_BACK_Y);
-            sleep(1200);
-            float d = swipeMoved(core, before);
-            if (before != null) before.recycle();
-            log("  ↳ 点「戻る」后画面变化 " + String.format(Locale.US, "%.1f", d) + "%");
-            if (d < 1.5f) {
-                /* 这一下没动：多半是撞上演出/弹窗，先把演出点掉再看下一轮 */
-                stuck++;
-                log("  ↳ 这一下没反应 → 点屏幕最下方把演出/弹窗推掉（第 " + stuck + " 次）");
-                tapRatio(core, 0.5, 0.95);
-                sleep(900);
-                if (page(core) == Page.DIALOG) {
-                    tapRatio(core, 0.5, 0.95);
-                    sleep(900);
-                }
-            } else {
-                stuck = 0;
+            if (tile == null) break;
+            log("  第 " + i + " 次归位：点右上「目録」(2676,64) → 等 1000ms 看面板有没有开");
+            tapRatio(core, MENU_X, MENU_Y);
+            sleep(1000);
+            Bitmap f = core.snapshot();
+            if (f == null) continue;
+            List<Matcher.Hit> hits = Matcher.all(f, java.util.Collections.singletonList(tile), 4);
+            f.recycle();
+            Matcher.Hit best = null;
+            double top = 0;
+            for (Matcher.Hit h : hits) {
+                top = Math.max(top, h.score);
+                if (h.score >= 0.80 && (best == null || h.score > best.score)) best = h;
             }
-            if (stuck >= 3) {
-                log("  ⚠ 连点 3 次「戻る」画面都不动 → 回不去了，就停在这儿（图已存）");
-                shoot(core, "flower_back_home_fail");
-                return false;
+            if (best == null) {
+                log("  ↳ 面板没认出来（「本丸」格最高 " + String.format(Locale.US, "%.3f", top)
+                        + "）→ 再点一次目録");
+                sleep(700);
+                continue;
             }
+            log("  ↳ 认出面板里的「本丸」格 " + String.format(Locale.US, "%.3f", best.score)
+                    + " @" + best.x + "," + best.y + " → 点它中心 (" + best.cx() + "," + best.cy() + ")");
+            core.tapAt(best.cx(), best.cy());
+            sleep(1600);
+            if (Ledger.atHome(core)) {
+                log("  已回到本丸主界面");
+                return true;
+            }
+            log("  ↳ 点了「本丸」还没回主界面 → 再来一轮");
         }
         if (Ledger.atHome(core)) {
             log("  已回到本丸主界面");
             return true;
         }
-        log("  ⚠ 试了 8 次还没回到本丸主界面 → 就停在这儿了（图已存）");
+        log("  ⚠ 试了几次都没回到本丸主界面 → 就停在这儿了（图已存）");
         shoot(core, "flower_back_home_fail");
         return false;
     }

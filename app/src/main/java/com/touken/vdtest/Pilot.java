@@ -397,6 +397,7 @@ public class Pilot {
     }
 
     public static void start(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Cb cb) {
+        Flower.CTX = ctx;   /* 刷花收尾回本丸要用 assets/tpl 里的「目録本丸」小模板 */
         if (running) { dt(cb, "自动驾驶已经在跑了"); return; }
         if (core == null || core.getDisplayId() < 0) { dt(cb, "先建屏再开自动驾驶"); return; }
         VdService.onTaskStarted();   /* 停止任务时交还过屏幕常亮，这里重新接管 */
