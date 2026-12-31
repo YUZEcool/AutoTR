@@ -301,8 +301,8 @@ public class Pilot {
     /** 本丸模板（start 时从模板表里挑出来）：flagWatch 里认到本丸就立刻退出「地图连采」 */
     static List<Matcher.Tpl> HOME_TPL = new ArrayList<>();
     static int flagOffFrame = 0;      /* 旗子坐标连续落在画面外的帧数 */
-    /** 内番续番确认框点哪颗：false=いいえ（不续番，默认） true=はい（接着派同一批） */
-    static boolean INNER_KEEP = false;
+    /** 内番续番确认框点哪颗：true=はい（续番，默认，用户的设定） false=いいえ（不续番，刀直接空出来） */
+    static boolean INNER_KEEP = true;
     static long innerLogAt = 0;
     static long mapWatchSince = 0;    /* 连当「全屏地图」的起点，超过 30 秒就放弃 */
     /** 旗子连续「在路上」的起始时间：久了就说明画面不在大地图上，回去重新认页面 */
@@ -468,7 +468,7 @@ public class Pilot {
            出陣段按用户口径固定死：過去 → 时代第一张 → 地図第一张（1-1）→ 部隊選択，
            部队、刀种、极化、刀装、等级、気力、刷几把刀 全部走刷花自己的参数，不跟「部队出阵」共用。 */
         android.content.SharedPreferences fsp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
-        INNER_KEEP = gb(fsp, "inner_keep", false);
+        INNER_KEEP = gb(fsp, "naiban_yes", true);
         Flower.ON = gb(fsp, "chk_8", false);
         if (Flower.ON) {
             Flower.TEAM = Math.max(0, Math.min(4, gi(fsp, "flo_team", 0)));
@@ -1121,9 +1121,9 @@ public class Pilot {
                     if (nowNb - innerLogAt > 1200) {
                         innerLogAt = nowNb;
                         dt(cb, "  ↳ 认出内番续番确认框（同じ当番で続けて内番を開始しますか？）→ 点「"
-                                + (tapYes ? "はい」续番" : "いいえ」不续番，刀直接空出来")
+                                + (tapYes ? "はい」：接着派同一批刀续番" : "いいえ」：不续番，刀直接空出来")
                                 + " (" + bx + "," + by + ")"
-                                + (tapYes ? "" : "；要改成续番去「设置 → 运行 → 内番结束后自动续番」"));
+                                + (tapYes ? "" : "；想续番去「设置 → 运行 → 内番结束后自动续番」打开"));
                     }
                     f.recycle();
                     sleep(900);

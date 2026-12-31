@@ -162,8 +162,8 @@ public class MainActivity extends Activity {
     public static final String KEY_LAST_CLEAN = "last_clean_ms";
     /** 后台模式：true=允许切后台/息屏继续跑；false=只允许前台，切走或熄屏即停任务 */
     public static final String KEY_BG_MODE = "bg_mode";
-    /** 内番续番：true=点「はい」接着用同一批刀续番；false（默认）=点「いいえ」不续番，刀直接空出来 */
-    public static final String KEY_INNER_KEEP = "inner_keep";
+    /** 内番续番：true（默认）=点「はい」接着用同一批刀续番；false=点「いいえ」不续番，刀直接空出来 */
+    public static final String KEY_INNER_KEEP = "naiban_yes";
     private static final long CLEAN_PERIOD_MS = 7L * 24 * 3600 * 1000;   /* 7 天 */
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -5274,16 +5274,16 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         final SharedPreferences spN = getSharedPreferences(PREF, MODE_PRIVATE);
         final Switch nbSw = themeSwitch();
-        nbSw.setChecked(spN.getBoolean(KEY_INNER_KEEP, false));
+        nbSw.setChecked(spN.getBoolean(KEY_INNER_KEEP, true));
         final Runnable[] refreshNb = new Runnable[1];
-        refreshNb[0] = () -> tvInnerSub.setText(spN.getBoolean(KEY_INNER_KEEP, false)
-                ? "开＝弹窗点「はい」：接着用同一批刀续番（还是那份肥料，刀会一直被占着）"
-                : "关＝弹窗点「いいえ」：不续番，刀直接空出来（默认）");
+        refreshNb[0] = () -> tvInnerSub.setText(spN.getBoolean(KEY_INNER_KEEP, true)
+                ? "开（默认）＝弹窗点「はい」：接着用同一批刀续番，还是那份肥料"
+                : "关＝弹窗点「いいえ」：不续番，刀直接空出来");
         refreshNb[0].run();
         nbSw.setOnCheckedChangeListener((v, on) -> {
             spN.edit().putBoolean(KEY_INNER_KEEP, on).apply();
             refreshNb[0].run();
-            toast(on ? "内番续番：弹窗点「はい」" : "内番续番：弹窗点「いいえ」");
+            toast(on ? "内番续番：弹窗点「はい」（续番）" : "内番续番：弹窗点「いいえ」（不续番）");
         });
         nbRow.addView(nbSw);
         card4.addView(nbRow);
