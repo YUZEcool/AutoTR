@@ -3166,6 +3166,13 @@ public class MainActivity extends Activity {
         cStop.addView(cardNote("好调：50–80；\n绝好调：81–100；\n满花：100"));
         p.addView(cStop);
 
+        /* 卡：符合疲劳设定值的刀剑自动卸装（二选一单选，放在轮间休息上面） */
+        LinearLayout cUneq = subCard();
+        cUneq.addView(cardTitle("符合疲劳设定值的刀剑自动卸装"));
+        cUneq.addView(pillEither("是", "否", "flo_uneq", false));
+        cUneq.addView(cardNote("只在刷花里生效：第二轮起、部隊選択页复核队长気力已达标、\n还没开始挑刀之前，把这一振的刀装全卸掉。"));
+        p.addView(cUneq);
+
         /* 卡：流程（只有这一项，写法跟部队出阵那张「流程」里的同名行一致） */
         LinearLayout cFlow = subCard();
         cFlow.addView(cardTitle("流程"));
@@ -3187,6 +3194,44 @@ public class MainActivity extends Activity {
     }
 
     /** 造一颗胶囊：固定尺寸、单行不换行，字居中 */
+    /** 二选一单选（是 / 否）：点一个另一个自动取消，永远留一个，key 存 true = 是 */
+    private LinearLayout pillEither(final String yesText, final String noText,
+                                    final String key, final boolean defYes) {
+        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        final java.util.List<TextView> pills = new java.util.ArrayList<>();
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(3), 0, dp(2));
+        boolean yes = sp.getBoolean(key, defYes);
+        for (int i = 0; i < 2; i++) {
+            final boolean isYes = i == 0;
+            final TextView pill = new TextView(this);
+            pill.setText(isYes ? yesText : noText);
+            pill.setTextSize(12);
+            pill.setSingleLine(true);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(dp(6), 0, dp(6), 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(28));
+            lp.setMargins(0, 0, dp(6), 0);
+            pill.setLayoutParams(lp);
+            boolean on = (isYes == yes);
+            pill.setSelected(on);
+            paintPill(pill, on);
+            pill.setOnClickListener(v -> {
+                if (pill.isSelected()) return;                 /* 已经选中的那颗不再改，这组必须留一个 */
+                for (TextView t : pills) {
+                    boolean sel = (t == pill);
+                    t.setSelected(sel);
+                    paintPill(t, sel);
+                }
+                sp.edit().putBoolean(key, isYes).apply();
+            });
+            pills.add(pill);
+            row.addView(pill);
+        }
+        return row;
+    }
+
     private TextView makePill(final String name, final String key, final boolean on_by_default,
                               final java.util.List<TextView> pills) {
         final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);

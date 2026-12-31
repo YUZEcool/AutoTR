@@ -33,6 +33,8 @@ public final class Flower {
     public static int REST = 0;      /* flo_rest：轮与轮之间休息秒，刷花自己一份，不跟部队出阵共用 */
     public static boolean TP0 = true, TP1, TP2, TP3, TP4, TP5, TP6, TP7;  /* 短/脇/打/太/大太/槍/薙/剣 */
     public static boolean EQ_UNEQ = true, EQ_EQUIP = false;   /* 刀装 未装備 / 装備 */
+    public static boolean UNEQ = false;   /* flo_uneq：队长気力已达标的这振，挑刀前先把刀装全卸掉 */
+    public static int rounds = 0;         /* 已出陣过几轮：第一轮不卸装，第二轮起才卸 */
     public static boolean POL_INIT = true, POL_KAI = false;   /* 初 / 極 */
 
     /* ===== 运行态 ===== */
@@ -50,6 +52,7 @@ public final class Flower {
     /** Pilot 真点了いざ出陣 之后叫一下：之后这一振不再插手，直到回到部隊選択 */
     public static void markSortied() {
         sortied = true;
+        rounds++;
     }
     static boolean cardUp = false;      /* 刷花卡是不是已经开出来了（只开一次） */   /* 首轮准备做过没有 */
     public static String endReason = null;
@@ -102,6 +105,7 @@ public final class Flower {
 
     /* 装備変更页 */
     private static final double EQ_OMAKASE_X = 1346 / BW, EQ_OMAKASE_Y = 170 / BH;  /* 刀装おまかせ */
+    private static final double EQ_OFF_ALL_X = 1580 / BW, EQ_OFF_ALL_Y = 171 / BH;   /* 全て外す（真机量：x1485~1675 / y140~202） */
     private static final double EQ_BACK_X = 270 / BW, EQ_BACK_Y = 49 / BH;          /* 左上返回 */
 
     /* 判据用的区域与阈值（都按基准分辨率量过） */
@@ -198,6 +202,15 @@ public final class Flower {
             if (done >= COUNT) {
                 endReason = "刷够 " + COUNT + " 把刀 → 收工";
                 return false;
+            }
+            /* 卸装开关：只在第二轮起、队长这振気力已达标、还没开始挑刀之前做 */
+            if (UNEQ && rounds >= 1) {
+                log("自动卸装：这振気力已达标、要换掉了 → 挑刀前先把它的刀装全卸掉");
+                unequipCaptain(core);
+                tr = readTeam(core);
+                log("卸装后回到部隊選択：" + teamDesc(tr));
+            } else if (UNEQ) {
+                log("自动卸装：这一轮是第一轮出陣，按设定不动刀装");
             }
             if (!pick(core)) return false;
             tr = readTeam(core);
@@ -936,6 +949,47 @@ public final class Flower {
             return false;
         }
         return true;
+    }
+
+    /* ================= 自动卸装 ================= */
+
+    /**
+     * 队长这振気力已达标、要换掉了：进「装備変更」点「全て外す」把刀装全卸掉，再回部隊選択。
+     * 只清刀装那几格，馬/守/宝 不管；「全て外す」按下没有确认弹窗。
+     * 这是挂机时的收尾动作，卸不掉不拦流程，只记一行日志，照常去挑下一振。
+     */
+    private static void unequipCaptain(VdCore core) {
+        log("  隊長位点「装備」→「装備変更」→「全て外す」");
+        tapRatio(core, ROW_EQ_X, ROW1_Y);
+        sleep(900);
+        if (!waitPage(core, Page.EQUIP, 6, 400)) {
+            log("  ⚠ 点了「装備」没进「装備変更」页 → 这次不卸装，照常去挑刀");
+            return;
+        }
+        int before = tanCount(grab(core), R_SLOT_EQ);
+        tapRatio(core, EQ_OFF_ALL_X, EQ_OFF_ALL_Y);
+        sleep(900);
+        int after = tanCount(grab(core), R_SLOT_EQ);
+        log("  「全て外す」前第一格 tan=" + before + " → 后 tan=" + after
+                + (after <= 500 ? "（刀装已清空）" : "（还没清空）"));
+        if (after > 500 && before > 500) {
+            log("  ↳ 再点一次「全て外す」");
+            tapRatio(core, EQ_OFF_ALL_X, EQ_OFF_ALL_Y);
+            sleep(900);
+            after = tanCount(grab(core), R_SLOT_EQ);
+            log("  再点后 tan=" + after + (after <= 500 ? "（已清空）" : "（仍没清空，照常去挑刀）"));
+        }
+        tapRatio(core, EQ_BACK_X, EQ_BACK_Y);
+        sleep(900);
+        if (!waitPage(core, Page.TEAM, 8, 400)) {
+            log("  ⚠ 装備変更页点返回后没回部隊選択 → 再点一次左上返回");
+            tapRatio(core, EQ_BACK_X, EQ_BACK_Y);
+            sleep(900);
+            if (waitPage(core, Page.TEAM, 6, 400)) log("  已回到部隊選択");
+            else log("  ⚠ 仍没回部隊選択，交给外层逐页退出");
+        } else {
+            log("  已回到部隊選択");
+        }
     }
 
     /* ================= 读部隊選択页 ================= */

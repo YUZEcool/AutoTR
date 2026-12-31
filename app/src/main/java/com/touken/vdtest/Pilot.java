@@ -477,6 +477,7 @@ public class Pilot {
             Flower.LV = Math.max(1, Math.min(199, gi(fsp, "flo_lv", 5)));
             Flower.KR = Math.max(0, Math.min(100, gi(fsp, "flo_kr", 100)));
             Flower.REST = Math.max(0, Math.min(60, gi(fsp, "flo_rest", 0)));
+            Flower.UNEQ = gb(fsp, "flo_uneq", false);
             Flower.TP0 = gb(fsp, "flo_tp0", true);
             Flower.TP1 = gb(fsp, "flo_tp1", false);
             Flower.TP2 = gb(fsp, "flo_tp2", false);
@@ -490,6 +491,7 @@ public class Pilot {
             Flower.POL_INIT = gb(fsp, "flo_pol_init", true);
             Flower.POL_KAI = gb(fsp, "flo_pol_kai", false);
             Flower.done = 0;
+            Flower.rounds = 0;
             Flower.prepped = false;
             Flower.pickedFirst = false;
             Flower.endReason = null;
