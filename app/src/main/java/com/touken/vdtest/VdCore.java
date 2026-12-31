@@ -1198,6 +1198,55 @@ public class VdCore {
                 + oneLine0(sh("input -d " + displayId + " swipe " + x1 + " " + y1 + " " + x2 + " " + y2 + " " + ms));
     }
 
+    /** motionevent 能不能用：探一次就记下来，避免每次都白试一遍 */
+    private Boolean mvOk = null;
+
+    /**
+     * 名单列表专用的一下滚动：按下 → 分步拖到终点 → 抬手前原地停 dwellMs → 抬手。
+     * 停这一下的目的是让松手速度归零：游戏的列表是 Unity 的惯性滚动，一「甩」就会自己再滑一段，
+     * 滑到列表头尾还会弹性回弹，实际位移就跟要的不一样了，可能跳过整屏行。
+     * 速度归零就没有惯性和回弹，拖了多少就是多少。
+     */
+    public String scrollDrag(int x, int y1, int y2, int steps, int stepMs, int dwellMs) {
+        if (displayId < 0) return "没建屏";
+        if (!Boolean.FALSE.equals(mvOk)) {
+            String r = oneLine0(sh("input -d " + displayId + " motionevent DOWN " + x + " " + y1));
+            if (!badInject(r)) {
+                boolean ok = true;
+                for (int i = 1; i <= steps; i++) {
+                    int y = y1 + (y2 - y1) * i / steps;
+                    String m = oneLine0(sh("input -d " + displayId + " motionevent MOVE " + x + " " + y));
+                    if (badInject(m)) {
+                        ok = false;
+                        oneLine0(sh("input -d " + displayId + " motionevent UP " + x + " " + y));
+                        break;
+                    }
+                    quiet(stepMs);
+                }
+                if (ok) {
+                    quiet(dwellMs);                                     /* 抬手前停住，速度归零 */
+                    String u = oneLine0(sh("input -d " + displayId + " motionevent UP " + x + " " + y2));
+                    ok = !badInject(u);
+                }
+                if (ok) {
+                    if (mvOk == null) {
+                        mvOk = Boolean.TRUE;
+                        L("  motionevent 可用：滚动改成「分步拖 + 抬手前停 " + dwellMs + "ms」");
+                    }
+                    return "motionevent " + steps + " 步，抬手前停 " + dwellMs + "ms";
+                }
+                if (mvOk == null) {
+                    mvOk = Boolean.FALSE;
+                    L("  motionevent 不可用，滚动退回「慢速 swipe」（拉长时长压低松手速度）");
+                }
+            } else if (mvOk == null) {
+                mvOk = Boolean.FALSE;
+                L("  motionevent 不可用，滚动退回「慢速 swipe」（拉长时长压低松手速度）");
+            }
+        }
+        return swipeAt(x, y1, x, y2, 850);   /* 850ms 走一段 → 松手速度约 600px/s，惯性很小 */
+    }
+
     /**
      * 长按拖动：按下 → 原地按住 holdMs → 分 steps 步移到终点 → 抬手。
      * 游戏里的「拖拽换位」要求先按住不放，普通的 swipe 一按下就滑，容易被当成划屏。

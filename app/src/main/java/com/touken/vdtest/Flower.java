@@ -677,9 +677,8 @@ public final class Flower {
                万一某一下略滑过头一点，中间那几行也还在画面里，不会漏刀。 */
             int stepPx = (int) Math.round(3 * 174 * H / 1280f);
             Bitmap pre = core.snapshot();
-            core.swipeAt((int) Math.round(0.45 * W), (int) Math.round(0.86 * H),
-                    (int) Math.round(0.45 * W), (int) Math.round(0.86 * H) - stepPx, 420);
-            sleep(900);
+            scrollBy(core, W, H, stepPx);
+            waitStill(core, 1600);
             Bitmap nowF = core.snapshot();
             float diff = (pre != null && nowF != null) ? Ledger.frameDiff(pre, nowF) : 100f;
             if (pre != null) pre.recycle();
@@ -690,9 +689,8 @@ public final class Flower {
                 /* 这一滑没动：先换长手势再滑一次，仍不动才算到底 */
                 log("  ↳ 这一滑没动 → 换长手势再滑一次，确认是不是到底了");
                 Bitmap pre2 = core.snapshot();
-                core.swipeAt((int) Math.round(0.45 * W), (int) Math.round(0.90 * H),
-                        (int) Math.round(0.45 * W), (int) Math.round(0.42 * H), 700);
-                sleep(900);
+                scrollBy(core, W, H, (int) Math.round(0.48 * H));
+                waitStill(core, 1600);
                 Bitmap now2 = core.snapshot();
                 float diff2 = (pre2 != null && now2 != null) ? Ledger.frameDiff(pre2, now2) : 100f;
                 if (pre2 != null) pre2.recycle();
@@ -708,6 +706,43 @@ public final class Flower {
         }
         lastScanNote = "滑了 20 屏还没找到满足刷花条件的刀（" + progress() + "）";
         return -1;
+    }
+
+    /** 名单往下滚一段：分步拖 + 抬手前停住（速度归零，不甩过头、到底也不回弹） */
+    private static void scrollBy(VdCore core, int W, int H, int px) {
+        int x = (int) Math.round(0.45 * W);
+        int y1 = (int) Math.round(0.86 * H);
+        int y2 = Math.max((int) Math.round(0.16 * H), y1 - px);
+        core.scrollDrag(x, y1, y2, 6, 55, 150);
+    }
+
+    /**
+     * 等画面真的停住再抓帧：连续两帧变化都 < 0.3% 才算稳（滑完那 0.3 秒画面还在自己滑/回弹，
+     * 这时候抓到的行位置跟最终不一致，行距也乱）。稳了立刻返回，最多等 maxMs。
+     */
+    private static void waitStill(VdCore core, int maxMs) {
+        long t0 = System.currentTimeMillis();
+        Bitmap prev = core.snapshot();
+        if (prev == null) {
+            sleep(500);
+            return;
+        }
+        int stable = 0;
+        while (System.currentTimeMillis() - t0 < maxMs) {
+            sleep(120);
+            Bitmap now = core.snapshot();
+            if (now == null) break;
+            float d = Ledger.frameDiff(prev, now);
+            prev.recycle();
+            prev = now;
+            if (d < 0.3f) {
+                stable += 120;
+                if (stable >= 240) break;
+            } else {
+                stable = 0;
+            }
+        }
+        prev.recycle();
     }
 
     /**
