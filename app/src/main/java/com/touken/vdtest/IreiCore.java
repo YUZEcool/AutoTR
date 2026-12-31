@@ -243,7 +243,8 @@ public final class IreiCore {
             if (tc[c] >= 3) { end = c; gap = 0; }
             else if (++gap > 3) break;
         }
-        if (end <= pe) return 100;                                                  /* 后面没有空槽：满 */
+        /* 粉后面几乎没有空槽（几像素只是条的描边和模糊）= 整根都是粉 = 条是满的 */
+        if (end <= pe || end - pe < 5) return 100;
         return (int) Math.round(100.0 * (pe - ps + 1) / (end - ps + 1));
     }
 
