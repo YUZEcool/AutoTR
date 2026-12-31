@@ -6701,23 +6701,6 @@ public class MainActivity extends Activity {
         c.addView(c3);
         c.addView(c2);          /* 常用直达排在「搜索资料」下面，资料分类往后放 */
 
-        /* 最近打开 */
-        LinearLayout c4 = card();
-        c4.addView(subTitle("最近打开"));
-        SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
-        String lastT = sp.getString("last_guide_title", "");
-        String lastU = sp.getString("last_guide_url", "");
-        TextView lt = new TextView(this);
-        lastGuideTv = lt;
-        lt.setTextSize(12);
-        lt.setTextColor(lastT.isEmpty() ? C_SUB : C_TEXT);
-        lt.setText(lastT.isEmpty() ? "还没打开过资料，点上面任意一项开始" : lastT);
-        lt.setPadding(0, dp(6), 0, 0);
-        c4.addView(lt);
-        if (!lastT.isEmpty()) {
-            c4.setOnClickListener(v -> openGuide(lastU, lastT));
-        }
-        c.addView(c4);
 
         return sv;
     }
