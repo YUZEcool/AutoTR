@@ -579,6 +579,7 @@ public final class Flower {
     private static int scanAndDecide(VdCore core) {
         String prev = "";
         int screenNo = 0;
+        boolean lowAtBottomSeen = false;   /* 上一屏底部出现过「等级不够」的刀：再滑一屏确认后就能收工 */
         for (int n = 0; n < 10; n++) {
             screenNo++;
             Bitmap f = core.snapshot();
@@ -639,11 +640,29 @@ public final class Flower {
             log("  本屏筛掉：等级不足 " + sLv + " 行、等级读不出 " + sLvUnk + " 行、気力已达标 " + sKr
                     + " 行、按钮灰 " + sGray + " 行、判不准 " + sNotSure + " 行、贴边等滑动 " + sEdge
                     + " 行、気力读不出 " + sKiriUnk + " 行（门槛：Lv ≥ " + LV + "、気力 < " + KR + "）");
+            /* 名单是按等级从高到低排的：滑着滑着本屏底部开始出现「等级不到门槛」的刀，
+               说明再往下只剩等级不够的了 —— 下一屏要是也挑不到，就可以当成刷花结束条件。 */
+            boolean lowNow = false;
+            for (int i = Math.max(0, rows.size() - 2); i < rows.size(); i++) {
+                IreiCore.Row r = rows.get(i);
+                if (r.lv >= 0 && r.lv < LV) lowNow = true;
+            }
+            if (lowNow) {
+                log("  ↳ 本屏底部出现等级不够的刀（Lv < " + LV + "）→ 再滑一屏确认，若也挑不到就结束刷花");
+            }
             if (picked > 0) {
                 int decY2 = picked - (int) Math.round(DEC_OFF_Y * H / 1280f);
                 tap(core, (int) Math.round(0.8636 * W), decY2);   /* 2394/2772 = 0.8636 */
                 sleep(400);
                 return screenNo;
+            }
+
+            if (lowAtBottomSeen) {
+                /* 上一屏底部已经是「等级不够」的刀，这一屏也挑不到 → 当成刷花结束条件 */
+                lastScanNote = "滑到只剩等级不够的刀（Lv < " + LV + "），没有满足刷花条件的刀（"
+                        + progress() + "）";
+                log("  " + lastScanNote);
+                return -1;
             }
 
             /* 判到底 / 防漏刀：滑完不去比行文字（絞込 之后每行字都一样，一比就误判到底），
@@ -683,6 +702,7 @@ public final class Flower {
                     log("  " + lastScanNote);
                     return -1;
                 }
+                lowAtBottomSeen = lowNow;
                 continue;
             }
             if (shift != Integer.MIN_VALUE && q <= 3.0 && shift > stepPx + (int) Math.round(0.15 * H)) {
@@ -692,6 +712,7 @@ public final class Flower {
                 core.swipeAt((int) Math.round(0.45 * W), (int) Math.round(0.28 * H),
                         (int) Math.round(0.45 * W), (int) Math.round(0.28 * H) + back, 700);
                 sleep(900);
+                lowAtBottomSeen = lowNow;
                 continue;
             }
             if (pre != null) pre.recycle();
@@ -701,8 +722,10 @@ public final class Flower {
                 core.swipeAt((int) Math.round(0.45 * W), (int) Math.round(0.30 * H),
                         (int) Math.round(0.45 * W), (int) Math.round(0.30 * H) + (int) Math.round(2 * 174 * H / 1280f), 600);
                 sleep(900);
+                lowAtBottomSeen = lowNow;
                 continue;
             }
+            lowAtBottomSeen = lowNow;
         }
         lastScanNote = "滑了 10 屏还没找到满足刷花条件的刀（" + progress() + "）";
         return -1;
