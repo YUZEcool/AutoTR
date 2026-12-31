@@ -616,7 +616,23 @@ public final class Flower {
                 /* 只点「整行完整露出来」的：贴顶、以及最下面被裁掉的那一行都只读不点，
                    等它滑到中间再点（真机上点底部那行的「決定」经常没反应，会把好刀当成"点不动"丢掉） */
                 if (decY < 0.22 * H || decY > 0.86 * H) { sEdge++; continue; }
-                if (r.kiri < 0) { sKiriUnk++; continue; }                        /* 気力读不出：跳过这振，不猜 */
+                if (r.kiri < 0) {                                        /* 気力数字读不出：先看気力条，条短就照挑，不白扔 */
+                    int pct = r.barPct;
+                    int lo = Math.max(0, KR - 5);
+                    if (pct >= 0 && pct <= lo) {
+                        r.kiri = pct;                                    /* 用条估出来的百分比顶上，后面的判断和日志都按它走 */
+                        r.kiriFromBar = true;
+                        log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力数字读不出（raw=" + r.raw + "），"
+                                + "但気力条只填了 " + pct + "% → 当作没到 " + KR + "，就拿它");
+                    } else {
+                        sKiriUnk++;
+                        log("  → 第 " + (rows.indexOf(r) + 1) + " 行 気力读不出（raw=" + r.raw + " 距离 "
+                                + r.kiriBest + " 领先 " + r.kiriLead + "），条 "
+                                + (pct < 0 ? "也量不出" : pct + "%（" + (pct > lo ? "接近满，按已达标" : "判不准") + "）")
+                                + " → 跳过这振，不猜");
+                        continue;
+                    }
+                }
                 /* 左侧竖排标签只用来“说明这振在哪支部队”，挑不挑得动看按钮：
                    标签是别的部队但「決定」是红的（那支部队遠征已结束、待机）→ 照样可以挑；
                    「決定」灰 = 那支部队还在遠征/内番（或本部队队长位）→ 跳过 */
@@ -652,7 +668,8 @@ public final class Flower {
                 if (EQ_UNEQ && !EQ_EQUIP && r.filled != 0) continue;    /* 要求未装備 */
                 picked = r.y;
                 lastPickFinger = finger(r);
-                log("  → 选这行：気力 " + r.kiri + "（< " + KR + "）、Lv " + r.lv + "（≥ " + LV + " 达标）、"
+                log("  → 选这行：気力 " + r.kiri + (r.kiriFromBar ? "（条估）" : "")
+                        + "（< " + KR + "）、Lv " + r.lv + "（≥ " + LV + " 达标）、"
                         + (r.filled == 1 ? "已装" : "空")
                         + "（" + (r.teamNo > 0 ? "标签 部隊" + cn(r.teamNo) + " 待机中、" : "标签空、")
                         + "按钮红的；距离 " + r.kiriBest + " 领先 " + r.kiriLead + "）");

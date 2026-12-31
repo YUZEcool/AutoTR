@@ -19,7 +19,8 @@ import java.util.Locale;
  * 字库：这页数字比部隊選択页窄，老字库距离会到 130 以上，所以单独采了本页原生字形
  * （高 24，宽 6~17）。同一套渲染下同字距离为 0、跟次优至少差 65。
  * 判定口径「最优 <= 25 且领先次优 >= 30」，认不准就写 ?，宁可不认也绝不猜。
- * 注意：目前缺数字「2」的字形，含 2 的行会读 ?，由上层跳过。
+ * 兜底：気力那串数字万一读不出（刷花挑刀最怕漏刀），改用右边那根粉色気力条量「填了百分之多少」，
+ * 条满 = 100、条短 = 没到设定值；条也量不准就照样跳过，宁可不认也绝不猜。
  */
 public final class IreiCore {
 
@@ -64,6 +65,13 @@ public final class IreiCore {
     public static final double TAG_DY0 = -100.0 / 1280, TAG_DY1 = -65.0 / 1280;
     public static final int TAG_INK_ON = 60;       /* 这一格里墨迹多到这个数 = 有标签 */
 
+    /* 気力那条数字右边跟着一根粉色横条：条的长度就是気力占多少。数字读不出来的时候，
+       改用「条填了多少」判 —— 条满 = 気力 100，条短 = 没到设定值。
+       基准 2772x1280 实测：条从 x=836 起、满长到 x=1061（226 像素）；気力 82 那一行粉色只到 1021（186 像素，82%）。 */
+    public static final double BAR_X0 = 820.0 / 2772, BAR_X1 = 1085.0 / 2772;
+    public static final double BAR_DY0 = 6.0 / 1280, BAR_DY1 = 28.0 / 1280;
+    public static final int BAR_MIN_W = 40;
+
     public static final int TAN_FILLED = 1500;
     public static final int TAN_EMPTY = 200;
 
@@ -90,8 +98,7 @@ public final class IreiCore {
     };
 
     /** 一行（一把刀）的读数 */
-    public static class Row {
-        public int y;
+    public static class Row {        public int y;
         public int kiri = -1;
         public int lv = -1;
         public int filled = -1;
@@ -102,6 +109,10 @@ public final class IreiCore {
         public String raw = "-";
         public int kiriBest = 999, kiriLead = 0;   /* 気力：最差距离 / 最小领先，日志用 */
         public int lvBest = 999, lvLead = 0;
+        /** 気力条填了多少（百分比）：数字读不出时的兜底判据，-1 = 量不出 */
+        public int barPct = -1;
+        /** 这行的気力是不是「用条估出来」的（日志标明，方便有疑问时回看） */
+        public boolean kiriFromBar;
 
         @Override
         public String toString() {
@@ -199,6 +210,43 @@ public final class IreiCore {
         return ys;
     }
 
+    /* ================= 気力条 ================= */
+
+    /**
+     * 量一根気力条填了多少（百分比）。
+     * 做法：先找粉色（条已经填上的部分）所在的列范围，再从粉色末端往右接灰底色（还没填的槽），
+     * 一路接到槽尾；百分比 = 粉长 / 整槽长。粉后面接不到槽 = 条是满的 = 100。
+     * 量不出（不在画面里、太窄）返回 -1，上层会当「判不准」跳过，绝不猜。
+     */
+    public static int barPct(int[] px, int W, int H, int y) {
+        int x0 = (int) Math.round(BAR_X0 * W), x1 = (int) Math.round(BAR_X1 * W);
+        int y0 = Math.max(0, y + (int) Math.round(BAR_DY0 * H));
+        int y1 = Math.min(H, y + (int) Math.round(BAR_DY1 * H));
+        int bw = x1 - x0, bh = y1 - y0;
+        if (bw < BAR_MIN_W || bh < 6 || y0 < 0 || y1 > H) return -1;
+        int[] pc = new int[bw], tc = new int[bw];
+        for (int r = 0; r < bh; r++) {
+            int base = (y0 + r) * W + x0;
+            for (int c = 0; c < bw; c++) {
+                int p = px[base + c];
+                int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                if (rr > 200 && gg < 130 && bb > 160) pc[c]++;                       /* 粉：填上的 */
+                else if (Math.abs(rr - gg) < 14 && Math.abs(gg - bb) < 14
+                        && rr > 140 && rr < 225) tc[c]++;                            /* 灰：空槽 */
+            }
+        }
+        int ps = -1, pe = -1;
+        for (int c = 0; c < bw; c++) if (pc[c] >= 3) { if (ps < 0) ps = c; pe = c; }
+        if (ps < 0 || pe - ps < 10) return -1;
+        int end = -1, gap = 0;
+        for (int c = pe + 1; c < bw; c++) {
+            if (tc[c] >= 3) { end = c; gap = 0; }
+            else if (++gap > 3) break;
+        }
+        if (end <= pe) return 100;                                                  /* 后面没有空槽：满 */
+        return (int) Math.round(100.0 * (pe - ps + 1) / (end - ps + 1));
+    }
+
     /* ================= 单行 ================= */
 
     public static Row readRow(int[] px, int W, int H, int y) {
@@ -213,6 +261,9 @@ public final class IreiCore {
         r.kiriLead = km[1];
         r.raw = ks;
         r.kiri = parse(ks, 100);
+
+        /* 気力条：数字读不出时用它兜底（条满 = 100，条短 = 没到） */
+        if (r.kiri < 0) r.barPct = barPct(px, W, H, y);
 
         int ly = y + (int) Math.round(LV_DY * H);
         if (ly - scale(BAND_UP, H) >= 0 && ly + scale(BAND_DN, H) <= H) {
