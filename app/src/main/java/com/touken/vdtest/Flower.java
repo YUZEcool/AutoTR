@@ -595,6 +595,17 @@ public final class Flower {
      * 扫名单找第一振可用的：每屏只认「完整可见」的行，滑动时留重叠，
      * 让每一振都有机会落在屏幕中部被看清；连续两屏内容一模一样就算到底。
      */
+    /** 这一屏里有几行的気力数字没读出来（用来决定要不要重抓一帧） */
+    private static int countKiriUnk(List<IreiCore.Row> rows, int H) {
+        int n = 0;
+        for (IreiCore.Row r : rows) {
+            int decY = r.y - (int) Math.round(DEC_OFF_Y * H / 1280f);
+            if (decY < 0.22 * H || decY > 0.86 * H) continue;   /* 贴边那两行本来就不点，不重抓 */
+            if (r.kiri < 0) n++;
+        }
+        return n;
+    }
+
     private static int scanAndDecide(VdCore core) {
         String prev = "";
         int screenNo = 0;
@@ -606,6 +617,18 @@ public final class Flower {
             List<IreiCore.Row> rows = Irei.scan(f);
             int W = f.getWidth(), H = f.getHeight();
             f.recycle();
+            /* 有人的気力数字读不出：多半是这一帧赶上动画/叠字，先重抓一帧再读一次，
+               数字能读出来就用准确值，别急着拿条去估 */
+            if (countKiriUnk(rows, H) > 0) {
+                log("  这一屏有 " + countKiriUnk(rows, H) + " 行気力读不出 → 重抓一帧再读一次");
+                sleep(120);                                         /* 换个时间点抓，躲开动画最花的那一瞬 */
+                Bitmap f2 = core.snapshot();
+                if (f2 != null) {
+                    List<IreiCore.Row> again = Irei.scan(f2);
+                    f2.recycle();
+                    if (again.size() == rows.size()) rows = again;   /* 行数不一样就不换，免得错位 */
+                }
+            }
             String show = Irei.show(rows);
             log("  第 " + screenNo + " 屏（" + rows.size() + " 行）：" + show);
 
@@ -618,7 +641,9 @@ public final class Flower {
                 if (decY < 0.22 * H || decY > 0.86 * H) { sEdge++; continue; }
                 if (r.kiri < 0) {                                        /* 気力数字读不出：先看気力条，条短就照挑，不白扔 */
                     int pct = r.barPct;
-                    int lo = Math.max(0, KR - 5);
+                    /* 条只能量到 ±1~2%：离设定值 2% 以内那一小段分不清「刚好到」还是「就差一点」，
+                       这段不赌，跳过并在日志里写明；明显没满的（比如目标 100、它只 82）一律照挑 */
+                    int lo = Math.max(0, KR - 2);
                     if (pct >= 0 && pct <= lo) {
                         r.kiri = pct;                                    /* 用条估出来的百分比顶上，后面的判断和日志都按它走 */
                         r.kiriFromBar = true;
