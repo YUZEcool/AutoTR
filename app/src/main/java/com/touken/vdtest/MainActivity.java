@@ -3038,6 +3038,16 @@ public class MainActivity extends Activity {
                     break;
             case 4:
                     p.addView(subNote("派遣远征、安排内番、到点收回与再派。参数（队伍、目的地、时长）等你定。"));
+                    {
+                        LinearLayout nbCard = subCard();
+                        nbCard.addView(settingToggle("内番结束后自动续番", KEY_INNER_KEEP, true,
+                                "登录本丸、回本丸时内番刚好结束，会先放「内番終了」→「内番終了報告」两屏"
+                                        + "（点屏幕最下方就能跳过），最后停在一个确认框"
+                                        + "「同じ当番で続けて内番を開始しますか？」，那个框不按按钮就会一直卡在本丸外。\n"
+                                        + "开（默认）＝点「はい」：接着用同一批刀续番，还是那份肥料；"
+                                        + "关＝点「いいえ」：不续番，刀直接空出来。"));
+                        p.addView(nbCard);
+                    }
                     break;
             case 5:
                     p.addView(subNote("一键收取：进任务页点「一括受取」。"));
@@ -5248,54 +5258,6 @@ public class MainActivity extends Activity {
         bgD.setPadding(0, dp(4), 0, 0);
         card4.addView(bgD);
 
-        card4.addView(divider());
-
-        /* 内番续番确认框：登录本丸 / 回本丸时内番刚好结束就会弹
-           「同じ当番で続けて内番を開始しますか？」（いいえ / はい），不按按钮就永远进不了本丸主界面。
-           这是全局设定，刷花、部队出阵、唤醒都走它。 */
-        LinearLayout nbRow = new LinearLayout(this);
-        nbRow.setOrientation(LinearLayout.HORIZONTAL);
-        nbRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout nl = new LinearLayout(this);
-        nl.setOrientation(LinearLayout.VERTICAL);
-        TextView nt = new TextView(this);
-        nt.setText("内番结束后自动续番");
-        nt.setTextSize(15);
-        nt.setTypeface(null, Typeface.BOLD);
-        nt.setTextColor(C_TITLE);
-        final TextView tvInnerSub = new TextView(this);
-        tvInnerSub.setTextSize(11);
-        tvInnerSub.setTextColor(C_SUB);
-        tvInnerSub.setLineSpacing(dp(2), 1f);
-        tvInnerSub.setPadding(0, dp(4), 0, 0);
-        nl.addView(nt);
-        nl.addView(tvInnerSub);
-        nbRow.addView(nl, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        final SharedPreferences spN = getSharedPreferences(PREF, MODE_PRIVATE);
-        final Switch nbSw = themeSwitch();
-        nbSw.setChecked(spN.getBoolean(KEY_INNER_KEEP, true));
-        final Runnable[] refreshNb = new Runnable[1];
-        refreshNb[0] = () -> tvInnerSub.setText(spN.getBoolean(KEY_INNER_KEEP, true)
-                ? "开（默认）＝弹窗点「はい」：接着用同一批刀续番，还是那份肥料"
-                : "关＝弹窗点「いいえ」：不续番，刀直接空出来");
-        refreshNb[0].run();
-        nbSw.setOnCheckedChangeListener((v, on) -> {
-            spN.edit().putBoolean(KEY_INNER_KEEP, on).apply();
-            refreshNb[0].run();
-            toast(on ? "内番续番：弹窗点「はい」（续番）" : "内番续番：弹窗点「いいえ」（不续番）");
-        });
-        nbRow.addView(nbSw);
-        card4.addView(nbRow);
-
-        TextView nbD = new TextView(this);
-        nbD.setText("登录本丸、回本丸时如果内番正好结束，会先放「内番終了」→「内番終了報告」，这两屏点屏幕最下方就能过；"
-                + "最后那个确认框必须按按钮，不然会一直卡在本丸外、进不了主界面。这条对所有任务都生效。");
-        nbD.setTextSize(11);
-        nbD.setTextColor(C_SUB);
-        nbD.setLineSpacing(dp(2), 1f);
-        nbD.setPadding(0, dp(6), 0, 0);
-        card4.addView(nbD);
         c.addView(card4);
 
         TextView g2 = new TextView(this);
