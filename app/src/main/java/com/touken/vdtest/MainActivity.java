@@ -3127,21 +3127,21 @@ public class MainActivity extends Activity {
 
         /* 卡：刀装状态（两项都可勾，全勾=不筛选） */
         LinearLayout cEq = subCard();
-        cEq.addView(cardTitle("刀装状态"));
+        cEq.addView(cardTitle("刀装状态", "（可多选）"));
         cEq.addView(pillGroup(new String[]{"未装备", "已装备"},
                 new String[]{"flo_eq_une", "flo_eq_equip"}, true, 2));
         p.addView(cEq);
 
         /* 卡：极化状态 */
         LinearLayout cPol = subCard();
-        cPol.addView(cardTitle("极化状态"));
+        cPol.addView(cardTitle("极化状态", "（可多选）"));
         cPol.addView(pillGroup(new String[]{"初始刀", "极化刀"},
                 new String[]{"flo_pol_init", "flo_pol_kai"}, true, 2));
         p.addView(cPol);
 
         /* 卡：刀剑种类（刀种，多选；全勾=不筛选） */
         LinearLayout cType = subCard();
-        cType.addView(cardTitle("刀剑种类"));
+        cType.addView(cardTitle("刀剑种类", "（可多选）"));
         cType.addView(pillRows(
                 new String[]{"短刀", "脇差", "打刀", "太刀", "大太刀", "槍", "薙刀", "剣"},
                 new String[]{"flo_tp0", "flo_tp1", "flo_tp2", "flo_tp3",
@@ -3532,6 +3532,22 @@ public class MainActivity extends Activity {
 
     /** 卡片内标题：一律靠左 */
     private TextView cardTitle(String s) {
+        return cardTitle((CharSequence) s);
+    }
+
+    /** 卡片标题 + 紧跟在文字右边的浅色小字提示（例如「（可多选）」） */
+    private TextView cardTitle(CharSequence title, String hint) {
+        android.text.SpannableStringBuilder sb =
+                new android.text.SpannableStringBuilder(title).append(hint);
+        int st = title.length(), en = sb.length();
+        sb.setSpan(new android.text.style.ForegroundColorSpan(C_SUB), st, en,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new android.text.style.RelativeSizeSpan(0.85f), st, en,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return cardTitle((CharSequence) sb);
+    }
+
+    private TextView cardTitle(CharSequence s) {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextSize(13);
