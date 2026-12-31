@@ -531,8 +531,9 @@ public final class Flower {
             int tapped = scanAndDecide(core);
             if (tapped < 0) {
                 /* 名单里挑不到能刷的刀：不在这页干停，先退回本丸主界面，再收工 */
-                backToHome(core);
-                endReason = Flower.lastScanNote + " → 已退回本丸主界面，停止任务";
+                boolean home = backToHome(core);
+                endReason = Flower.lastScanNote
+                        + (home ? " → 已退回本丸主界面，停止任务" : " → 没能退回本丸（卡在 " + page(core) + "），停止任务");
                 return false;
             }
             log("  已点第 " + tapped + " 行的「決定」→ 等回部隊選択");
@@ -661,28 +662,57 @@ public final class Flower {
     }
 
     /**
-     * 挑不到刀时的收尾：点右上「目録」→ 点面板里的「本丸」，回到本丸主界面再停。
-     * 最多试 3 次；退不回去也不硬撑，日志写清楚、存图。
+     * 挑不到刀时的收尾：把画面带回本丸主界面再停。
+     * v0.595 起不再闭眼三连点：先看现在停在哪一页——
+     *   还在「部隊員入替」名单页 → 那颗目録按钮根本不在画面上，先点左上返回退出名单；
+     *   只有画面真的因为点了「目録」而变了，才去点面板里的「本丸」，
+     *   每轮都把「当前页 + 目録点了画面变化多少」写进日志，失败也看得出卡在哪一步。
      */
     private static boolean backToHome(VdCore core) {
-        log("  没有能刷的刀 → 先回本丸主界面再停手（点右上「目録」→「本丸」）");
-        for (int i = 0; i < 3; i++) {
+        log("  没有能刷的刀 → 先回本丸主界面再停手（退出名单 → 点右上「目録」→ 面板里的「本丸」）");
+        for (int i = 0; i < 6; i++) {
             if (Ledger.atHome(core)) {
                 log("  已回到本丸主界面");
                 return true;
             }
-            tapRatio(core, CLOSE_X, CLOSE_Y);      /* 先收掉开着的面板，免得下一步点到面板里 */
-            sleep(700);
+            Page p = page(core);
+            if (p == Page.LIST) {
+                /* 名单页上没有目録：那一拍点目録等于空点，先退出去 */
+                log("  第 " + (i + 1) + " 次归位：停在「部隊員入替」名单页 → 先点左上返回退出名单");
+                tapRatio(core, EQ_BACK_X, EQ_BACK_Y);
+                sleep(1200);
+                if (page(core) == Page.LIST) {
+                    log("  ↳ 一下没退出去 → 再点一次左上返回");
+                    tapRatio(core, EQ_BACK_X, EQ_BACK_Y);
+                    sleep(1200);
+                }
+                continue;
+            }
+            log("  第 " + (i + 1) + " 次归位：当前页 = " + p + " → 先点 ✕ 收面板，再点右上「目録」");
+            Bitmap before = core.snapshot();
+            tapRatio(core, CLOSE_X, CLOSE_Y);
+            sleep(800);
             tapRatio(core, MENU_X, MENU_Y);
-            sleep(900);
+            sleep(1100);
+            Bitmap after = core.snapshot();
+            float d = (before != null && after != null) ? Ledger.frameDiff(before, after) : 100f;
+            if (before != null) before.recycle();
+            if (after != null) after.recycle();
+            log("  ↳ 点「目録」后画面变化 " + String.format(Locale.US, "%.1f", d) + "%");
+            if (d < 3f) {
+                log("  ↳ 画面没动 = 这一页没有目録按钮 → 先退回上一页，下一轮再找目録");
+                tapRatio(core, EQ_BACK_X, EQ_BACK_Y);
+                sleep(1300);
+                continue;
+            }
             tapRatio(core, MENU_HOME_X, MENU_HOME_Y);
-            sleep(1400);
+            sleep(1500);
         }
         if (Ledger.atHome(core)) {
             log("  已回到本丸主界面");
             return true;
         }
-        log("  ⚠ 试了 3 次「目録 → 本丸」还没回到本丸主界面 → 就停在这儿了（图已存）");
+        log("  ⚠ 试了 6 次还没回到本丸主界面 → 就停在这儿了（图已存）");
         shoot(core, "flower_back_home_fail");
         return false;
     }
