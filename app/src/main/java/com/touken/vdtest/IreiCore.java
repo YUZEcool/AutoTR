@@ -258,10 +258,23 @@ public final class IreiCore {
         Row r = new Row();
         r.y = y;
 
+        int kx0 = (int) Math.round(KR_X0 * W), kx1 = (int) Math.round(KR_X1 * W);
+        int ky0 = y - scale(BAND_UP, H), ky1 = y + scale(BAND_DN, H);
         int[] km = new int[2];
-        String ks = readNum(px, W, H,
-                (int) Math.round(KR_X0 * W), (int) Math.round(KR_X1 * W),
-                y - scale(BAND_UP, H), y + scale(BAND_DN, H), km);
+        String ks = readNum(px, W, H, kx0, kx1, ky0, ky1, km);
+        /* 有一位没认出来：这一行的数字偏淡时，阈值 120 会把笔画读断。换 160 / 180 再读两遍，
+           只认「问号更少、位数不变、最差距离没变差」的那次，避免把两个数字粘成一个。 */
+        if (!"-".equals(ks) && ks.indexOf('?') >= 0) {
+            for (int t : new int[]{160, 190, 210}) {
+                int[] km2 = new int[2];
+                String s2 = readNum(px, W, H, kx0, kx1, ky0, ky1, km2, MAX_DIFF, MIN_MARGIN, t);
+                if (!"-".equals(s2) && s2.length() == ks.length()
+                        && countQ(s2) < countQ(ks) && km2[0] <= MAX_DIFF) {
+                    ks = s2;
+                    km = km2;
+                }
+            }
+        }
         r.kiriBest = km[0];
         r.kiriLead = km[1];
         r.raw = ks;
@@ -288,10 +301,23 @@ public final class IreiCore {
 
         int ly = y + (int) Math.round(LV_DY * H);
         if (ly - scale(BAND_UP, H) >= 0 && ly + scale(BAND_DN, H) <= H) {
+            int lx0 = (int) Math.round(LV_X0 * W), lx1 = (int) Math.round(LV_X1 * W);
+            int ly0 = ly - scale(BAND_UP, H), ly1 = ly + scale(BAND_DN, H);
             int[] lm = new int[2];
-            r.lv = parse(readNum(px, W, H,
-                    (int) Math.round(LV_X0 * W), (int) Math.round(LV_X1 * W),
-                    ly - scale(BAND_UP, H), ly + scale(BAND_DN, H), lm, MAX_DIFF_LV, MIN_MARGIN_LV), 199);
+            String ls = readNum(px, W, H, lx0, lx1, ly0, ly1, lm, MAX_DIFF_LV, MIN_MARGIN_LV);
+            /* 同気力：偏淡的行读不出等级时换宽阈值补读，免得把一振好刀当「等级读不出」丢掉 */
+            if (!"-".equals(ls) && ls.indexOf('?') >= 0) {
+                for (int t : new int[]{160, 190, 210}) {
+                    int[] lm2 = new int[2];
+                    String s2 = readNum(px, W, H, lx0, lx1, ly0, ly1, lm2, MAX_DIFF_LV, MIN_MARGIN_LV, t);
+                    if (!"-".equals(s2) && s2.length() == ls.length()
+                            && countQ(s2) < countQ(ls) && lm2[0] <= MAX_DIFF_LV) {
+                        ls = s2;
+                        lm = lm2;
+                    }
+                }
+            }
+            r.lv = parse(ls, 199);
             r.lvBest = lm[0];
             r.lvLead = lm[1];
         }
@@ -402,11 +428,17 @@ public final class IreiCore {
 
     static String readNum(int[] px, int W, int H, int x0, int x1, int y0, int y1, int[] metric,
                           int maxDiff, int minMargin) {
+        return readNum(px, W, H, x0, x1, y0, y1, metric, maxDiff, minMargin, INK);
+    }
+
+    /** 同一段区域换个墨迹阈值重读（faint 的行：数字偏淡偏细，阈值 120 会把笔画读断） */
+    static String readNum(int[] px, int W, int H, int x0, int x1, int y0, int y1, int[] metric,
+                          int maxDiff, int minMargin, int inkT) {
         int w = x1 - x0, h = y1 - y0;
         if (w < 4 || h < 10 || x0 < 0 || y0 < 0 || x1 > W || y1 > H) return "-";
         boolean[][] ink = new boolean[h][w];
         for (int r = 0; r < h; r++) {
-            for (int c = 0; c < w; c++) ink[r][c] = gray(px[(y0 + r) * W + x0 + c]) < INK;
+            for (int c = 0; c < w; c++) ink[r][c] = gray(px[(y0 + r) * W + x0 + c]) < inkT;
         }
         /* 列投影切字：留 2 列空隙当分隔（数字间实测 3~6 列空白） */
         StringBuilder sb = new StringBuilder();
@@ -440,6 +472,12 @@ public final class IreiCore {
             }
         }
         return sb.length() == 0 ? "-" : sb.toString();
+    }
+
+    private static int countQ(String s) {
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) == '?') n++;
+        return n;
     }
 
     private static boolean colHasInk(boolean[][] ink, int c) {
