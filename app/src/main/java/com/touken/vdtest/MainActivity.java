@@ -3040,7 +3040,7 @@ public class MainActivity extends Activity {
                     p.addView(subNote("派遣远征、安排内番、到点收回与再派。参数（队伍、目的地、时长）等你定。"));
                     {
                         LinearLayout nbCard = subCard();
-                        nbCard.addView(settingToggle("内番结束后自动续番", KEY_INNER_KEEP, true,
+                        nbCard.addView(settingToggle("内番结束后自动续番", KEY_INNER_KEEP, true, false,
                                 "登录本丸、回本丸时内番刚好结束，会先放「内番終了」→「内番終了報告」两屏"
                                         + "（点屏幕最下方就能跳过），最后停在一个确认框"
                                         + "「同じ当番で続けて内番を開始しますか？」，那个框不按按钮就会一直卡在本丸外。\n"
@@ -4325,6 +4325,12 @@ public class MainActivity extends Activity {
 
     /** 带开关标题行：标题 + 右侧开关按钮，下面一行小字说明 */
     private LinearLayout settingToggle(final String label, final String key, boolean def, final String desc) {
+        return settingToggle(label, key, def, desc, true);
+    }
+
+    /** rowClick=false：只有右边那颗开关本身能点，整行不响应（防误触） */
+    private LinearLayout settingToggle(final String label, final String key, boolean def, final String desc,
+                                       boolean rowClick) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.VERTICAL);
         r.setPadding(0, dp(9), 0, dp(3));
@@ -4361,7 +4367,7 @@ public class MainActivity extends Activity {
             spT.edit().putBoolean(key, on).apply();
             saveSortie(label, on ? "开" : "关");
         });
-        r.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
+        if (rowClick) r.setOnClickListener(v -> sw.setChecked(!sw.isChecked()));
         return r;
     }
 
