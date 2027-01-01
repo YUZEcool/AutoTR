@@ -61,9 +61,9 @@ public class Pilot {
     public static volatile int[] PLAN = new int[0];
     /** 每个页的名字（日志里给用户看，和界面上写的一致） */
     static final String[] PG_NAME = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "报酬领取",
-            "实时状态", "本丸资产", "一振刷花", "习合搓糖"};
+            "实时状态", "一振刷花", "习合搓糖"};
     /** 默认分页顺序：一振刷花、习合搓糖紧跟「报酬领取」 */
-    private static final int[] DEFAULT_PAGES = {0, 1, 2, 3, 4, 5, 8, 9, 6, 7};
+    private static final int[] DEFAULT_PAGES = {0, 1, 2, 3, 4, 5, 7, 8, 6};
     /** 指针：本次计划正执行到第几项（0 开始，指 PLAN 的下标）；一项做完指针 +1，没有别的记账 */
     public static volatile int PLAN_POS = 0;
     /** 出陣前手入（用户口径）：开关 / 一次最多修几把 / 修哪几档伤（位 1=軽 2=中 4=重）/ 用不用加速符 */
@@ -419,9 +419,9 @@ public class Pilot {
             /* 唤醒方式：0=启动游戏（只打开），1=登录本丸（打开并推到本丸） */
             int wm = gi(sp, "wake_mode", 1);
             BOOT_PUSH = gb(sp, "wake_on", true) && (wm != 0);
-            /* 勾选键跟界面一致按「页序号」存：0=开始唤醒（wake_on）、1=部队出阵 … 7=本丸资产。 */
+            /* 勾选键跟界面一致按「页序号」存：0=开始唤醒（wake_on）、1=部队出阵 … 7=一振刷花、8=习合搓糖。 */
             CHK[0] = gb(sp, "wake_on", true);
-            for (int i = 1; i <= 9; i++) CHK[i] = gb(sp, "chk_" + i, false);
+            for (int i = 1; i < PG_NAME.length; i++) CHK[i] = gb(sp, "chk_" + i, false);
             TEAM = Math.max(0, Math.min(4, gi(sp, "team", 0)));
             FORM = Math.max(0, Math.min(5, gi(sp, "form", 0)));
             CHG_ON = gb(sp, "chg_cap", true);
@@ -470,7 +470,7 @@ public class Pilot {
            部队、刀种、极化、刀装、等级、気力、刷几把刀 全部走刷花自己的参数，不跟「部队出阵」共用。 */
         android.content.SharedPreferences fsp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
         INNER_KEEP = gb(fsp, "naiban_yes", true);
-        Flower.ON = gb(fsp, "chk_8", false);
+        Flower.ON = gb(fsp, "chk_7", false);
         if (Flower.ON) {
             Flower.TEAM = Math.max(0, Math.min(4, gi(fsp, "flo_team", 0)));
             Flower.COUNT = Math.max(1, Math.min(100, gi(fsp, "flo_count", 12)));
@@ -504,7 +504,7 @@ public class Pilot {
             LOOP_TIMES = 0;
             /* 借用「部队出阵」的执行器走 目録→出陣→合戦場→過去→时代卡→地図卡→部隊選択 这一段 */
             CHK[1] = true;
-            CHK[8] = false;
+            CHK[7] = false;
             dt(cb, "一振刷花：已接管本次任务 —— 固定 1-1、部队第 " + (Flower.TEAM + 1) + " 队、"
                     + "刷 " + Flower.COUNT + " 把刀、刀剑等级 ≥ " + Flower.LV + "、気力 ≥ " + Flower.KR
                     + "、刀种 " + flowerTpText() + "、极化 " + flowerPolText()
@@ -703,16 +703,16 @@ public class Pilot {
                 for (String x : raw.split(",")) {
                     try {
                         int v = Integer.parseInt(x.trim());
-                        if (v >= 0 && v < 10 && !out.contains(v)) out.add(v);
+                        if (v >= 0 && v < PG_NAME.length && !out.contains(v)) out.add(v);
                     } catch (Throwable ignored) {}
                 }
             }
         } catch (Throwable ignored) {}
         if (out.isEmpty()) for (int v : DEFAULT_PAGES) out.add(v);
         int at = out.indexOf(5);
-        if (!out.contains(8)) out.add(at >= 0 ? at + 1 : out.size(), 8);
-        int at9 = out.indexOf(8);
-        if (!out.contains(9)) out.add(at9 >= 0 ? at9 + 1 : out.size(), 9);
+        if (!out.contains(7)) out.add(at >= 0 ? at + 1 : out.size(), 7);
+        int at9 = out.indexOf(7);
+        if (!out.contains(8)) out.add(at9 >= 0 ? at9 + 1 : out.size(), 8);
         return out;
     }
 

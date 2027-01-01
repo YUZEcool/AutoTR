@@ -66,8 +66,8 @@ public class MainActivity extends Activity {
 
     /* 配色：灰粉（主色 Theme.c(0xFFC9788E)） */
     /* 界面配色统一从 Theme 色板取（浅色=现值不变，深色=另一套），只影响外观 */
-    /** 任务模块总数：0~5 原有，8=一振刷花，9=习合搓糖，6=实时状态，7=本丸资产 */
-    static final int PAGE_COUNT = 10;
+    /** 任务模块总数：0~5 原有，7=一振刷花，8=习合搓糖，6=实时状态（原「本丸资产」已并进顶部「本丸内務」，不再单列） */
+    static final int PAGE_COUNT = 9;
     private static int C_BG, C_CARD, C_MAIN, C_MAIN_D, C_TITLE, C_TEXT, C_SUB, C_LINE;
 
     /** 首页标题左边的小狐图标：用完整版（眼下点纹、鼻梁灰纹、腮红都在） */
@@ -283,6 +283,7 @@ public class MainActivity extends Activity {
             VdService.logS("首次使用：唤醒方式默认选中「登录本丸」");
         }
         migrateEventParams(sp0);
+        migratePagesV2(sp0);
         setContentView(buildUi());
         Crash.reportLast(this);
 
@@ -2395,7 +2396,7 @@ public class MainActivity extends Activity {
             subBoxes[i] = null;
         }
         String[] names = {"开始唤醒", "部队出阵", "限时活动", "战场演练",
-                "远征内番", "报酬领取", "实时状态", "本丸资产", "一振刷花", "习合搓糖"};
+                "远征内番", "报酬领取", "实时状态", "一振刷花", "习合搓糖"};
         java.util.List<Integer> pages = cfgPages();
         for (int k = 0; k < pages.size(); k++) {
             final int idx = pages.get(k);
@@ -2527,15 +2528,49 @@ public class MainActivity extends Activity {
 
     /** 任务页各分页的名字，顺序即分页序号 0~7 */
     private static final String[] PAGE_NAMES = {"开始唤醒", "部队出阵", "限时活动", "战场演练",
-            "远征内番", "报酬领取", "实时状态", "本丸资产", "一振刷花", "习合搓糖"};
+            "远征内番", "报酬领取", "实时状态", "一振刷花", "习合搓糖"};
 
     /** 默认分页顺序：一振刷花、习合搓糖紧跟在「报酬领取」后面 */
-    private static final int[] DEFAULT_PAGES = {0, 1, 2, 3, 4, 5, 8, 9, 6, 7};
+    private static final int[] DEFAULT_PAGES = {0, 1, 2, 3, 4, 5, 7, 8, 6};
 
     private static final String CFG_SEP = "\u0001";
     private static final String CFG_ALL_KEYS = "wake_on=1;mode=0;era=0;map=0;team=0;form=0";
 
     /** 当前选中的配置名 */
+    /** 一次性迁移：把「本丸资产」这一页从所有配置里摘掉，并把后面两页的编号前移一格 */
+    private void migratePagesV2(SharedPreferences sp) {
+        if (sp.getBoolean("mig_pages_v2", false)) return;
+        SharedPreferences.Editor e = sp.edit();
+        for (java.util.Map.Entry<String, ?> en : sp.getAll().entrySet()) {
+            String k = en.getKey();
+            if (!(k.startsWith("pages_") || k.startsWith("order_"))) continue;
+            if (!(en.getValue() instanceof String)) continue;
+            String raw = (String) en.getValue();
+            if (raw == null || raw.trim().isEmpty()) continue;
+            StringBuilder sb = new StringBuilder();
+            boolean changed = false;
+            for (String x : raw.split(",")) {
+                try {
+                    int v = Integer.parseInt(x.trim());
+                    if (v == 7) { changed = true; continue; }
+                    int nv = v == 8 ? 7 : (v == 9 ? 8 : v);
+                    if (nv != v) changed = true;
+                    if (sb.length() > 0) sb.append(',');
+                    sb.append(nv);
+                } catch (Throwable ignored) {}
+            }
+            if (changed) e.putString(k, sb.toString());
+        }
+        /* 勾选键也按页序号存，刷花/搓糖前移一格：旧 chk_8=刷花 → chk_7，旧 chk_9=搓糖 → chk_8 */
+        boolean b7 = sp.getBoolean("chk_7", false), b8 = sp.getBoolean("chk_8", false), b9 = sp.getBoolean("chk_9", false);
+        e.putBoolean("chk_7", b8);
+        e.putBoolean("chk_8", b9);
+        e.remove("chk_9");
+        if (b7) VdService.logS("任务分页迁移：旧的 chk_7（本丸资产）不是可勾项，已丢弃");
+        e.putBoolean("mig_pages_v2", true).apply();
+        VdService.logS("任务分页迁移：本丸资产已并进顶部「本丸内務」，各配置已同步更新编号");
+    }
+
     private String cfgCurName() {
         java.util.List<String> ns = cfgNames();
         int cur = getSharedPreferences(PREF, MODE_PRIVATE).getInt("cfg_cur", 0);
@@ -2564,9 +2599,9 @@ public class MainActivity extends Activity {
         if (out.isEmpty()) for (int v : DEFAULT_PAGES) out.add(v);
         /* 老配置里还没有这两个新模块：补到「报酬领取」后面，位置按默认顺序 */
         int at = out.indexOf(5);
-        if (!out.contains(8)) out.add(at >= 0 ? at + 1 : out.size(), 8);
-        int at9 = out.indexOf(8);
-        if (!out.contains(9)) out.add(at9 >= 0 ? at9 + 1 : out.size(), 9);
+        if (!out.contains(7)) out.add(at >= 0 ? at + 1 : out.size(), 7);
+        int at9 = out.indexOf(7);
+        if (!out.contains(8)) out.add(at9 >= 0 ? at9 + 1 : out.size(), 8);
         return out;
     }
 
@@ -2623,7 +2658,7 @@ public class MainActivity extends Activity {
     private static final String[] CFG_SPEC = {
             /* 分页勾选 */
             "chk_1:b:false", "chk_2:b:false", "chk_3:b:false", "chk_4:b:false",
-            "chk_5:b:false", "chk_6:b:false", "chk_7:b:false",
+            "chk_5:b:false", "chk_6:b:false", "chk_7:b:false", "chk_8:b:false",
             /* 开始唤醒 */
             "wake_on:b:true", "wake_mode:i:1", "wake_timeout:i:0", "q_mute_launch:b:false",
             /* 部队出阵 */
@@ -3061,13 +3096,12 @@ public class MainActivity extends Activity {
                     break;
             case 6: p.addView(Realtime.page(this));
                     break;
-            case 8: buildFlowerPanel(p);
+            case 7: buildFlowerPanel(p);
                     break;
-            case 9:
+            case 8:
                     p.addView(subNote("同名刀习合升乱舞，换根兵糖。参数（按刀名挑哪几把、升到乱舞 4 还是 7）等你定。"));
                     break;
             default:
-                    p.addView(subNote("这里以后显示本丸资产：小判、四种锻造材、依頼札、刀剑与刀装一览，方便一眼看家底。"));
                     break;
         }
         /* 任务参数页（唤醒 / 部队出阵 / 限时活动）：跑起来之后盖一层锁。
