@@ -395,15 +395,16 @@ public class Neimu {
         if (countView == null) return;
         String unit = cur == 3 ? " 项" : (cur == 0 ? " 振" : " 个");
         if (cur == 0) {
-            if (!SW_DEMO) {
-                countView.setText(q.trim().isEmpty() ? "共 —" : "命中 —");
+            String key = q.trim();
+            java.util.List<Sw> src = SW_DEMO ? java.util.Arrays.asList(DEMO_SW) : swList;
+            if (!SW_DEMO && src.isEmpty()) {
+                countView.setText("共 —");
                 return;
             }
-            String key = q.trim();
             int hit = 0;
-            for (Sw s : SW) if (key.isEmpty() || s.nm.contains(key)) hit++;
+            for (Sw s : src) if (key.isEmpty() || s.nm.contains(key)) hit++;
             countView.setText(key.isEmpty() ? ("共 " + hit + " 振")
-                    : ("命中 " + hit + " / " + SW.length));
+                    : ("命中 " + hit + " / " + src.size()));
             return;
         }
         if (cur != 3) {
@@ -525,7 +526,7 @@ public class Neimu {
     }
 
     /** 演示用的一屏样张（只有 SW_DEMO 打开时才出现） */
-    private static final Sw[] SW = {
+    private static final Sw[] DEMO_SW = {
             sw("博多藤四郎", "短", "", 199, 0,
                     new int[]{68, 97, 99, 88, 159, 49, 113, 112, 51}, 68, 100,
                     0, 2, 3, 4, 5, 7, 8),
@@ -542,6 +543,24 @@ public class Neimu {
                     new int[]{40, 88, 96, 132, 118, 70, 88, 94, 58}, 120, 100,
                     3, 7),
     };
+
+    /** 刀剑页当前持有的榜：每次刷新按读到的行重填（同名按顺序各占一行） */
+    private static final java.util.List<Sw> swList = new java.util.ArrayList<>();
+    private static int swHold = 0, swCap = 0;   /* 所持刀劍 分子/分母 */
+
+    /** 认出来的一行 → 卡片数据；数值、刀种、伤情这些还没接识别，先按「没读到」占位 */
+    private static Sw swOf(SwordBook.Row r) {
+        Sw s = new Sw();
+        s.nm = r.name == null ? "未识别" : r.name;
+        s.inj = "\u2014";
+        s.injK = -1;
+        s.lv = 0;
+        s.rp = 0;
+        java.util.Arrays.fill(s.v, -1);
+        s.mxLife = -1;
+        s.mxKi = -1;
+        return s;
+    }
 
     /** 设计稿 1080 宽 → 当前屏的 px */
     private static int swW(float css) {
@@ -586,7 +605,8 @@ public class Neimu {
         h.addView(t);
 
         TextView cnt = new TextView(act);
-        cnt.setText(SW_DEMO ? "所持刀劍 380/380" : "所持刀劍 —/—");
+        cnt.setText(SW_DEMO ? "所持刀劍 380/380"
+                : (swHold > 0 || swCap > 0 ? "所持刀劍 " + swHold + "/" + swCap : "所持刀劍 —/—"));
         cnt.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(31));
         cnt.setTextColor(Theme.sub);
         cnt.setIncludeFontPadding(false);
@@ -597,11 +617,11 @@ public class Neimu {
         h.addView(cnt, clp);
         card.addView(h);
 
-        if (!SW_DEMO) {
+        if (!SW_DEMO && swList.isEmpty()) {
             /* 还没抓取：只摆一句说明，不拿样张冒充真值 */
             TextView tip = new TextView(act);
-            tip.setText("还没抓取 —— 等「刀劍男士一覽」的扫描接上，这里按刀名一行一把列出来："
-                    + "刀种、Lv、気力、伤情，下面跟 8 项属性方格（满格黄底、未满白底）。");
+            tip.setText("还没抓取 —— 停在游戏「刀劍男士一覽」那一页，点这一页的「刷新」，"
+                    + "这里就按刀名一行一把列出来。");
             tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(31));
             tip.setTextColor(Theme.disabled);
             tip.setLineSpacing(0, 1.45f);
@@ -613,7 +633,8 @@ public class Neimu {
 
         String key = q == null ? "" : q.trim();
         int shown = 0;
-        for (Sw s : SW) {
+        java.util.List<Sw> src = SW_DEMO ? java.util.Arrays.asList(DEMO_SW) : swList;
+        for (Sw s : src) {
             if (key.length() > 0 && !s.nm.contains(key)) continue;
             card.addView(swItem(s, shown == 0));
             shown++;
@@ -675,7 +696,7 @@ public class Neimu {
 
         /* 刀种：单字圆标（短 / 脇 / 打 / 太 / 大 / 槍 / 薙 / 弓 / 拳） */
         TextView kd = new TextView(act);
-        kd.setText(s.kd);
+        kd.setText(s.kd.isEmpty() ? "\u2014" : s.kd);
         kd.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(30));
         kd.setTextColor(Theme.sub);
         kd.setGravity(Gravity.CENTER);
@@ -699,7 +720,7 @@ public class Neimu {
         lvBox.addView(lvT, new LinearLayout.LayoutParams(swW(46),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         TextView lvN = new TextView(act);
-        lvN.setText(String.valueOf(s.lv));
+        lvN.setText(s.lv > 0 ? String.valueOf(s.lv) : "\u2014");
         lvN.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(36));
         lvN.setTextColor(Theme.sub);
         lvN.setGravity(Gravity.END);
@@ -754,7 +775,7 @@ public class Neimu {
         kiBox.addView(kiT, new LinearLayout.LayoutParams(swW(40),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         TextView kiN = new TextView(act);
-        kiN.setText(s.v[1] + "/" + s.mxKi);
+        kiN.setText(s.v[1] >= 0 ? s.v[1] + "/" + s.mxKi : "\u2014");
         kiN.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(32));
         boolean kiOn = s.v[1] >= s.mxKi;
         kiN.setTextColor(kiOn ? Theme.primaryD : Theme.text);
@@ -778,6 +799,9 @@ public class Neimu {
         inj.setSingleLine(true);
         inj.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         switch (s.injK) {
+            case -1:
+                inj.setTextColor(Theme.disabled);
+                break;
             case 0:
                 inj.setTextColor(Theme.disabled);
                 break;
@@ -836,7 +860,9 @@ public class Neimu {
             num.setIncludeFontPadding(false);
             num.setSingleLine(true);
             num.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(38));
-            if (isLife) {
+            if (s.v[idx] < 0) {
+                num.setText("\u2014");
+            } else if (isLife) {
                 String cur = String.valueOf(s.v[0]);
                 String mx = "/" + s.mxLife;
                 SpannableString sp = new SpannableString(cur + mx);
@@ -1291,6 +1317,47 @@ public class Neimu {
             busy = true;
             paintPageRow();
             Realtime.manualRefresh(act, core);
+            return;
+        }
+        if (cur == 0) {
+            /* 刀剑页：读「刀劍男士一覽」当前这一屏的刀名（数值下一步再接） */
+            VdCore core = MainActivity.INSTANCE == null ? null : MainActivity.INSTANCE.rtCore();
+            if (core == null) {
+                toast("服务还没连上，稍等再试");
+                return;
+            }
+            busy = true;
+            paintPageRow();
+            final VdCore fc = core;
+            new Thread(() -> {
+                java.util.List<SwordBook.Row> rows = null;
+                String err = null;
+                try {
+                    rows = SwordScan.readScreen(act, fc);
+                } catch (Throwable e) {
+                    err = String.valueOf(e);
+                }
+                final java.util.List<SwordBook.Row> frows = rows;
+                final String ferr = err;
+                if (act == null) return;
+                act.runOnUiThread(() -> {
+                    busy = false;
+                    if (frows == null) {
+                        paintPageRow();
+                        toast("读屏失败：" + ferr);
+                        return;
+                    }
+                    if (!SwordScan.looksLikeList(frows)) {
+                        paintPageRow();
+                        toast("现在不在「刀劍男士一覽」，先打开那一页再点刷新");
+                        return;
+                    }
+                    swList.clear();
+                    for (SwordBook.Row r : frows) swList.add(swOf(r));
+                    repaint();
+                    toast("读到 " + frows.size() + " 行");
+                });
+            }, "sword-screen").start();
             return;
         }
         if (cur != 3) {
