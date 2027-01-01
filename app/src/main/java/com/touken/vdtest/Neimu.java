@@ -48,9 +48,6 @@ public class Neimu {
     private static String q = "";    /* 物品页搜索词 */
     private static boolean busy;     /* 这一轮读取还没回来 */
 
-    /** 刷新按钮预留的最大宽度（dp）与点检那一截的宽度，用来算搜索框能占多宽 */
-    private static final int RF_MIN = 78;
-    private static final int TS_W = 66;
 
     /* ==============================  页面  ============================== */
 
@@ -244,45 +241,59 @@ public class Neimu {
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(sx(6), sx(20), sx(6), sx(4));
 
-        /* 搜索框：宽度按刷新按钮最大尺寸预留，余出来的空间由中间弹簧吃掉。
-           刷新按钮「刷新 / 读取中」怎么变，都只动弹簧这一截，挤不到搜索框。
-           状况页没有列表可搜，这一格直接让位。 */
-        searchHolder = new LinearLayout(a);
-        searchHolder.setOrientation(LinearLayout.VERTICAL);
-        int avail = a.getResources().getDisplayMetrics().widthPixels - sx(60);
-        int reserved = dpLs(RF_MIN + TS_W + 26);        /* 刷新最大宽 + 点检宽 + 三个空隙 */
-        r.addView(searchHolder, new LinearLayout.LayoutParams(
-                Math.max(dpLs(120), avail - reserved), LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        View sp = new View(a);
-        r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        /* 与页首那颗刷新同一个造型：12sp 主色深字 + 淡粉底 + 1dp 淡粉描边 + 小圆角 */
+        /* 刷新按钮照页首那颗的造型，宽度跟着字走（刷新 / 读取中 自动变），
+           但给搜索框预留的是其中最大的那一档 —— 按钮变宽只吃中间那段空隙。 */
         rfBtn = new TextView(a);
         rfBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         rfBtn.setTextColor(Theme.primaryD);
         rfBtn.setGravity(Gravity.CENTER);
         rfBtn.setIncludeFontPadding(false);
         rfBtn.setPadding(dpLs(12), dpLs(5), dpLs(12), dpLs(5));
-        rfBtn.setMinWidth(dpLs(RF_MIN));
         rfBtn.setBackground(round(Theme.soft, dpLs(9), Math.max(1, dpLs(1)), dpColor(0xFFF0DCE3)));
-        r.addView(rfBtn, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        /* 点检在最右，跟刷新之间只隔一个字；宽度跟着字走，右边界永远贴住右边缘 */
+        /* 点检在最右，宽度按「点检 00:00」量死，字再多也不会被裁掉尾巴 */
         tsView = new TextView(a);
         tsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tsView.setTextColor(Theme.sub);
         tsView.setSingleLine(true);
         tsView.setGravity(Gravity.END);
         try { tsView.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+
+        /* 用同一套字量一遍：按钮最宽的是「读取中」，点检最宽的是「点检 00:00」 */
+        android.text.TextPaint tp = new android.text.TextPaint();
+        tp.setTextSize(spToPx(12));
+        tp.setTypeface(Typeface.DEFAULT);
+        int rfMax = (int) Math.ceil(Math.max(tp.measureText("\u21bb \u5237\u65b0"), tp.measureText("\u8bfb\u53d6\u4e2d"))) + dpLs(24);
+        int tsMax = (int) Math.ceil(tp.measureText("\u70b9\u68c0 00:00")) + dpLs(4);
+
+        int avail = a.getResources().getDisplayMetrics().widthPixels - 2 * sx(30) - 2 * sx(6);
+        /* 搜索框不用占满：搜物品最多也就几个字，给到 150dp 就够，
+           剩下的宽度留给中间的空白，刷新和点检照旧贴右边 */
+        int searchW = Math.max(dpLs(110),
+                Math.min(dpLs(150), avail - rfMax - tsMax - dpLs(14)));
+
+        searchHolder = new LinearLayout(a);
+        searchHolder.setOrientation(LinearLayout.VERTICAL);
+        r.addView(searchHolder, new LinearLayout.LayoutParams(searchW, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        View sp = new View(a);
+        r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        r.addView(rfBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(tsMax,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
         tlp.leftMargin = dpLs(12);
         r.addView(tsView, tlp);
 
         Ledger.press(rfBtn, Neimu::refreshPage);
         return r;
+    }
+
+    private static float spToPx(float sp) {
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp,
+                act.getResources().getDisplayMetrics());
     }
 
     /* ---------------- 内容区：四页各自一块 ---------------- */
@@ -355,7 +366,7 @@ public class Neimu {
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setBackground(round(Theme.card, sx(40), Math.max(1, sx(2)), Theme.line));
-        box.setPadding(sx(26), sx(4), sx(26), sx(4));
+        box.setPadding(sx(16), sx(4), sx(16), sx(4));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         blp.topMargin = sx(16);
@@ -363,9 +374,9 @@ public class Neimu {
 
         TextView mag = new TextView(act);
         mag.setText("\u2315");
-        mag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        mag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         mag.setTextColor(Theme.primaryD);
-        mag.setPadding(0, 0, sx(14), 0);
+        mag.setPadding(0, 0, sx(10), 0);
         box.addView(mag);
 
         EditText e = new EditText(act);
@@ -397,7 +408,7 @@ public class Neimu {
         box.addView(e, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         countView = new TextView(act);
-        countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         countView.setTextColor(Theme.sub);
         countView.setSingleLine(true);
         countView.setPadding(sx(14), 0, 0, 0);
