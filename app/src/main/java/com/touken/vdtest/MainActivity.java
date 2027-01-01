@@ -6649,6 +6649,7 @@ public class MainActivity extends Activity {
         String html = tpl
                 .replace("__BG__", hex(C_BG))
                 .replace("__SOFT__", hex(Theme.soft))
+                .replace("__CARD__", hex(C_CARD))
                 .replace("__LINE__", hex(Theme.line))
                 .replace("__TITLE__", hex(Theme.title))
                 .replace("__TEXT__", hex(Theme.text))
