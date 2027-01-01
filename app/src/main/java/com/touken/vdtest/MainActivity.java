@@ -5559,11 +5559,7 @@ public class MainActivity extends Activity {
         LinearLayout remMain = new LinearLayout(this);
         remMain.setOrientation(LinearLayout.HORIZONTAL);
         remMain.setGravity(Gravity.CENTER_VERTICAL);
-        TextView remT = new TextView(this);
-        remT.setText("状况到点提醒（总开关）");
-        remT.setTextSize(14);
-        remT.setTypeface(null, Typeface.BOLD);
-        remT.setTextColor(C_TITLE);
+        TextView remT = rowTitle("状况到点提醒（总开关）");   /* 跟「主题模式」那颗同一档 15sp 粗 */
         remMain.addView(remT, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -5621,7 +5617,7 @@ public class MainActivity extends Activity {
             half.setGravity(Gravity.CENTER_VERTICAL);
             TextView lb = new TextView(this);
             lb.setText(remLabels[i2]);
-            lb.setTextSize(13);
+            lb.setTextSize(14);
             lb.setTextColor(C_TEXT);
             lb.setSingleLine(true);
             half.addView(lb, new LinearLayout.LayoutParams(0,
