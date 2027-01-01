@@ -2953,8 +2953,8 @@ public class MainActivity extends Activity {
                     + "（分页全不勾、参数为初始值）");
             VdService.logS("新建配置 · 旧配置「" + oldName + "」快照保持不变：" + oldSnap);
             VdService.logS("新建配置 · 配置-1.." + newIdx + " 的勾选与参数各自独立存储，互不覆盖");
-            refreshTaskPage();     /* 原地重建任务页 */
-            showCfgMgr();          /* 保持停在配置管理界面，不跳走 */
+            rebuildTaskCards();    /* 只重建左列分页卡片，不整页重画（配置面板它自己会摆好） */
+            if (!cfgMgrOpen) showCfgMgr();
         });
         TextView done = cfgBtn("完成配置");
         done.setTextSize(13);
@@ -2986,6 +2986,7 @@ public class MainActivity extends Activity {
 
     private void rebuildCfgList() {
         if (cfgListBox == null) return;
+        int keepY = rightScroll != null ? rightScroll.getScrollY() : 0;
         cfgListBox.removeAllViews();
         final java.util.List<String> names = cfgNames();
         int cur = getSharedPreferences(PREF, MODE_PRIVATE).getInt("cfg_cur", 0);
@@ -3007,6 +3008,7 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             rlp.setMargins(0, 0, 0, dp(8));
             row.setLayoutParams(rlp);
+            row.setTag(Integer.valueOf(idx));
 
             TextView radio = new TextView(this);
             radio.setText(on ? "\u25C9" : "\u25CB");
@@ -3073,8 +3075,8 @@ public class MainActivity extends Activity {
                     String nd = spD.getString("cfg_data_" + newCur, cfgSnapshotDefault());
                     cfgApply(nd);
                     curSub = 0;
-                    refreshTaskPage();
-                    showCfgMgr();   /* 删完仍停在配置管理界面 */
+                    rebuildTaskCards();
+                    if (!cfgMgrOpen) showCfgMgr();
                 } else {
                     rebuildCfgList();
                 }
@@ -3096,8 +3098,8 @@ public class MainActivity extends Activity {
                         + (data.isEmpty() ? "（没有存参数，按当前界面）" : "，参数已套用，留在当前页"));
                 toast("已切换到 " + names.get(idx));
                 curSub = 0;
-                refreshTaskPage();
-                showCfgMgr();   /* 原地刷新，仍停在配置管理界面 */
+                rebuildTaskCards();
+                if (!cfgMgrOpen) showCfgMgr();
             });
             cfgListBox.addView(row);
         }
@@ -3128,7 +3130,20 @@ public class MainActivity extends Activity {
                     names.set(idx, n);
                     cfgSaveNames(names);
                     VdService.logS("重命名配置：第 " + (idx + 1) + " 个 → " + n);
-                    rebuildCfgList();
+                    /* 只改这一行的文字，不重画整份清单 —— 重画会闪一下 */
+                    if (cfgListBox != null) {
+                        for (int i = 0; i < cfgListBox.getChildCount(); i++) {
+                            View r0 = cfgListBox.getChildAt(i);
+                            if (!(r0.getTag() instanceof Integer) || (Integer) r0.getTag() != idx) continue;
+                            if (r0 instanceof LinearLayout) {
+                                LinearLayout lr = (LinearLayout) r0;
+                                if (lr.getChildCount() > 1 && lr.getChildAt(1) instanceof TextView) {
+                                    ((TextView) lr.getChildAt(1)).setText(n);
+                                }
+                            }
+                            break;
+                        }
+                    }
                 })
                 .show();
     }
@@ -3154,13 +3169,17 @@ public class MainActivity extends Activity {
         if (!ps.contains(curSub)) curSub = ps.get(0);
         /* 不走 switchSub：它会把参数页露出来一帧，右侧就闪一下。
            这里只把选中态和各面板的显隐直接摆好。 */
-        cfgMgrOpen = false;
         for (int i = 0; i < PAGE_COUNT; i++) {
             if (subPanel[i] != null) subPanel[i].setVisibility(View.GONE);
             paintSubItem(i);
         }
         paintEntryLocks();
-        if (editTasks) showEditTaskPanelNoFade(animIdx);
+        if (cfgMgrOpen) {
+            if (panelEditTask != null) panelEditTask.setVisibility(View.GONE);
+            showCfgMgr();
+        } else if (editTasks) {
+            showEditTaskPanelNoFade(animIdx);
+        }
         applyFocusDim();
         paintStartBtn();
     }
@@ -3198,14 +3217,22 @@ public class MainActivity extends Activity {
     }
 
     private void showCfgMgr() {
+        boolean wasShown = panelCfgMgr != null && panelCfgMgr.getVisibility() == View.VISIBLE;
+        int keepY = rightScroll != null ? rightScroll.getScrollY() : 0;
         cfgMgrOpen = true;
         for (int i = 0; i < PAGE_COUNT; i++) subPanel[i].setVisibility(View.GONE);
         if (panelEditTask != null) panelEditTask.setVisibility(View.GONE);
         panelCfgMgr.setVisibility(View.VISIBLE);
         paintEntryLocks();
         applyFocusDim();
-        panelCfgMgr.setAlpha(0f);
-        panelCfgMgr.animate().alpha(1f).setDuration(160).start();
+        /* 只有第一次进「配置管理」才淡入；之后新建/删除/切换配置都直接显示，
+           否则每操作一次面板淡一下，就是那下闪 */
+        if (wasShown) {
+            panelCfgMgr.setAlpha(1f);
+        } else {
+            panelCfgMgr.setAlpha(0f);
+            panelCfgMgr.animate().alpha(1f).setDuration(160).start();
+        }
         if (cfgEntryCard != null) {
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(12));
@@ -3214,6 +3241,10 @@ public class MainActivity extends Activity {
         }
         for (int i = 0; i < PAGE_COUNT; i++) paintSubItem(i);
         rebuildCfgList();
+        if (rightScroll != null) {
+            final int ky = keepY;
+            rightScroll.post(() -> rightScroll.scrollTo(0, ky));
+        }
     }
 
     private void switchSub(int idx) {
