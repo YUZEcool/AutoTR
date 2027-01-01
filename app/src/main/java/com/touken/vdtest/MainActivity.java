@@ -5557,7 +5557,7 @@ public class MainActivity extends Activity {
         remMain.setOrientation(LinearLayout.HORIZONTAL);
         remMain.setGravity(Gravity.CENTER_VERTICAL);
         TextView remT = new TextView(this);
-        remT.setText("到点提醒");
+        remT.setText("状况到点提醒");
         remT.setTextSize(14);
         remT.setTypeface(null, Typeface.BOLD);
         remT.setTextColor(C_TITLE);
