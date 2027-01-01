@@ -681,6 +681,7 @@ public class Neimu {
         nm.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(45));
         nm.setTextColor(Theme.text);
         nm.setSingleLine(true);
+        nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
         nm.setIncludeFontPadding(false);
         nmBox.addView(nm);
         if (s.kyo != null && s.kyo.length() > 0) {
@@ -698,20 +699,23 @@ public class Neimu {
             klp.leftMargin = swW(10);
             nmBox.addView(k, klp);
         }
-        l1.addView(nmBox, new LinearLayout.LayoutParams(swW(360),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams nmlp = new LinearLayout.LayoutParams(swW(396),
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        nmlp.rightMargin = swW(6);
+        l1.addView(nmBox, nmlp);
 
         /* 刀种：单字圆标（短 / 脇 / 打 / 太 / 大 / 槍 / 薙 / 弓 / 拳） */
         TextView kd = new TextView(act);
-        kd.setText(s.kd.isEmpty() ? "\u2014" : s.kd);
+        /* 刀种只打一个字，跟游戏一览左边那个竖排字一致：短 / 脇 / 打 / 太 / 大 / 槍 / 薙 / 弓 */
+        kd.setText(s.kd.isEmpty() ? "\u2014" : s.kd.substring(0, 1));
         kd.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(30));
         kd.setTextColor(Theme.sub);
         kd.setGravity(Gravity.CENTER);
         kd.setSingleLine(true);
         kd.setIncludeFontPadding(false);
         kd.setBackground(round(Theme.soft, swW(34)));
-        LinearLayout.LayoutParams kdlp = new LinearLayout.LayoutParams(swW(68), swW(68));
-        kdlp.rightMargin = swW(16);
+        LinearLayout.LayoutParams kdlp = new LinearLayout.LayoutParams(swW(64), swW(64));
+        kdlp.rightMargin = swW(14);
         l1.addView(kd, kdlp);
 
         /* Lv：「Lv」和数字各自定宽，199 / 99 都停在同一处 */
@@ -724,7 +728,7 @@ public class Neimu {
         lvT.setTextColor(Theme.sub);
         lvT.setIncludeFontPadding(false);
         lvT.setSingleLine(true);
-        lvBox.addView(lvT, new LinearLayout.LayoutParams(swW(46),
+        lvBox.addView(lvT, new LinearLayout.LayoutParams(swW(40),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         TextView lvN = new TextView(act);
         lvN.setText(s.lv > 0 ? String.valueOf(s.lv) : "\u2014");
@@ -734,10 +738,12 @@ public class Neimu {
         lvN.setIncludeFontPadding(false);
         lvN.setSingleLine(true);
         try { lvN.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-        lvBox.addView(lvN, new LinearLayout.LayoutParams(swW(76),
+        lvBox.addView(lvN, new LinearLayout.LayoutParams(swW(62),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
-        l1.addView(lvBox, new LinearLayout.LayoutParams(swW(122),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams lvlp = new LinearLayout.LayoutParams(swW(102),
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lvlp.rightMargin = swW(10);
+        l1.addView(lvBox, lvlp);
 
         /* 乱舞：「乱」+ 数字，紧跟在刀剑 Lv 后面 */
         LinearLayout rpBox = new LinearLayout(act);
@@ -749,7 +755,7 @@ public class Neimu {
         rpT.setTextColor(Theme.sub);
         rpT.setIncludeFontPadding(false);
         rpT.setSingleLine(true);
-        rpBox.addView(rpT, new LinearLayout.LayoutParams(swW(34),
+        rpBox.addView(rpT, new LinearLayout.LayoutParams(swW(32),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         TextView rpN = new TextView(act);
         rpN.setText(s.rp > 0 ? String.valueOf(s.rp) : "\u2014");
@@ -759,10 +765,11 @@ public class Neimu {
         rpN.setIncludeFontPadding(false);
         rpN.setSingleLine(true);
         try { rpN.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-        rpBox.addView(rpN, new LinearLayout.LayoutParams(swW(52),
+        rpBox.addView(rpN, new LinearLayout.LayoutParams(swW(46),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams rplp = new LinearLayout.LayoutParams(swW(86),
+        LinearLayout.LayoutParams rplp = new LinearLayout.LayoutParams(swW(78),
                 LinearLayout.LayoutParams.WRAP_CONTENT);
+        rplp.rightMargin = swW(10);
         l1.addView(rpBox, rplp);
 
 
@@ -779,7 +786,7 @@ public class Neimu {
         kiT.setTextColor(Theme.sub);
         kiT.setIncludeFontPadding(false);
         kiT.setSingleLine(true);
-        kiBox.addView(kiT, new LinearLayout.LayoutParams(swW(40),
+        kiBox.addView(kiT, new LinearLayout.LayoutParams(swW(34),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         TextView kiN = new TextView(act);
         kiN.setText(s.v[1] >= 0 ? s.v[1] + "/" + s.mxKi : "\u2014");
@@ -793,9 +800,9 @@ public class Neimu {
         try { kiN.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
         kiBox.addView(kiN, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams kilp = new LinearLayout.LayoutParams(swW(164),
+        LinearLayout.LayoutParams kilp = new LinearLayout.LayoutParams(swW(158),
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        kilp.rightMargin = swW(16);
+        kilp.rightMargin = swW(12);
         l1.addView(kiBox, kilp);
 
         /* 伤情：定宽、左对齐 —— 良好 / 軽傷 / 中傷 / 重傷 都从同一处起，不左右跳 */
@@ -822,7 +829,7 @@ public class Neimu {
                 inj.setTextColor(Theme.primaryD);
                 inj.setTypeface(null, Typeface.BOLD);
         }
-        l1.addView(inj, new LinearLayout.LayoutParams(swW(126),
+        l1.addView(inj, new LinearLayout.LayoutParams(swW(118),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
         /* ---- 属性方格表：表头彩色块 + 数值格 ---- */
