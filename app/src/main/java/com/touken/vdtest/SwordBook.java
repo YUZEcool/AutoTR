@@ -33,6 +33,10 @@ public class SwordBook {
     /** 行高范围、以及顶部筛选行以下才算（2772x1280 基准下 25..42 高、y>250） */
     private static final float HR0 = 25f / 1280f, HR1 = 42f / 1280f, YMIN = 250f / 1280f;
 
+    /** 上一次扫描的诊断：检测到几段、每行的判定细节（日志用） */
+    public static int lastSegs = 0;
+    public static String lastDetail = "";
+
     private static String[] names;
     private static float[][] vec;
     private static volatile boolean loading;
@@ -128,10 +132,22 @@ public class SwordBook {
         }
         if (s >= 0 && last - s + 1 >= hMin && last - s + 1 <= hMax && s > yMin) segs.add(new int[]{s, last});
 
+        lastSegs = segs.size();
+        StringBuilder det = new StringBuilder();
         for (int[] sg : segs) {
             Row r = oneRow(gray, w, H, x0, sg[0] - 6, sg[1] + 8);
-            if (r != null) res.add(r);
+            if (r != null) {
+                res.add(r);
+                det.append("\n  y").append(sg[0]).append("-").append(sg[1])
+                        .append(" 字").append(r.chars)
+                        .append(" 分").append(fmt(r.score)).append("/").append(fmt(r.second))
+                        .append(" → ").append(r.name == null ? "未识别" : r.name);
+            } else {
+                det.append("\n  y").append(sg[0]).append("-").append(sg[1]).append(" 太窄/无墨，跳过");
+            }
         }
+        lastDetail = "屏 " + W + "x" + H + "  名字列 x" + x0 + "~" + x1
+                + "  段数 " + segs.size() + det;
         return res;
     }
 
@@ -233,6 +249,8 @@ public class SwordBook {
     /** 模板下标 → 刀名下标的对应关系（每个名字连着 per 张模板） */
     private static int per = 3;
     private static int nameIndex(int tplIndex) { return tplIndex / per; }
+
+    private static String fmt(float v) { return String.format(java.util.Locale.US, "%.3f", v); }
 
     private static int clamp(int v, int a, int b) { return v < a ? a : (v > b ? b : v); }
 
