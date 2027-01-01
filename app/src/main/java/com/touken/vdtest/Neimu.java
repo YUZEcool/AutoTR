@@ -508,6 +508,7 @@ public class Neimu {
         String nm = "", kd = "", kyo = "", inj = "";
         int injK;                 /* 0 良好 / 1 軽傷 / 2 中傷 / 3 重傷 */
         int lv;
+        int rp;                  /* 乱舞 Lv（0 = 还没读到） */
         int[] v = new int[9];     /* 生存 気力 打 統 機 衝 偵 隠 必 */
         int mxLife, mxKi;
         boolean[] full = new boolean[9];
@@ -684,6 +685,32 @@ public class Neimu {
         LinearLayout.LayoutParams kdlp = new LinearLayout.LayoutParams(swW(68), swW(68));
         kdlp.rightMargin = swW(20);
         l1.addView(kd, kdlp);
+
+        /* 乱舞：「乱」+ 数字，紧挨在刀剑 Lv 前面，和游戏里「乱舞Lv.10」同一处 */
+        LinearLayout rpBox = new LinearLayout(act);
+        rpBox.setOrientation(LinearLayout.HORIZONTAL);
+        rpBox.setGravity(Gravity.CENTER_VERTICAL);
+        TextView rpT = new TextView(act);
+        rpT.setText("乱");
+        rpT.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(28));
+        rpT.setTextColor(Theme.sub);
+        rpT.setIncludeFontPadding(false);
+        rpT.setSingleLine(true);
+        rpBox.addView(rpT, new LinearLayout.LayoutParams(swW(40),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView rpN = new TextView(act);
+        rpN.setText(s.rp > 0 ? String.valueOf(s.rp) : "\u2014");
+        rpN.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(32));
+        rpN.setTextColor(Theme.text);
+        rpN.setGravity(Gravity.END);
+        rpN.setIncludeFontPadding(false);
+        rpN.setSingleLine(true);
+        try { rpN.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+        rpBox.addView(rpN, new LinearLayout.LayoutParams(swW(60),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams rplp = new LinearLayout.LayoutParams(swW(100),
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        l1.addView(rpBox, rplp);
 
         /* Lv：「Lv」和数字各自定宽，199 / 99 都停在同一处 */
         LinearLayout lvBox = new LinearLayout(act);
