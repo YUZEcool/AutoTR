@@ -69,6 +69,7 @@ public class SwordBook {
         public boolean[] full = new boolean[8];             // 属性格是否满格（游戏黄底）
         public String numDetail = "";                       // 数值识别明细（后台日志用）
         public int inj = -1;                                // 伤情：-1 没读到 / 0 良好 / 1 軽傷 / 2 中傷 / 3 重傷
+        public int pol = -1;                                // 极化：-1 未知 / 0 初 / 1 極（靠絞り込み分两轮读出来）
     }
 
     public static boolean ready() { return vec != null && vec.length > 0; }

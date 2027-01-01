@@ -516,6 +516,7 @@ public class Neimu {
         int injK;                 /* 0 良好 / 1 軽傷 / 2 中傷 / 3 重傷 */
         int lv;
         int rp;                  /* 乱舞 Lv（0 = 还没读到） */
+        int pol = -1;            /* 极化：-1 未知 / 0 初 / 1 極 */
         int[] v = new int[9];     /* 生存 気力 打 統 機 衝 偵 隠 必 */
         int mxLife, mxKi;
         boolean[] full = new boolean[9];
@@ -575,6 +576,7 @@ public class Neimu {
                     .append('\t').append(s.mxKi);
             for (int i = 0; i < 9; i++) out.append('\t').append(s.v[i]);
             for (int i = 0; i < 9; i++) out.append('\t').append(s.full[i] ? 1 : 0);
+            out.append('\t').append(s.pol);          /* 第 27 列：极化，老档没有这列照样能读回 */
             out.append('\n');
         }
         swAt = System.currentTimeMillis();
@@ -613,6 +615,9 @@ public class Neimu {
                 s.mxKi = Integer.parseInt(p[7]);
                 for (int i = 0; i < 9; i++) s.v[i] = Integer.parseInt(p[8 + i]);
                 for (int i = 0; i < 9; i++) s.full[i] = "1".equals(p[17 + i]);
+                if (p.length > 26) {
+                    try { s.pol = Integer.parseInt(p[26]); } catch (Throwable ignored) { s.pol = -1; }
+                }
                 read.add(s);
             }
             swList.clear();
@@ -646,6 +651,8 @@ public class Neimu {
         s.inj = INJ_TXT[r.inj >= 0 && r.inj < INJ_TXT.length ? r.inj : 4];
         s.lv = r.lv;
         s.rp = r.rp;
+        s.pol = r.pol;
+        s.kyo = r.pol == 1 ? "極" : "";                    /* 極标：名字后面那枚小 chip，初 就留空 */
         s.kd = r.kd == null ? "" : r.kd;
         java.util.Arrays.fill(s.v, -1);
         s.v[0] = r.v[0];                                    /* 生存：属性格第一格 */
@@ -1434,7 +1441,12 @@ public class Neimu {
             return;
         }
         if (cur == 0) {
-            /* 刀剑页：读「刀劍男士一覽」当前这一屏的刀名（数值下一步再接） */
+            /* 刀剑页：自己开絞り込み分「極」「初」两轮，各翻一遍整册，读完合并。
+               这一套要点游戏里的按钮、要往下翻页，任务跑着的时候不能动，直接拦下来。 */
+            if (Pilot.running) {
+                toast("任务正在跑，先停下任务再刷新（刷新会把游戏带去一览页）");
+                return;
+            }
             VdCore core = MainActivity.INSTANCE == null ? null : MainActivity.INSTANCE.rtCore();
             if (core == null) {
                 toast("服务还没连上，稍等再试");
@@ -1447,7 +1459,12 @@ public class Neimu {
                 java.util.List<SwordBook.Row> rows = null;
                 String err = null;
                 try {
-                    rows = SwordScan.readScreen(act, fc);
+                    rows = SwordScan.readAllPolar(act, fc, (screens, got) -> {
+                        if (act == null) return;
+                        act.runOnUiThread(() -> {
+                            if (rfBtn != null && busy) rfBtn.setText("采集中·" + got);
+                        });
+                    });
                 } catch (Throwable e) {
                     err = String.valueOf(e);
                 }
@@ -1456,14 +1473,9 @@ public class Neimu {
                 if (act == null) return;
                 act.runOnUiThread(() -> {
                     busy = false;
-                    if (frows == null) {
+                    if (frows == null || frows.isEmpty()) {
                         paintPageRow();
-                        toast("读屏失败：" + ferr);
-                        return;
-                    }
-                    if (!SwordScan.looksLikeList(frows)) {
-                        paintPageRow();
-                        toast("现在不在「刀劍男士一覽」，先打开那一页再点刷新");
+                        toast("没读到行，刷新失败" + (ferr == null ? "" : "：" + ferr) + "（先开「刀劍男士一覽」再点）");
                         return;
                     }
                     swList.clear();
@@ -1472,9 +1484,11 @@ public class Neimu {
                     swCap = SwordBook.lastCap;
                     repaint();
                     new Thread(Neimu::swSave, "sword-save").start();   /* 落盘，覆盖安装不丢 */
-                    toast("读到 " + frows.size() + " 行");
+                    int ky = 0;
+                    for (SwordBook.Row r : frows) if (r.pol == 1) ky++;
+                    toast("读到 " + frows.size() + " 把（極 " + ky + " / 初 " + (frows.size() - ky) + "）");
                 });
-            }, "sword-screen").start();
+            }, "sword-book").start();
             return;
         }
         if (cur != 3) {

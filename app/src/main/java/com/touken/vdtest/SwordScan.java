@@ -89,6 +89,11 @@ public class SwordScan {
 
     /** 读当前屏；返回 null 表示截图这一步就失败了 */
     public static List<SwordBook.Row> readScreen(Context c, VdCore core) {
+        return readScreen(c, core, false);
+    }
+
+    /** quiet=true 时不存整屏图（翻屏连续读的时候每屏都存会拖慢一万倍） */
+    public static List<SwordBook.Row> readScreen(Context c, VdCore core, boolean quiet) {
         if (c == null || core == null) return null;
         long t0 = System.currentTimeMillis();
         SwordBook.load(c);
@@ -100,11 +105,158 @@ public class SwordScan {
         }
         log("截屏 " + f.getWidth() + "x" + f.getHeight() + "（虚拟屏 " + core.curWidth() + "x"
                 + core.curHeight() + "）");
-        saveShot(f);
+        if (!quiet) saveShot(f);
         List<SwordBook.Row> rows = SwordBook.scan(f);
         f.recycle();
         log("扫描耗时 " + (System.currentTimeMillis() - t0) + "ms，认到 " + rows.size() + " 行");
         log(SwordBook.lastDetail);
         return rows;
+    }
+
+    /* ---------------- 翻屏读全册 + 极化两轮 ----------------
+     * 「刀劍男士一覽」一屏只站 6 把，380 把要一百来屏，所以刷新得自己往下翻：
+     * 每翻一次都读一屏，和上一屏比对取重叠，接不上或整屏重复就到底了。
+     * 极化（極/初）行内小标量不出来，改成打开「絞り込み」分两轮各读一遍，
+     * 第一轮点全部解除再点「極」，第二轮同样点「初」，读回来的行各打上标。
+     * 点击坐标都是在这张 2772×1280 的虚拟屏上量出来的，按屏宽屏高等比换算。
+     */
+
+    /** 基准虚拟屏（量坐标用的那一套尺寸） */
+    private static final int BW = 2772, BH = 1280;
+
+    /* 絞り込み面板上各颗按钮的中心点（2772×1280 基准下的像素） */
+    private static final float[] P_FILTER = {1767f, 168f};   /* 一览页顶部「絞込/並び」 */
+    private static final float[] P_CLEAR  = {1812f, 270f};   /* 面板右上「全選択解除」 */
+    private static final float[] P_KYOKU  = {897f, 800f};    /* 「極」 */
+    private static final float[] P_HATSU  = {582f, 800f};    /* 「初」 */
+    private static final float[] P_DECIDE = {1385f, 1138f};  /* 底部「決定」 */
+
+    /** 翻屏进度回调（第几屏、累计多少把），给界面显示用 */
+    public interface Prog { void step(int screens, int rows); }
+
+    private static void sleep(long ms) {
+        try { Thread.sleep(ms); } catch (Throwable ignored) { }
+    }
+
+    private static void tapP(VdCore core, float[] p) {
+        core.tapAt(Math.round(p[0] * core.curWidth() / (float) BW),
+                   Math.round(p[1] * core.curHeight() / (float) BH));
+    }
+
+    /** 往下翻：慢拖，松手速度低所以几乎没有惯性，落点可预期 */
+    private static void swipePage(VdCore core) {
+        int x = Math.round(0.55f * core.curWidth());
+        int h = core.curHeight();
+        core.dragAt(x, Math.round(0.88f * h), x, Math.round(0.22f * h), 260, 16, 28);
+    }
+
+    /** 往上翻回顶部：切筛选后列表本来会回顶，这一步是给「第一轮」兜底的 */
+    private static void scrollTop(VdCore core) {
+        int x = Math.round(0.55f * core.curWidth());
+        int h = core.curHeight();
+        for (int i = 0; i < 10; i++) {
+            core.dragAt(x, Math.round(0.20f * h), x, Math.round(0.90f * h), 240, 14, 26);
+            sleep(260);
+        }
+    }
+
+    /** 一行的指纹：用来判「整屏没动」和「两屏重叠了几行」 */
+    private static String key(SwordBook.Row r) {
+        return (r.name == null ? "?" : r.name) + '/' + r.lv + '/' + r.hp + '/' + r.hpMax
+                + '/' + r.ki + '/' + r.v[0] + '/' + r.v[7] + '/' + r.inj;
+    }
+
+    private static List<String> keys(List<SwordBook.Row> rows) {
+        List<String> k = new java.util.ArrayList<>();
+        for (SwordBook.Row r : rows) k.add(key(r));
+        return k;
+    }
+
+    /** 上一屏的尾巴和新一屏的开头重合几行 */
+    private static int overlap(List<String> prev, List<String> cur) {
+        int max = Math.min(prev.size(), cur.size());
+        for (int k = max; k > 0; k--) {
+            boolean ok = true;
+            for (int i = 0; i < k; i++) {
+                if (!prev.get(prev.size() - k + i).equals(cur.get(i))) { ok = false; break; }
+            }
+            if (ok) return k;
+        }
+        return 0;
+    }
+
+    /**
+     * 从当前这一屏往下一直读到列表底，返回整册。
+     * 读完的判据是连续两屏内容完全一样（不设固定翻动次数）；整屏都落在上一屏里也算到底。
+     */
+    public static List<SwordBook.Row> scanAll(Context c, VdCore core, Prog prog) {
+        List<SwordBook.Row> all = new java.util.ArrayList<>();
+        List<String> prev = null;
+        for (int s = 1; s <= 120; s++) {
+            List<SwordBook.Row> rows = readScreen(c, core, true);
+            if (rows == null) { log("第 " + s + " 屏截图失败，停"); break; }
+            if (rows.isEmpty()) { log("第 " + s + " 屏没读到行，停"); break; }
+            List<String> sig = keys(rows);
+            if (prev == null) {
+                all.addAll(rows);
+            } else if (sig.equals(prev)) {
+                log("第 " + s + " 屏与上一屏完全一致 → 到底，共 " + all.size() + " 把");
+                break;
+            } else {
+                int ov = overlap(prev, sig);
+                if (ov >= rows.size()) {
+                    log("第 " + s + " 屏整屏都在上一屏里 → 推不动，停");
+                    break;
+                }
+                all.addAll(rows.subList(ov, rows.size()));
+            }
+            prev = sig;
+            if (prog != null) prog.step(s, all.size());
+            swipePage(core);
+            sleep(520);
+        }
+        return all;
+    }
+
+    /** 打开面板 → 全部解除 → 点「極」或「初」→ 決定，然后整册读一轮 */
+    private static List<SwordBook.Row> oneRound(Context c, VdCore core, boolean polar, Prog prog) {
+        tapP(core, P_FILTER);
+        sleep(900);
+        tapP(core, P_CLEAR);                 /* 清掉上次留下的勾选，免得两轮混在一起 */
+        sleep(600);
+        tapP(core, polar ? P_KYOKU : P_HATSU);
+        sleep(600);
+        tapP(core, P_DECIDE);
+        sleep(1500);
+        List<SwordBook.Row> rows = scanAll(c, core, prog);
+        for (SwordBook.Row r : rows) r.pol = polar ? 1 : 0;
+        log((polar ? "極" : "初") + " 这一轮读到 " + rows.size() + " 把");
+        return rows;
+    }
+
+    /**
+     * 极化两轮读：先读「極」再读「初」，两轮行数相加就是整册。
+     * 页面状态不对（不在一览、面板没关）时返回 null，交给界面如实提示。
+     */
+    public static List<SwordBook.Row> readAllPolar(Context c, VdCore core, Prog prog) {
+        if (c == null || core == null) return null;
+        SwordBook.load(c);
+        scrollTop(core);                     /* 先回到第一屏，两个轮次都从顶开始 */
+        List<SwordBook.Row> all = new java.util.ArrayList<>();
+        List<SwordBook.Row> pol = oneRound(c, core, true, prog);
+        if (!looksLikeList(pol)) {
+            log("極 这一轮没读到行，停止（多半是页面不在一览或面板没关）");
+            return null;
+        }
+        all.addAll(pol);
+        scrollTop(core);
+        List<SwordBook.Row> base = oneRound(c, core, false, prog);
+        if (!looksLikeList(base)) {
+            log("初 这一轮没读到行，先按極 这一轮的结果交回去");
+            return all;
+        }
+        all.addAll(base);
+        log("两轮合计 " + all.size() + " 把（極 " + pol.size() + " / 初 " + base.size() + "）");
+        return all;
     }
 }
