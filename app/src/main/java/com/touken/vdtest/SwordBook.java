@@ -341,7 +341,7 @@ public class SwordBook {
         if (x1 - x0 < 8 || y1 - y0 < 8 || y0 < 0 || y1 > H) return -1;
         int w = x1 - x0;
         int[] px = new int[w];
-        int yel = 0, ora = 0, red = 0, all = 0;
+        int yel = 0, ora = 0, red = 0, blu = 0, all = 0;
         for (int y = y0; y < y1; y++) {
             f.getPixels(px, 0, w, x0, y, w, 1);
             for (int x = 0; x < w; x++) {
@@ -350,6 +350,7 @@ public class SwordBook {
                 if (r > 200 && g > 160 && b < 130) yel++;
                 else if (r > 195 && g >= 110 && g <= 160 && b < 120) ora++;
                 else if (r > 175 && g < 110 && b < 110) red++;
+                else if (b > 150 && r < 140) blu++;
                 all++;
             }
         }
@@ -357,6 +358,8 @@ public class SwordBook {
         float thr = all * 0.30f;
         if (yel > thr) return 1;                       /* 黄：軽傷 */
         if (ora > thr) return 2;                       /* 橙：中傷 */
+        /* 蓝：修行中。修行归来数值就是满的，直接当良好，不占伤情那几档 */
+        if (blu > all * 0.10f) return 0;
         if (red > thr) {                               /* 红：遠征 还是 重傷，只能看章本身 */
             float[] q = stampVec(f, x0, x1, y0, y1, 3);
             if (q != null && stampEns != null) {
