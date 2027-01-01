@@ -3316,6 +3316,7 @@ public class MainActivity extends Activity {
     private LinearLayout subPage(int idx) {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout outside = null;   /* 全局开关：运行中也随时能改，不跟着参数一起锁 */
 
         switch (idx) {
             case 0: buildWakePanel(p);
@@ -3334,7 +3335,7 @@ public class MainActivity extends Activity {
                         nbCard.addView(settingToggle("内番结束后自动续番", KEY_INNER_KEEP, true,
                                 "全局开关：不参与「远征内番」这个任务的流程，所有登录本丸、返回本丸的时候都按这里走。\n"
                                         + "开＝点「はい」，接着用同一批刀续番；关＝点「いいえ」，不续番，刀直接空出来。"));
-                        p.addView(nbCard);
+                        outside = nbCard;
                     }
                     break;
             case 5:
@@ -3361,16 +3362,18 @@ public class MainActivity extends Activity {
         /* 任务参数页（唤醒 / 部队出阵 / 限时活动）：跑起来之后盖一层锁。
            参数是「点开始任务」那一刻读一次的，运行中改了也不会进引擎；
            与其让人以为改了生效，不如直接不让改 —— 点停止后自动解锁。 */
-        if (idx <= 2) {
+        if (hasParams(idx)) {
             final FrameLayout wrap = new FrameLayout(this);
             wrap.addView(p, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
             TextView veil = new TextView(this);
             veil.setBackgroundColor(Theme.dark ? 0xE6161314 : 0xCCF7F3F5);
-            veil.setText("\uD83D\uDD12 任务运行中\n\n参数只在点「开始任务」时读一次\n跑起来再改不会生效\n\n要改参数：先点下方「停止任务」");
+            veil.setText("\uD83D\uDD12 任务运行中 · 本页参数已锁定\n\n参数只在点「开始任务」时读一次\n跑起来再改不会生效\n\n要改参数：先点下方「停止任务」");
             veil.setTextSize(13);
             veil.setTextColor(Theme.c(0xFF8A6E76));
-            veil.setGravity(Gravity.CENTER);
+            /* 说明贴着参数页开头摆，别飘在整页正中 */
+            veil.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            veil.setPadding(dp(16), dp(9), dp(16), 0);
             veil.setLineSpacing(dp(3), 1f);
             veil.setClickable(true);
             veil.setOnClickListener(v -> toast("任务运行中，参数已锁定：先点「停止任务」再改"));
@@ -3381,6 +3384,7 @@ public class MainActivity extends Activity {
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
             box.addView(wrap);
+            if (outside != null) box.addView(outside);
             return box;
         }
         return p;
@@ -6087,6 +6091,11 @@ public class MainActivity extends Activity {
             }
             return false;
         });
+    }
+
+    /** 这一页有没有「启动时读一次」的任务参数：有参数的页运行中一律锁，不能一页锁一页能改 */
+    private boolean hasParams(int idx) {
+        return idx == 0 || idx == 1 || idx == 2 || idx == 4 || idx == 5 || idx == 7;
     }
 
     /** 运行中把参数页盖上，停止后自动揭开 */
