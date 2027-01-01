@@ -52,14 +52,17 @@ public class SwordScan {
         if (a == null || b == null) return false;
         int W = a.getWidth(), H = a.getHeight();
         if (W != b.getWidth() || H != b.getHeight()) return false;
-        int step = 8;
+        /* 只比「名字列」那一竖条：整屏比会被立绘呼吸动画、光效判定成一直在动，
+           而列表是不是还在滑，看名字列最准 */
+        int xa = (int) Math.round(W * 520 / 2772.0), xb = (int) Math.round(W * 880 / 2772.0);
+        int step = 6;
         int[] pa = new int[W], pb = new int[W];
         long sum = 0;
         int n = 0;
-        for (int y = 0; y < H; y += step) {
+        for (int y = 60; y < H; y += step) {
             a.getPixels(pa, 0, W, 0, y, W, 1);
             b.getPixels(pb, 0, W, 0, y, W, 1);
-            for (int x = 0; x < W; x += step) {
+            for (int x = xa; x < xb; x += step) {
                 int p = pa[x], q = pb[x];
                 int ga = 77 * ((p >> 16) & 0xff) + 150 * ((p >> 8) & 0xff) + 29 * (p & 0xff);
                 int gb = 77 * ((q >> 16) & 0xff) + 150 * ((q >> 8) & 0xff) + 29 * (q & 0xff);
@@ -78,15 +81,16 @@ public class SwordScan {
     private static Bitmap still(VdCore core) {
         Bitmap f = core.snapshot();
         if (f == null) return null;
-        for (int i = 0; i < 3; i++) {
-            try { Thread.sleep(220); } catch (Throwable ignored) { }
+        for (int i = 0; i < 8; i++) {
+            try { Thread.sleep(300); } catch (Throwable ignored) { }
             Bitmap g = core.snapshot();
             if (g == null) break;
             if (same(f, g)) { g.recycle(); return f; }
-            log("画面仍在动，重截 " + (i + 1));
+            log("列表还在滑，重截 " + (i + 1));
             f.recycle();
             f = g;
         }
+        log("等了 2.4 秒还在滑 → 用最后一帧读，这一屏可能丢行");
         return f;
     }
 
@@ -151,9 +155,12 @@ public class SwordScan {
 
     /** 往下翻：慢拖，松手速度低所以几乎没有惯性，落点可预期 */
     private static void swipePage(VdCore core) {
+        /* 慢拖：先按住 700ms 再匀速走 36 步，合计约 1.85 秒走 0.46 屏高（约 3.5 行）。
+           之前那版走得太快，松手还有惯性，一甩就滑过一整屏，中间的行既没被读到、
+           也和上一屏接不上，最后两轮只凑出 165 把（持有 380）。 */
         int x = Math.round(0.55f * core.curWidth());
         int h = core.curHeight();
-        core.dragAt(x, Math.round(0.88f * h), x, Math.round(0.22f * h), 260, 16, 28);
+        core.dragAt(x, Math.round(0.86f * h), x, Math.round(0.40f * h), 700, 36, 32);
     }
 
     /** 往上翻回顶部：切筛选后列表本来会回顶，这一步是给「第一轮」兜底的 */
@@ -219,7 +226,7 @@ public class SwordScan {
             prev = sig;
             if (prog != null) prog.step(s, all.size());
             swipePage(core);
-            sleep(520);
+            sleep(700);
         }
         return all;
     }
