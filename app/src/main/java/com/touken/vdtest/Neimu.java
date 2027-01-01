@@ -701,7 +701,7 @@ public class Neimu {
             klp.leftMargin = swW(10);
             nmBox.addView(k, klp);
         }
-        LinearLayout.LayoutParams nmlp = new LinearLayout.LayoutParams(swW(396),
+        LinearLayout.LayoutParams nmlp = new LinearLayout.LayoutParams(swW(436),
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         nmlp.rightMargin = swW(6);
         l1.addView(nmBox, nmlp);
@@ -791,7 +791,10 @@ public class Neimu {
         kiBox.addView(kiT, new LinearLayout.LayoutParams(swW(34),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         TextView kiN = new TextView(act);
-        kiN.setText(s.v[1] >= 0 ? s.v[1] + "/" + s.mxKi : "\u2014");
+        /* 気力上限固定就是 100，分母不占地方只打当前值；万一遇到别的上限才把分母带出来 */
+        boolean kiFlat = s.mxKi == 100;
+        kiN.setText(s.v[1] < 0 ? "\u2014"
+                : (kiFlat ? String.valueOf(s.v[1]) : s.v[1] + "/" + s.mxKi));
         kiN.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(32));
         boolean kiOn = s.v[1] >= s.mxKi;
         kiN.setTextColor(kiOn ? Theme.primaryD : Theme.text);
@@ -802,7 +805,7 @@ public class Neimu {
         try { kiN.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
         kiBox.addView(kiN, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams kilp = new LinearLayout.LayoutParams(swW(158),
+        LinearLayout.LayoutParams kilp = new LinearLayout.LayoutParams(swW(108),
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         kilp.rightMargin = swW(12);
         l1.addView(kiBox, kilp);
