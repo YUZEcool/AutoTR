@@ -714,11 +714,8 @@ public class Pilot {
                 }
             }
         } catch (Throwable ignored) {}
+        /* 存过就完全照用户的顺序来，不再自动补页（补页会让删掉的模块自己长回来） */
         if (out.isEmpty()) for (int v : DEFAULT_PAGES) out.add(v);
-        int at = out.indexOf(5);
-        if (!out.contains(7)) out.add(at >= 0 ? at + 1 : out.size(), 7);
-        int at9 = out.indexOf(7);
-        if (!out.contains(8)) out.add(at9 >= 0 ? at9 + 1 : out.size(), 8);
         return out;
     }
 

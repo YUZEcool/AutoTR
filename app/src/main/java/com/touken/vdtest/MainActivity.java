@@ -1459,6 +1459,85 @@ public class MainActivity extends Activity {
 
     /* ======================= 页二：任务 ======================= */
 
+    /** 只从左列第 3 格起按当前顺序补卡片（前两格是「开始唤醒」「编辑任务」入口） */
+    private void buildSubCards(LinearLayout left) {
+        for (int i = 0; i < PAGE_COUNT; i++) {
+            subCards[i] = null;
+            subItems[i] = null;
+            subBoxes[i] = null;
+        }
+        java.util.List<Integer> pages = cfgPages();
+        for (int k = 0; k < pages.size(); k++) {
+            final int idx = pages.get(k);
+
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(9), dp(7), dp(6), dp(7));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            ilp.setMargins(0, dp(4), 0, dp(4));
+            item.setLayoutParams(ilp);
+
+            final TextView cb = new TextView(this);
+            cb.setGravity(Gravity.CENTER);
+            cb.setTextSize(12);
+            cb.setTypeface(null, Typeface.BOLD);
+            cb.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+            cb.setSelected(idx == 0 ? isWakeOn(this)
+                    : getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(chkKey(idx), false));
+            cb.setOnClickListener(v -> {
+                boolean on = !cb.isSelected();
+                cb.setSelected(on);
+                paintSubItem(idx);
+                if (idx == 0) {
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                            .putBoolean(KEY_WAKE, on).apply();
+                    hotSaveCfg();
+                    VdService.logS("唤醒：" + (on ? "开（开始任务时会拉起游戏）"
+                            : "关（不拉起游戏，自己先把游戏开到本丸）") + "（已热保存）");
+                } else {
+                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                            .putBoolean(chkKey(idx), on).apply();
+                    hotSaveCfg();
+                    VdService.logS("分页勾选：" + PAGE_NAMES[idx] + " = " + (on ? "开" : "关") + "（已热保存）");
+                }
+            });
+
+            if (editTasks) {           /* 编辑模式下勾选框也让位给拖动，避免吃掉手势 */
+                cb.setOnClickListener(null);
+                cb.setClickable(false);
+            }
+
+            TextView t = new TextView(this);
+            t.setText(PAGE_NAMES[idx]);
+            t.setTextSize(13);
+            t.setSingleLine(true);
+            t.setMaxLines(1);
+            t.setIncludeFontPadding(false);
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            tlp.setMargins(dp(7), 0, 0, 0);
+            t.setLayoutParams(tlp);
+
+            item.addView(cb);
+            item.addView(t);
+            if (!editTasks) item.setOnClickListener(v -> {
+                if (blockWhenEditing()) return;
+                switchSub(idx);
+            });
+            item.setTag(Integer.valueOf(idx));      /* 记住代表哪个分页，拖动后依然有效 */
+
+            subItems[idx] = t;
+            subCards[idx] = item;
+            subBoxes[idx] = cb;
+            left.addView(item);
+        }
+    }
+
+
     private View pageTask() {
         /* 重建任务页时必须清空上一次挂进列表的子页面，否则索引错位、内容区会全空 */
         bodyViews.clear();
@@ -1764,6 +1843,9 @@ public class MainActivity extends Activity {
     private final View[] tabsLine = new View[4];
     private final LinearLayout[] subCards = new LinearLayout[PAGE_COUNT];
     private final TextView[] subBoxes = new TextView[PAGE_COUNT];
+    /** 任务页左列容器与它的滚动条：增删、排序后只重建卡片，不整页重画 */
+    private LinearLayout taskLeftBox;
+    private ScrollView taskLeftScroll;
     private final List<View> bodyViews = new ArrayList<>();
 
     private void switchMain(int idx) { switchMain(idx, 0, true); }
@@ -2297,7 +2379,7 @@ public class MainActivity extends Activity {
         saveCfgPages(pages);
         VdService.logS("编辑任务：删除「" + PAGE_NAMES[idx] + "」，只影响配置「" + cfgCurName() + "」");
         if (curSub == idx) curSub = pages.get(0);
-        refreshTaskPage();
+        rebuildTaskCards();
         toast("已删除分页：" + PAGE_NAMES[idx]);
     }
 
@@ -2309,7 +2391,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < PAGE_COUNT; i++) {
             if (!pages.contains(i)) { rest.add(i); labels.add(PAGE_NAMES[i]); }
         }
-        if (rest.isEmpty()) { toast("8 个任务分页都已在列表里"); return; }
+        if (rest.isEmpty()) { toast(PAGE_COUNT + " 个任务分页都已在列表里"); return; }
         new AlertDialog.Builder(this)
                 .setTitle("新增任务分页")
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
@@ -2318,7 +2400,7 @@ public class MainActivity extends Activity {
                     saveCfgPages(pages);
                     curSub = idx;
                     VdService.logS("编辑任务：新增「" + PAGE_NAMES[idx] + "」到配置「" + cfgCurName() + "」");
-                    refreshTaskPage();
+                    rebuildTaskCards();
                     toast("已新增：" + PAGE_NAMES[idx]);
                 })
                 .setNegativeButton("取消", null)
@@ -2390,84 +2472,10 @@ public class MainActivity extends Activity {
         left.addView(entry2);
         paintEntryLocks();
 
-        /* 任务分页卡片：按当前配置的顺序与页数生成 */
-        for (int i = 0; i < PAGE_COUNT; i++) {
-            subCards[i] = null;
-            subItems[i] = null;
-            subBoxes[i] = null;
-        }
-        String[] names = {"开始唤醒", "部队出阵", "限时活动", "战场演练",
-                "远征内番", "报酬领取", "实时状态", "一振刷花", "习合搓糖"};
-        java.util.List<Integer> pages = cfgPages();
-        for (int k = 0; k < pages.size(); k++) {
-            final int idx = pages.get(k);
-
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.HORIZONTAL);
-            item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(9), dp(7), dp(6), dp(7));
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            ilp.setMargins(0, dp(4), 0, dp(4));
-            item.setLayoutParams(ilp);
-
-            final TextView cb = new TextView(this);
-            cb.setGravity(Gravity.CENTER);
-            cb.setTextSize(12);
-            cb.setTypeface(null, Typeface.BOLD);
-            cb.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
-            cb.setSelected(idx == 0 ? isWakeOn(this)
-                    : getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(chkKey(idx), false));
-            cb.setOnClickListener(v -> {
-                boolean on = !cb.isSelected();
-                cb.setSelected(on);
-                paintSubItem(idx);
-                if (idx == 0) {
-                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                            .putBoolean(KEY_WAKE, on).apply();
-                    hotSaveCfg();
-                    VdService.logS("唤醒：" + (on ? "开（开始任务时会拉起游戏）"
-                            : "关（不拉起游戏，自己先把游戏开到本丸）") + "（已热保存）");
-                } else {
-                    getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                            .putBoolean(chkKey(idx), on).apply();
-                    hotSaveCfg();
-                    VdService.logS("分页勾选：" + names[idx] + " = " + (on ? "开" : "关") + "（已热保存）");
-                }
-            });
-
-            if (editTasks) {           /* 编辑模式下勾选框也让位给拖动，避免吃掉手势 */
-                cb.setOnClickListener(null);
-                cb.setClickable(false);
-            }
-
-            TextView t = new TextView(this);
-            t.setText(names[idx]);
-            t.setTextSize(13);
-            t.setSingleLine(true);
-            t.setMaxLines(1);
-            t.setIncludeFontPadding(false);
-            t.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            tlp.setMargins(dp(7), 0, 0, 0);
-            t.setLayoutParams(tlp);
-
-            item.addView(cb);
-            item.addView(t);
-            if (!editTasks) item.setOnClickListener(v -> {
-                if (blockWhenEditing()) return;
-                switchSub(idx);
-            });
-            item.setTag(Integer.valueOf(idx));      /* 记住代表哪个分页，拖动后依然有效 */
-
-            subItems[idx] = t;
-            subCards[idx] = item;
-            subBoxes[idx] = cb;
-            left.addView(item);
-
-        }
+        /* 左列分页卡片：按当前配置的顺序与页数生成 */
+        taskLeftBox = left;
+        taskLeftScroll = leftScroll;
+        buildSubCards(left);
 
         if (editTasks) attachDragContainer(leftScroll, left);
         leftScroll.addView(left);
@@ -2629,7 +2637,21 @@ public class MainActivity extends Activity {
             }
             if (!changed || sb.length() == 0) continue;
             e.putString("bak_" + k, raw);
-            e.putString(k, sb.toString());
+            String fin = sb.toString();
+            /* 老配置是在「一振刷花 / 习合搓糖」之前存的：这一次把它们补到「报酬领取」后面，
+               补完就记成用户自己的顺序，以后删掉不会再自己长回来 */
+            if (k.startsWith("pages_")) {
+                java.util.List<String> ids = new java.util.ArrayList<>();
+                for (String t : fin.split(",")) if (!t.isEmpty()) ids.add(t);
+                int at = ids.indexOf("reward");
+                if (!ids.contains("flower")) ids.add(at >= 0 ? at + 1 : ids.size(), "flower");
+                int at9 = ids.indexOf("flower");
+                if (!ids.contains("gou")) ids.add(at9 >= 0 ? at9 + 1 : ids.size(), "gou");
+                StringBuilder f2 = new StringBuilder();
+                for (String t : ids) { if (f2.length() > 0) f2.append(','); f2.append(t); }
+                fin = f2.toString();
+            }
+            e.putString(k, fin);
             pageKeys++;
         }
         for (int i = 1; i < PAGE_ID.length; i++) {
@@ -2676,12 +2698,9 @@ public class MainActivity extends Activity {
                 if (v >= 0 && !out.contains(v)) out.add(v);
             }
         }
+        /* 只有「这份配置还从来没存过顺序」时才给默认那一套；
+           存过就按用户自己排的来——删掉的页不许自己长回来 */
         if (out.isEmpty()) for (int v : DEFAULT_PAGES) out.add(v);
-        /* 老配置里还没有这两个新模块：补到「报酬领取」后面，位置按默认顺序 */
-        int at = out.indexOf(5);
-        if (!out.contains(7)) out.add(at >= 0 ? at + 1 : out.size(), 7);
-        int at9 = out.indexOf(7);
-        if (!out.contains(8)) out.add(at9 >= 0 ? at9 + 1 : out.size(), 8);
         return out;
     }
 
@@ -2705,6 +2724,8 @@ public class MainActivity extends Activity {
             if (tag instanceof Integer) pages.add((Integer) tag);
         }
         if (!pages.isEmpty()) saveCfgPages(pages);
+        /* 拖动只是换顺序：卡片已经在位，只把右侧清单同步一下，不重画左列 */
+        if (editTasks) rebuildEditTaskPanel();
     }
 
     /** 参数一改就写回当前配置，做到「热保存」、配置之间互不干扰 */
@@ -3044,6 +3065,23 @@ public class MainActivity extends Activity {
     }
 
     /** 就地重建任务页（保持当前导航页和分页），避免 recreate 跳回首页 */
+    /** 增删 / 排序之后：只重画左列卡片和右侧面板，页面不重建，所以不会闪、也不丢滚动位置 */
+    private void rebuildTaskCards() {
+        if (taskLeftBox == null) { refreshTaskPage(); return; }
+        int keepScroll = taskLeftScroll != null ? taskLeftScroll.getScrollY() : 0;
+        while (taskLeftBox.getChildCount() > 2) taskLeftBox.removeViewAt(2);
+        for (int i = 0; i < PAGE_COUNT; i++) { subCards[i] = null; subItems[i] = null; subBoxes[i] = null; }
+        buildSubCards(taskLeftBox);
+        if (editTasks) attachDragContainer(taskLeftScroll, taskLeftBox);
+        if (taskLeftScroll != null) taskLeftScroll.scrollTo(0, keepScroll);
+        java.util.List<Integer> ps = cfgPages();
+        if (!ps.contains(curSub)) curSub = ps.get(0);
+        switchSub(curSub);
+        if (editTasks) rebuildEditTaskPanel();
+        applyFocusDim();
+        paintStartBtn();
+    }
+
     private void refreshTaskPage() {
         final int keepSub = curSub;   /* 重建过程可能改动 curSub，这里先记下来 */
         try {
@@ -3057,10 +3095,11 @@ public class MainActivity extends Activity {
             int index = g.indexOfChild(old);
             boolean visible = old.getVisibility() == View.VISIBLE;
             View fresh = pageTask();
-            g.removeView(old);
+            /* 先把新页贴上去、再摘掉旧页：中间不留空白帧，就不会闪一下 */
+            fresh.setVisibility(visible ? View.VISIBLE : View.GONE);
             g.addView(fresh, index, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            fresh.setVisibility(visible ? View.VISIBLE : View.GONE);
+            g.removeView(old);
             navPages.set(1, fresh);
             switchMain(curMain);
             curSub = keepSub;
