@@ -44,13 +44,56 @@ public class SwordScan {
         return rows != null && rows.size() >= MIN_ROWS;
     }
 
+    /** Two frames count as the same picture when the sampled grayscale barely moves. */
+    private static boolean same(Bitmap a, Bitmap b) {
+        if (a == null || b == null) return false;
+        int W = a.getWidth(), H = a.getHeight();
+        if (W != b.getWidth() || H != b.getHeight()) return false;
+        int step = 8;
+        int[] pa = new int[W], pb = new int[W];
+        long sum = 0;
+        int n = 0;
+        for (int y = 0; y < H; y += step) {
+            a.getPixels(pa, 0, W, 0, y, W, 1);
+            b.getPixels(pb, 0, W, 0, y, W, 1);
+            for (int x = 0; x < W; x += step) {
+                int p = pa[x], q = pb[x];
+                int ga = 77 * ((p >> 16) & 0xff) + 150 * ((p >> 8) & 0xff) + 29 * (p & 0xff);
+                int gb = 77 * ((q >> 16) & 0xff) + 150 * ((q >> 8) & 0xff) + 29 * (q & 0xff);
+                sum += Math.abs(ga - gb);
+                n++;
+            }
+        }
+        return n > 0 && sum / (double) n / 256.0 < 2.5;
+    }
+
+    /**
+     * Take a frame that is not mid-scroll: compare two snapshots and retry while the list is still
+     * moving. Reading a moving list anchors every row to the wrong pixels, which came out as
+     * 1-digit garbage in the stat grid.
+     */
+    private static Bitmap still(VdCore core) {
+        Bitmap f = core.snapshot();
+        if (f == null) return null;
+        for (int i = 0; i < 3; i++) {
+            try { Thread.sleep(220); } catch (Throwable ignored) { }
+            Bitmap g = core.snapshot();
+            if (g == null) break;
+            if (same(f, g)) { g.recycle(); return f; }
+            log("画面仍在动，重截 " + (i + 1));
+            f.recycle();
+            f = g;
+        }
+        return f;
+    }
+
     /** 读当前屏；返回 null 表示截图这一步就失败了 */
     public static List<SwordBook.Row> readScreen(Context c, VdCore core) {
         if (c == null || core == null) return null;
         long t0 = System.currentTimeMillis();
         SwordBook.load(c);
         log("模板已载入 " + SwordBook.ready());
-        Bitmap f = core.snapshot();
+        Bitmap f = still(core);
         if (f == null) {
             log("截屏失败：snapshot 返回 null");
             return null;

@@ -157,6 +157,29 @@ public class SwordBook {
             Row r = oneRow(gray, w, H, x0, sg[0] - 6, sg[1] + 8);
             if (r != null) {
                 fillNums(f, sg[0], r);
+                /* The name strip sometimes lands on a stray ink block a few tens of pixels off the
+                   real row. Every numeric window is anchored to that segment top, so the whole row
+                   comes out as 1-digit garbage. When the first pass looks broken, search a small
+                   vertical offset and retake the row from the corrected anchor. */
+                if (suspect(r)) {
+                    int off = bestOff(f, sg[0], H);
+                    if (off != 0) {
+                        int s0 = sg[0] + off;
+                        Row r2 = oneRow(gray, w, H, x0, s0 - 6, sg[1] + off + 8);
+                        Row cand = (r2 != null) ? r2 : r;
+                        fillNums(f, s0, cand);
+                        if (!suspect(cand)) r = cand;
+                        else fillNums(f, sg[0], r);
+                        det.append(" 校正").append(off);
+                    }
+                }
+                if (r.name == null) {
+                    /* Never show numbers we could not tie to a sword: a row without a name is dropped. */
+                    det.append(" | y").append(sg[0]).append("-").append(sg[1])
+                            .append(" 名字未识别，整行丢弃 值[").append(r.numDetail).append("]");
+                    lastY = sg[0];
+                    continue;
+                }
                 r.kd = kindOf(r.name);
                 lastY = sg[0];
                 res.add(r);
@@ -286,8 +309,42 @@ public class SwordBook {
         r.numDetail = sb.toString();
     }
 
-    private static String numAt(Bitmap f, int seg0, int H, float bx0, float bx1, float by0, float by1) {
+    /** A row is suspect when the name did not resolve or the stat grid came back as 1-digit noise. */
+    private static boolean suspect(Row r) {
+        int good = 0;
+        for (int i = 0; i < 8; i++) if (r.v[i] >= 10) good++;
+        return good < 5 || r.lv < 0 || r.rp < 0 || r.name == null;
+    }
+
+    /** Score how well the stat grid reads with its top anchored at s0 (higher = better alignment). */
+    private static int offScore(Bitmap f, int s0, int H) {
         int W = f.getWidth();
+        int gy0 = s0 + (int) Math.round(AT0 * H / 1280f);
+        int gy1 = s0 + (int) Math.round(AT1 * H / 1280f);
+        int inset = (int) Math.round(W * 6f / 2772f);
+        int score = 0;
+        for (int i = 0; i <= 6; i += 2) {
+            int gx0 = (int) Math.round(W * AX[i] / 2772f) + inset;
+            int gx1 = (int) Math.round(W * AX[i + 1] / 2772f) - inset;
+            int v = val(NumBook.read(f, gx0, gx1, gy0, gy1));
+            score += v >= 100 ? 3 : (v >= 10 ? 2 : (v >= 0 ? 1 : 0));
+        }
+        return score;
+    }
+
+    /** Best vertical offset for a broken row within +-64px; 0 means the original anchor was fine. */
+    private static int bestOff(Bitmap f, int seg0, int H) {
+        int base = offScore(f, seg0, H);
+        int best = 0, bestScore = base;
+        for (int off = -64; off <= 64; off += 16) {
+            if (off == 0) continue;
+            int s = offScore(f, seg0 + off, H);
+            if (s > bestScore) { bestScore = s; best = off; }
+        }
+        return bestScore > base ? best : 0;
+    }
+
+    private static String numAt(Bitmap f, int seg0, int H, float bx0, float bx1, float by0, float by1) {        int W = f.getWidth();
         int x0 = Math.round(W * bx0 / 2772f), x1 = Math.round(W * bx1 / 2772f);
         int y0 = seg0 + Math.round(H * by0 / 1280f), y1 = seg0 + Math.round(H * by1 / 1280f);
         return NumBook.read(f, x0, x1, y0, y1);
