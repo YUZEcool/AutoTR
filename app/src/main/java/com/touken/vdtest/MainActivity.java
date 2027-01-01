@@ -5544,26 +5544,7 @@ public class MainActivity extends Activity {
 
         LinearLayout cardRem = card();
         final SharedPreferences rsp = getSharedPreferences(PREF, MODE_PRIVATE);
-
-        LinearLayout remMain = new LinearLayout(this);
-        remMain.setOrientation(LinearLayout.HORIZONTAL);
-        remMain.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout remCol = new LinearLayout(this);
-        remCol.setOrientation(LinearLayout.VERTICAL);
-        TextView remT = new TextView(this);
-        remT.setText("到点提醒");
-        remT.setTextSize(14);
-        remT.setTextColor(C_TEXT);
-        TextView remS = new TextView(this);
-        remS.setTextSize(11);
-        remS.setTextColor(C_SUB);
-        remS.setText("按本丸内務里读到的到点时刻弹一条通知；关掉就一条都不弹");
-        remS.setPadding(0, dp(3), 0, 0);
-        remS.setLineSpacing(dp(2), 1f);
-        remCol.addView(remT);
-        remCol.addView(remS);
-        remMain.addView(remCol, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final boolean remOpen = rsp.getBoolean("rt.rem.open", false);
 
         final String[] remLabels = {"部隊遠征帰還", "手入完成", "鍛刀完成", "内番完成"};
         final String[] remKeys = {Realtime.K_REM_TEAM, Realtime.K_REM_HEAL,
@@ -5571,14 +5552,26 @@ public class MainActivity extends Activity {
         final boolean[] remDefs = {true, true, true, false};
         final android.widget.Switch[] remSubs = new android.widget.Switch[4];
 
+        /* 第一行：到点提醒 + 总开关（跟原来那张一模一样：只有一行，不加说明文字） */
+        LinearLayout remMain = new LinearLayout(this);
+        remMain.setOrientation(LinearLayout.HORIZONTAL);
+        remMain.setGravity(Gravity.CENTER_VERTICAL);
+        TextView remT = new TextView(this);
+        remT.setText("到点提醒");
+        remT.setTextSize(14);
+        remT.setTypeface(null, Typeface.BOLD);
+        remT.setTextColor(C_TITLE);
+        remMain.addView(remT, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
         final android.widget.Switch swRem = themeSwitch();
         swRem.setChecked(rsp.getBoolean(Realtime.K_REM_ON, true));
         swRem.setOnCheckedChangeListener((v, on) -> {
             rsp.edit().putBoolean(Realtime.K_REM_ON, on).apply();
-            for (int i = 0; i < 4; i++) {
-                if (remSubs[i] != null) {
-                    remSubs[i].setEnabled(on);
-                    remSubs[i].setAlpha(on ? 1f : 0.45f);
+            for (int i2 = 0; i2 < 4; i2++) {
+                if (remSubs[i2] != null) {
+                    remSubs[i2].setEnabled(on);
+                    remSubs[i2].setAlpha(on ? 1f : 0.45f);
                 }
             }
             if (on) {
@@ -5590,28 +5583,48 @@ public class MainActivity extends Activity {
         remMain.addView(swRem);
         cardRem.addView(remMain);
 
-        for (int i = 0; i < 4; i++) {
-            cardRem.addView(divider());
+        /* 折叠行：平时收起，只露总开关；点一下显示四类子开关（跟原来同一套存盘键） */
+        final LinearLayout remBox = new LinearLayout(this);
+        remBox.setOrientation(LinearLayout.VERTICAL);
+        remBox.setVisibility(remOpen ? View.VISIBLE : View.GONE);
+
+        final TextView remFold = new TextView(this);
+        remFold.setText(remOpen ? "收起全部通知内容 \u2303" : "显示全部通知内容 \u2304");
+        remFold.setTextSize(12);
+        remFold.setTextColor(C_SUB);
+        remFold.setGravity(Gravity.CENTER);
+        remFold.setPadding(0, dp(9), 0, dp(9));
+        remFold.setOnClickListener(v -> {
+            boolean open = remBox.getVisibility() != View.VISIBLE;
+            remBox.setVisibility(open ? View.VISIBLE : View.GONE);
+            remFold.setText(open ? "收起全部通知内容 \u2303" : "显示全部通知内容 \u2304");
+            rsp.edit().putBoolean("rt.rem.open", open).apply();
+        });
+        cardRem.addView(remFold);
+
+        boolean remOn0 = rsp.getBoolean(Realtime.K_REM_ON, true);
+        for (int i2 = 0; i2 < 4; i2++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(6), 0, dp(6));
             TextView lb = new TextView(this);
-            lb.setText(remLabels[i]);
+            lb.setText(remLabels[i2]);
             lb.setTextSize(13);
             lb.setTextColor(C_TEXT);
             row.addView(lb, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            final SharedPreferences spR = rsp;
-            final String key = remKeys[i];
+            final String key = remKeys[i2];
             final android.widget.Switch sw = themeSwitch();
-            sw.setChecked(spR.getBoolean(key, remDefs[i]));
-            sw.setEnabled(spR.getBoolean(Realtime.K_REM_ON, true));
-            sw.setAlpha(spR.getBoolean(Realtime.K_REM_ON, true) ? 1f : 0.45f);
-            sw.setOnCheckedChangeListener((v, on) -> spR.edit().putBoolean(key, on).apply());
-            remSubs[i] = sw;
+            sw.setChecked(rsp.getBoolean(key, remDefs[i2]));
+            sw.setEnabled(remOn0);
+            sw.setAlpha(remOn0 ? 1f : 0.45f);
+            sw.setOnCheckedChangeListener((v, on) -> rsp.edit().putBoolean(key, on).apply());
+            remSubs[i2] = sw;
             row.addView(sw);
-            cardRem.addView(row);
+            remBox.addView(row);
         }
+        cardRem.addView(remBox);
         c.addView(cardRem);
 
         /* ===== 外观：主题模式（跟随系统 / 浅色 / 深色）=====
