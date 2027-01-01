@@ -2004,11 +2004,12 @@ public class Ledger {
             TextView rs = refreshButton(a, onReset);
             rs.setText("重置");
             rs.setTextColor(Theme.sub);
-            LinearLayout.LayoutParams rsl = lp(LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            rsl.leftMargin = sx(42);   /* 两颗按钮之间留出约 12dp，描边不再贴着 */
-            rs.setLayoutParams(rsl);
+            rs.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
             row.addView(rs);
+            /* 用一个固定宽度的空档把两颗按钮隔开：不靠 margin，宽度写死一定生效 */
+            View gapR = new View(a);
+            row.addView(gapR, lp(sx(56), 1));
         }
 
         TextView rf = refreshButton(a, onRefresh);
