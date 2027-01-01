@@ -5546,9 +5546,9 @@ public class MainActivity extends Activity {
         final SharedPreferences rsp = getSharedPreferences(PREF, MODE_PRIVATE);
         final boolean remOpen = rsp.getBoolean("rt.rem.open", false);
 
-        final String[] remLabels = {"部隊遠征帰還", "手入完成", "鍛刀完成", "内番完成"};
-        final String[] remKeys = {Realtime.K_REM_TEAM, Realtime.K_REM_HEAL,
-                Realtime.K_REM_FORGE, Realtime.K_REM_NAIBAN};
+        final String[] remLabels = {"远征归还", "内番完成", "鍛刀完成", "手入完成"};
+        final String[] remKeys = {Realtime.K_REM_TEAM, Realtime.K_REM_NAIBAN,
+                Realtime.K_REM_FORGE, Realtime.K_REM_HEAL};
         final boolean[] remDefs = {true, true, true, false};
         final android.widget.Switch[] remSubs = new android.widget.Switch[4];
 
@@ -5603,16 +5603,25 @@ public class MainActivity extends Activity {
         cardRem.addView(remFold);
 
         boolean remOn0 = rsp.getBoolean(Realtime.K_REM_ON, true);
+        /* 展开后一排两个开关：远征归还 / 内番完成，第二行 鍛刀完成 / 手入完成 */
+        LinearLayout rowA = null;
         for (int i2 = 0; i2 < 4; i2++) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(6), 0, dp(6));
+            if (i2 % 2 == 0) {
+                rowA = new LinearLayout(this);
+                rowA.setOrientation(LinearLayout.HORIZONTAL);
+                rowA.setGravity(Gravity.CENTER_VERTICAL);
+                if (i2 > 0) rowA.setPadding(0, dp(4), 0, 0);
+                remBox.addView(rowA);
+            }
+            LinearLayout half = new LinearLayout(this);
+            half.setOrientation(LinearLayout.HORIZONTAL);
+            half.setGravity(Gravity.CENTER_VERTICAL);
             TextView lb = new TextView(this);
             lb.setText(remLabels[i2]);
             lb.setTextSize(13);
             lb.setTextColor(C_TEXT);
-            row.addView(lb, new LinearLayout.LayoutParams(0,
+            lb.setSingleLine(true);
+            half.addView(lb, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             final String key = remKeys[i2];
             final android.widget.Switch sw = themeSwitch();
@@ -5621,8 +5630,11 @@ public class MainActivity extends Activity {
             sw.setAlpha(remOn0 ? 1f : 0.45f);
             sw.setOnCheckedChangeListener((v, on) -> rsp.edit().putBoolean(key, on).apply());
             remSubs[i2] = sw;
-            row.addView(sw);
-            remBox.addView(row);
+            half.addView(sw);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i2 % 2 == 1) hlp.leftMargin = dp(12);
+            rowA.addView(half, hlp);
         }
         cardRem.addView(remBox);
         c.addView(cardRem);
