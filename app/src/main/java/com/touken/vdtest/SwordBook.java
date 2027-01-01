@@ -37,7 +37,8 @@ public class SwordBook {
     public static int lastSegs = 0;
     public static String lastDetail = "";
 
-    private static String[] names;
+    private static String[] names;      // 基础刀名（模板按这个顺序渲，每名 per 张）
+    private static String[] tplName;    // 每张模板各自对应的刀名（长度 = 模板数）
     private static float[][] vec;
     private static volatile boolean loading;
 
@@ -80,7 +81,7 @@ public class SwordBook {
             }
             at.recycle();
             vec = out.toArray(new float[0][]);
-            names = outName.toArray(new String[0]);
+            tplName = outName.toArray(new String[0]);
         } catch (Throwable e) {
             vec = null;
         } finally {
@@ -138,12 +139,12 @@ public class SwordBook {
             Row r = oneRow(gray, w, H, x0, sg[0] - 6, sg[1] + 8);
             if (r != null) {
                 res.add(r);
-                det.append("\n  y").append(sg[0]).append("-").append(sg[1])
+                det.append(" | y").append(sg[0]).append("-").append(sg[1])
                         .append(" 字").append(r.chars)
                         .append(" 分").append(fmt(r.score)).append("/").append(fmt(r.second))
                         .append(" → ").append(r.name == null ? "未识别" : r.name);
             } else {
-                det.append("\n  y").append(sg[0]).append("-").append(sg[1]).append(" 太窄/无墨，跳过");
+                det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 太窄/无墨，跳过");
             }
         }
         lastDetail = "屏 " + W + "x" + H + "  名字列 x" + x0 + "~" + x1
