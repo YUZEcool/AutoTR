@@ -5584,7 +5584,7 @@ public class MainActivity extends Activity {
         card4.addView(bgRow);
 
         TextView bgD = new TextView(this);
-        bgD.setText("开着＝切到后台、熄屏也能继续跑；关掉＝只允许前台，切走或熄屏立刻停。");
+        bgD.setText("开着＝切到后台、熄屏也能继续跑\n关掉＝只允许前台，切走或熄屏立刻停");   /* 两个状态各占一行，不挤在一句里 */
         bgD.setTextSize(11);
         bgD.setTextColor(C_SUB);
         bgD.setLineSpacing(dp(2), 1f);
