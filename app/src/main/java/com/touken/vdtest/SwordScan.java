@@ -132,6 +132,7 @@ public class SwordScan {
     private static final float[] P_DECIDE = {1385f, 1138f};  /* 底部「決定」 */
     private static final float[] P_SWORD  = {45f, 368f};     /* 左侧竖排「刀劍男士」（本丸/一览都有） */
     private static final float[] P_MENU   = {2676f, 64f};    /* 右上「目録」 */
+    private static final float[] P_BACK   = {267f, 50f};     /* 一览页左上那颗返回箭头 */
 
     /** 翻屏进度回调（第几屏、累计多少把），给界面显示用 */
     public interface Prog { void step(int screens, int rows); }
@@ -269,6 +270,17 @@ public class SwordScan {
         return rows;
     }
 
+    /** 读完退回本丸：点左上那颗返回箭头，确认真的离开了列表再收手 */
+    private static void backToHonmaru(Context c, VdCore core) {
+        for (int i = 0; i < 2; i++) {
+            tapP(core, P_BACK);
+            sleep(1300);
+            if (!inList(c, core)) { log("读完已退回本丸"); return; }
+            log("点了返回还停在列表，再点一次");
+        }
+        log("两次返回都没离开一览 → 停在原地，不继续乱点");
+    }
+
     /**
      * 极化两轮读：先读「極」再读「初」，两轮行数相加就是整册。
      * 页面状态不对（不在一览、面板没关）时返回 null，交给界面如实提示。
@@ -280,22 +292,26 @@ public class SwordScan {
             log("没能站到「刀劍男士一覽」上，这一轮不读，也不乱点");
             return null;
         }
-        scrollTop(core);                     /* 先回到第一屏，两个轮次都从顶开始 */
-        List<SwordBook.Row> all = new java.util.ArrayList<>();
-        List<SwordBook.Row> pol = oneRound(c, core, true, prog);
-        if (!looksLikeList(pol)) {
-            log("極 这一轮没读到行，停止（多半是页面不在一览或面板没关）");
-            return null;
-        }
-        all.addAll(pol);
-        scrollTop(core);
-        List<SwordBook.Row> base = oneRound(c, core, false, prog);
-        if (!looksLikeList(base)) {
-            log("初 这一轮没读到行，先按極 这一轮的结果交回去");
+        try {
+            scrollTop(core);                 /* 先回到第一屏，两个轮次都从顶开始 */
+            List<SwordBook.Row> all = new java.util.ArrayList<>();
+            List<SwordBook.Row> pol = oneRound(c, core, true, prog);
+            if (!looksLikeList(pol)) {
+                log("極 这一轮没读到行，停止（多半是页面不在一览或面板没关）");
+                return null;
+            }
+            all.addAll(pol);
+            scrollTop(core);
+            List<SwordBook.Row> base = oneRound(c, core, false, prog);
+            if (!looksLikeList(base)) {
+                log("初 这一轮没读到行，先按極 这一轮的结果交回去");
+                return all;
+            }
+            all.addAll(base);
+            log("两轮合计 " + all.size() + " 把（極 " + pol.size() + " / 初 " + base.size() + "）");
             return all;
+        } finally {
+            backToHonmaru(c, core);          /* 不管读成没读成，收尾都退回本丸 */
         }
-        all.addAll(base);
-        log("两轮合计 " + all.size() + " 把（極 " + pol.size() + " / 初 " + base.size() + "）");
-        return all;
     }
 }
