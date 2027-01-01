@@ -3945,7 +3945,7 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(2), dp(11), dp(2), dp(11));
+            row.setPadding(dp(2), dp(7), dp(2), dp(7));
 
             WakeDot dot = new WakeDot();
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(21), dp(21));
@@ -3974,8 +3974,8 @@ public class MainActivity extends Activity {
         srvHelp.setText("目前只能匹配日服，国服暂时待定。");
         srvHelp.setTextSize(11);
         srvHelp.setTextColor(C_SUB);
-        srvHelp.setLineSpacing(dp(4), 1f);
-        srvHelp.setPadding(0, dp(8), 0, 0);
+        srvHelp.setLineSpacing(dp(2), 1f);
+        srvHelp.setPadding(0, dp(6), 0, 0);
         c0.addView(srvHelp);
         p.addView(c0);
 
@@ -3991,7 +3991,7 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(2), dp(11), dp(2), dp(11));
+            row.setPadding(dp(2), dp(7), dp(2), dp(7));
 
             final WakeDot dot = new WakeDot();
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(21), dp(21));
@@ -4044,8 +4044,8 @@ public class MainActivity extends Activity {
                 + "登录本丸：启动游戏后登录到本丸界面。");
         wakeHelp.setTextSize(11);
         wakeHelp.setTextColor(C_SUB);
-        wakeHelp.setLineSpacing(dp(4), 1f);
-        wakeHelp.setPadding(0, dp(8), 0, 0);
+        wakeHelp.setLineSpacing(dp(2), 1f);
+        wakeHelp.setPadding(0, dp(6), 0, 0);
         c1.addView(wakeHelp);
 
         p.addView(c1);
