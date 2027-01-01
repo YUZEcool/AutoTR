@@ -108,6 +108,13 @@ public class Ledger {
         scale = a.getResources().getDisplayMetrics().widthPixels / 1440f;
     }
 
+    /** 重置时把台账这几样内存态也清掉，不然页面还挂着上一轮的字样 */
+    static void resetMemory() {
+        scanning = false;
+        hint = "";
+        showName = false;
+    }
+
     static SharedPreferences sp(Context c) {
         return c.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
     }
@@ -1906,6 +1913,12 @@ public class Ledger {
     /** 同一排页首（審神者 + 名字 + Lv + 眼睛 + 刷新）；刷新、重绘交给调用方决定，
         台账仍旧 refresh + populate，本丸内務交给它自己。 */
     static View header(Activity a, final Runnable onRefresh, final Runnable onRepaint) {
+        return header(a, onRefresh, onRepaint, null);
+    }
+
+    /** 带「重置」的那一版：onReset 传 null 就不出按钮（台账页仍走上面那条，样式一点不变） */
+    static View header(Activity a, final Runnable onRefresh, final Runnable onRepaint,
+                       final Runnable onReset) {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1985,6 +1998,18 @@ public class Ledger {
 
         View sp0 = new View(a);
         row.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        /* 刷新左边那颗「重置」：清空本丸内務已采集的全部数据，从头再采一次 */
+        if (onReset != null) {
+            TextView rs = refreshButton(a, onReset);
+            rs.setText("重置");
+            rs.setTextColor(Theme.sub);
+            LinearLayout.LayoutParams rsl = lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            rsl.leftMargin = sx(10);
+            rs.setLayoutParams(rsl);
+            row.addView(rs);
+        }
 
         TextView rf = refreshButton(a, onRefresh);
         rf.setText(scanning ? BUSY_TEXT : "刷新");

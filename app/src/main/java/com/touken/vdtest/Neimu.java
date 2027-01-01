@@ -72,7 +72,7 @@ public class Neimu {
         headCard.setOrientation(LinearLayout.VERTICAL);
         headCard.setBackground(round(Theme.card, sx(18)));
         headCard.setPadding(sx(54), sx(20), sx(54), sx(20));
-        headCard.addView(Ledger.header(a, Neimu::refreshAll, Neimu::repaint));
+        headCard.addView(Ledger.header(a, Neimu::refreshAll, Neimu::repaint, Neimu::resetAsk));
         root.addView(headCard);
 
         barBox = buildBar(a);
@@ -98,6 +98,46 @@ public class Neimu {
 
         repaint();
         return root;
+    }
+
+    /* ---------------- 页首「重置」：只清这四页采集到的数据 ---------------- */
+
+    /** 重置前问一句：这是清数据的动作，点错了要重新采一遍 */
+    private static void resetAsk() {
+        if (act == null) return;
+        new android.app.AlertDialog.Builder(act)
+                .setTitle("重置本丸内務")
+                .setMessage("清空已采集到的数据，四页都回到「未采集」：\n"
+                        + "· 物品页：審神者、資源 / 貨幣 / 札 / 補給\n"
+                        + "· 状况页：内番 / 锻刀 / 远征 / 手入、各部队状态\n"
+                        + "· 刀剑、刀装（还没接识别，现在本来就是空的）\n\n"
+                        + "任务配置、左列排列顺序、到点提醒都不受影响。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("重置", (d, w) -> resetDo())
+                .show();
+    }
+
+    /** 只清 lg.*（物品页那套台账）与 rt.*（状况页那套实时状态）；rt.rem.* 是提醒开关，留着 */
+    private static void resetDo() {
+        if (act == null) return;
+        android.content.SharedPreferences s = sp();
+        android.content.SharedPreferences.Editor ed = s.edit();
+        for (String k : s.getAll().keySet()) {
+            if (k == null) continue;
+            if (k.startsWith("rt.rem.")) continue;
+            if (k.startsWith("lg.") || k.startsWith("rt.")) ed.remove(k);
+        }
+        ed.apply();
+
+        Ledger.resetMemory();
+        busy = false;
+        stLives.clear();          /* 在办条上挂着的倒计时行一并撤掉 */
+        barNbAt = 0;
+        stLastTs = 0;
+        stWaitAt = 0;
+        VdService.logS("本丸内務：已重置（四页采集数据清空，配置与提醒未动）");
+        toast("已重置，点「刷新」重新采集");
+        repaint();
     }
 
     /* ---------------- 在办条：一格一类，点开只看这一类 ---------------- */
