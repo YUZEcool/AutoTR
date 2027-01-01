@@ -371,6 +371,9 @@ public class Ledger {
         return Glyph.match(v);
     }
 
+    /** 读取中按钮上的字，页首和页级共用，别各写一套 */
+    static final String BUSY_TEXT = "采集中…";
+
     /* =======================  刷新流程  ======================= */
 
     static void log(String s) {
@@ -1983,22 +1986,28 @@ public class Ledger {
         View sp0 = new View(a);
         row.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        /* 刷新按钮跟实时状态页那颗「手动刷新」同一套造型：
-           12sp 主色深字 + 淡粉底 + 1dp 淡粉描边 + 小圆角，尺寸跟着文字走 */
+        TextView rf = refreshButton(a, onRefresh);
+        rf.setText(scanning ? BUSY_TEXT : "刷新");
+        if (scanning) rf.setAlpha(0.45f);
+        rf.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        row.addView(rf);
+        return row;
+    }
+
+    /** 「刷新」按钮的唯一出处：页首那颗、本丸内務页级那颗都用这一个，
+        保证两处永远一模一样（12sp 主色深字 + 淡粉底 + 1dp 淡粉描边 + 小圆角，宽高跟着字走） */
+    static TextView refreshButton(Activity a, Runnable onRefresh) {
         TextView rf = new TextView(a);
-        rf.setText(scanning ? "采集中…" : "刷新");
+        rf.setText("刷新");
         rf.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         rf.setTextColor(Theme.primaryD);
         rf.setGravity(Gravity.CENTER);
         rf.setIncludeFontPadding(false);
         rf.setPadding(dpLs(12), dpLs(5), dpLs(12), dpLs(5));
         rf.setBackground(round(Theme.soft, dpLs(9), Math.max(1, dpLs(1)), dpColor(0xFFF0DCE3)));
-        if (scanning) rf.setAlpha(0.45f);
-        rf.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        press(rf, onRefresh);
-        row.addView(rf);
-        return row;
+        if (onRefresh != null) press(rf, onRefresh);
+        return rf;
     }
 
     static View section(Activity a, String title, String tsKey, String[][] items) {

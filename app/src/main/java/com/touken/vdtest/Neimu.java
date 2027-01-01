@@ -239,31 +239,29 @@ public class Neimu {
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(sx(6), sx(20), sx(6), sx(4));
+        r.setPadding(sx(6), sx(16), sx(6), sx(16));
 
-        /* 刷新按钮照页首那颗的造型，宽度跟着字走（刷新 / 读取中 自动变），
+        /* 搜索框、刷新、点检三件同高同中线，谁也不许上下错位 */
+        final int ROW_H = dpLs(24);
+
+        /* 刷新按钮照页首那颗的造型，宽度跟着字走（刷新 / 采集中… 自动变），和页首那颗是同一个控件，
            但给搜索框预留的是其中最大的那一档 —— 按钮变宽只吃中间那段空隙。 */
-        rfBtn = new TextView(a);
-        rfBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        rfBtn.setTextColor(Theme.primaryD);
-        rfBtn.setGravity(Gravity.CENTER);
-        rfBtn.setIncludeFontPadding(false);
-        rfBtn.setPadding(dpLs(12), dpLs(5), dpLs(12), dpLs(5));
-        rfBtn.setBackground(round(Theme.soft, dpLs(9), Math.max(1, dpLs(1)), dpColor(0xFFF0DCE3)));
+        rfBtn = Ledger.refreshButton(a, Neimu::refreshPage);
 
         /* 点检在最右，宽度按「点检 00:00」量死，字再多也不会被裁掉尾巴 */
         tsView = new TextView(a);
         tsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tsView.setTextColor(Theme.sub);
         tsView.setSingleLine(true);
-        tsView.setGravity(Gravity.END);
+        tsView.setIncludeFontPadding(false);
+        tsView.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         try { tsView.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
 
-        /* 用同一套字量一遍：按钮最宽的是「读取中」，点检最宽的是「点检 00:00」 */
+        /* 用同一套字量一遍：按钮最宽的是「采集中…」，点检最宽的是「点检 00:00」 */
         android.text.TextPaint tp = new android.text.TextPaint();
         tp.setTextSize(spToPx(12));
         tp.setTypeface(Typeface.DEFAULT);
-        int rfMax = (int) Math.ceil(Math.max(tp.measureText("\u21bb \u5237\u65b0"), tp.measureText("\u8bfb\u53d6\u4e2d"))) + dpLs(24);
+        int rfMax = (int) Math.ceil(tp.measureText(Ledger.BUSY_TEXT)) + dpLs(24);
         int tsMax = (int) Math.ceil(tp.measureText("\u70b9\u68c0 00:00")) + dpLs(4);
 
         int avail = a.getResources().getDisplayMetrics().widthPixels - 2 * sx(30) - 2 * sx(6);
@@ -274,20 +272,18 @@ public class Neimu {
 
         searchHolder = new LinearLayout(a);
         searchHolder.setOrientation(LinearLayout.VERTICAL);
-        r.addView(searchHolder, new LinearLayout.LayoutParams(searchW, LinearLayout.LayoutParams.WRAP_CONTENT));
+        r.addView(searchHolder, new LinearLayout.LayoutParams(searchW, ROW_H));
 
         View sp = new View(a);
         r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
 
         r.addView(rfBtn, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                LinearLayout.LayoutParams.WRAP_CONTENT, ROW_H));
 
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(tsMax,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(tsMax, ROW_H);
         tlp.leftMargin = dpLs(12);
         r.addView(tsView, tlp);
 
-        Ledger.press(rfBtn, Neimu::refreshPage);
         return r;
     }
 
@@ -366,15 +362,15 @@ public class Neimu {
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setBackground(round(Theme.card, sx(40), Math.max(1, sx(2)), Theme.line));
-        box.setPadding(sx(16), sx(4), sx(16), sx(4));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = sx(16);
-        box.setLayoutParams(blp);
+        box.setPadding(sx(16), 0, sx(16), 0);
+        box.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
 
         TextView mag = new TextView(act);
         mag.setText("\u2315");
         mag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        mag.setIncludeFontPadding(false);
+        mag.setGravity(Gravity.CENTER_VERTICAL);
         mag.setTextColor(Theme.primaryD);
         mag.setPadding(0, 0, sx(10), 0);
         box.addView(mag);
@@ -383,11 +379,16 @@ public class Neimu {
         e.setHint(hint);
         e.setText(q);
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        e.setIncludeFontPadding(false);
+        e.setMinHeight(0);
+        e.setMinimumHeight(0);
+        e.setSingleLine(true);
+        e.setGravity(Gravity.CENTER_VERTICAL);
         e.setTextColor(Theme.text);
         e.setHintTextColor(Theme.sub);
         e.setBackground(null);
         e.setSingleLine(true);
-        e.setPadding(0, sx(12), 0, sx(12));
+        e.setPadding(0, 0, 0, 0);
         e.setIncludeFontPadding(false);
         e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         e.setOnEditorActionListener((v, actionId, ev) -> {
@@ -405,7 +406,7 @@ public class Neimu {
                 }
             }
         });
-        box.addView(e, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(e, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
 
         countView = new TextView(act);
         countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
@@ -490,7 +491,7 @@ public class Neimu {
         if (tsView == null) return;
         String ts = Ledger.tsLatest(act);
         tsView.setText(ts.isEmpty() ? "点检 —" : "点检 " + ts);
-        rfBtn.setText(busy ? "读取中" : "↻ 刷新");
+        rfBtn.setText(busy ? Ledger.BUSY_TEXT : "刷新");
         rfBtn.setAlpha(busy ? 0.5f : 1f);
     }
 
