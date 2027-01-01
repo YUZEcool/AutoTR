@@ -5657,10 +5657,8 @@ public class MainActivity extends Activity {
         remTaskRow.setOrientation(LinearLayout.HORIZONTAL);
         remTaskRow.setGravity(Gravity.CENTER_VERTICAL);
         remTaskRow.setPadding(0, dp(4), 0, dp(2));
-        TextView remTaskT = new TextView(this);
-        remTaskT.setText("任务完成提醒");
-        remTaskT.setTextSize(14);
-        remTaskT.setTextColor(C_TEXT);
+        /* 跟上面「状况到点提醒」那颗同一档：15sp 粗、标题色 */
+        TextView remTaskT = rowTitle("任务完成提醒");
         remTaskRow.addView(remTaskT, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         final android.widget.Switch swTaskRem = themeSwitch();
