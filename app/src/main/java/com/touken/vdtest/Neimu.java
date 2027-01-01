@@ -39,7 +39,7 @@ public class Neimu {
     private static Activity act;
     private static float scale = 1f;
 
-    private static LinearLayout root, barBox, tabRow, content, listBox;
+    private static LinearLayout root, barBox, tabRow, content, listBox, searchHolder;
     private static final TextView[] barVals = new TextView[4];
     private static final TextView[] tabViews = new TextView[4];
     private static TextView totalView, tsView, rfBtn, countView;
@@ -74,6 +74,11 @@ public class Neimu {
         root.addView(tabRow);
 
         root.addView(buildPageRow(a));
+
+        /* 搜索框放在固定区、列表上方：不管列表滚到哪、键盘怎么顶，它都在原地不会被盖 */
+        searchHolder = new LinearLayout(a);
+        searchHolder.setOrientation(LinearLayout.VERTICAL);
+        root.addView(searchHolder);
 
         /* 上面几块固定不动，只有这块内容自己滚 */
         ScrollView sv = new ScrollView(a);
@@ -279,6 +284,11 @@ public class Neimu {
         content.removeAllViews();
         listBox = null;
         countView = null;
+        searchHolder.removeAllViews();
+        /* 只有内容是列表的三页要搜索框；状况是四张在办卡，没必要搜 */
+        boolean needSearch = cur != 2;
+        searchHolder.setVisibility(needSearch ? View.VISIBLE : View.GONE);
+        if (needSearch) searchHolder.addView(buildSearch(hintOf(cur)));
         switch (cur) {
             case 0: paintSword(); break;
             case 1: paintEquip(); break;
@@ -288,8 +298,13 @@ public class Neimu {
         paintPageRow();
     }
 
+    private static String hintOf(int tab) {
+        if (tab == 0) return "搜刀名 · 任意位置匹配";
+        if (tab == 1) return "搜刀装名 · 任意位置匹配";
+        return "搜物品名 · 任意位置匹配";
+    }
+
     private static void paintItems() {
-        content.addView(buildSearch("搜物品名 · 任意位置匹配"));
         listBox = new LinearLayout(act);
         listBox.setOrientation(LinearLayout.VERTICAL);
         content.addView(listBox);
@@ -348,6 +363,11 @@ public class Neimu {
         e.setSingleLine(true);
         e.setPadding(0, sx(12), 0, sx(12));
         e.setIncludeFontPadding(false);
+        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        e.setOnEditorActionListener((v, actionId, ev) -> {
+            hideKeyboard(v);
+            return true;
+        });
         e.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int st, int c, int a2) { }
             public void onTextChanged(CharSequence s, int st, int b, int c) { }
@@ -371,12 +391,10 @@ public class Neimu {
     }
 
     private static void paintSword() {
-        content.addView(buildSearch("搜刀名 · 任意位置匹配"));
         content.addView(placeholder("刀剑：按刀名一列排开 —— 多少振、在哪、気力、伤情。\n还没接识别，先摆位置。"));
     }
 
     private static void paintEquip() {
-        content.addView(buildSearch("搜刀装名 · 任意位置匹配"));
         content.addView(placeholder("刀装：全部刀装一列列出，每行标总数和「装 N · 未装 M」。\n还没接识别，先摆位置。"));
     }
 
@@ -519,6 +537,16 @@ public class Neimu {
         g.setCornerRadius(radius);
         if (stroke > 0) g.setStroke(stroke, strokeColor);
         return g;
+    }
+
+    /** 收起软键盘：按下「搜索」就收，别一直挂在屏幕上 */
+    private static void hideKeyboard(View v) {
+        try {
+            android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager)
+                    act.getSystemService(Activity.INPUT_METHOD_SERVICE);
+            if (im != null) im.hideSoftInputFromWindow(v.getWindowToken(), 0);
+            v.clearFocus();
+        } catch (Throwable ignored) {}
     }
 
     private static void toast(String s) {
