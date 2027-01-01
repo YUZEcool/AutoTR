@@ -1865,6 +1865,8 @@ public class Ledger {
         n += fillSection(a, box, "貨幣", CUR, filter);
         n += fillSection(a, box, "札", CARD, filter);
         n += fillSection(a, box, "補給", SUP, filter);
+        /* 第一段不要顶部留白：整段直接贴着上面那条搜索/刷新行，和刀剑页一样紧 */
+        if (box.getChildCount() > 0) box.getChildAt(0).setPadding(0, 0, 0, 0);
         tabular(box);
         return n;
     }

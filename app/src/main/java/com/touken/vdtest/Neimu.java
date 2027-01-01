@@ -942,7 +942,7 @@ public class Neimu {
         card.setPadding(dpLs(10), dpLs(5), dpLs(10), dpLs(5));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        clp.topMargin = dpLs(9);
+        clp.topMargin = dpLs(1);   /* 贴住上面那条刷新行，跟刀剑页的间距取同一档 */
         card.setLayoutParams(clp);
 
         LinearLayout one = new LinearLayout(act);
