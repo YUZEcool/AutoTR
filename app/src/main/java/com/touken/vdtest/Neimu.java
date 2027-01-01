@@ -34,7 +34,8 @@ public class Neimu {
 
     /** 在办四格的第二行：内番只显示一个归还时间，其余显示占用格数 n/总数。
         现在还是占位值，等锻刀 / 远征 / 手入 的状态识别接上，由那边填这里。 */
-    private static final String[] LIVE_VAL = {"—", "0/4", "0/5", "0/4"};
+        /* 内番三组同进同出只有一个归还时间，直接给时间（还没接识别先占位 00:00） */
+    private static final String[] LIVE_VAL = {"00:00", "0/4", "0/5", "0/4"};
 
     private static Activity act;
     private static float scale = 1f;
