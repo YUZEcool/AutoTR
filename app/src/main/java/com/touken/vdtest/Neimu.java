@@ -711,11 +711,13 @@ public class Neimu {
         /* 刀种只打一个字，跟游戏一览左边那个竖排字一致：短 / 脇 / 打 / 太 / 大 / 槍 / 薙 / 弓 */
         kd.setText(s.kd.isEmpty() ? "\u2014" : s.kd.substring(0, 1));
         kd.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(30));
-        kd.setTextColor(Theme.sub);
+        /* 读到刀种：实心主色底 + 底色上的字；没读到（占位「—」）仍走淡底，别把占位伪装成数据 */
+        boolean hasKd = !s.kd.isEmpty();
+        kd.setTextColor(hasKd ? Theme.onPrimary : Theme.sub);
         kd.setGravity(Gravity.CENTER);
         kd.setSingleLine(true);
         kd.setIncludeFontPadding(false);
-        kd.setBackground(round(Theme.soft, swW(34)));
+        kd.setBackground(round(hasKd ? Theme.primary : Theme.soft, swW(34)));
         LinearLayout.LayoutParams kdlp = new LinearLayout.LayoutParams(swW(64), swW(64));
         kdlp.rightMargin = swW(14);
         l1.addView(kd, kdlp);
