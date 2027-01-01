@@ -185,6 +185,7 @@ public class MainActivity extends Activity {
     private TextView tvChip;
     private final TextView[] mainTabs = new TextView[4];
     private final TextView[] subItems = new TextView[PAGE_COUNT];
+    private static boolean remFoldOpen;   /* 设置页「状况到点提醒」折叠区是否展开：只在本次运行内有效 */
     private int curMain = 0, curSub = 0;   /* 打开软件停在任务页时，默认选中「开始唤醒」 */
     private boolean editTasks = false;   /* 「编辑任务」模式：左侧只拖动排序，增删分页在右侧参数栏 */
     private LinearLayout taskEditCard;
@@ -5544,7 +5545,9 @@ public class MainActivity extends Activity {
 
         LinearLayout cardRem = card();
         final SharedPreferences rsp = getSharedPreferences(PREF, MODE_PRIVATE);
-        final boolean remOpen = rsp.getBoolean("rt.rem.open", false);
+        /* 折叠状态只在本次开着的这段时间里记：退出软件再进来一律回到收起，
+           所以不走存盘，也不读写 rt.rem.open */
+        final boolean remOpen = remFoldOpen;
 
         final String[] remLabels = {"遠征帰還", "内番完成", "鍛刀完成", "手入完成"};
         final String[] remKeys = {Realtime.K_REM_TEAM, Realtime.K_REM_NAIBAN,
@@ -5598,7 +5601,7 @@ public class MainActivity extends Activity {
             boolean open = remBox.getVisibility() != View.VISIBLE;
             remBox.setVisibility(open ? View.VISIBLE : View.GONE);
             remFold.setText(open ? "收起全部通知内容 \u2303" : "显示全部通知内容 \u2304");
-            rsp.edit().putBoolean("rt.rem.open", open).apply();
+            remFoldOpen = open;
         });
         cardRem.addView(remFold);
 
