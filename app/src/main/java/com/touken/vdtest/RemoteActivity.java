@@ -26,6 +26,13 @@ import android.widget.TextView;
  */
 public class RemoteActivity extends Activity {
 
+    /** 字号锁死：系统把字体调大 / 调粗时，这页里的字一律按原大小排，避免版式被挤坏 */
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(FontFix.wrap(base));
+    }
+
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private FrameView fv;
     private TextView tvInfo;

@@ -64,6 +64,13 @@ import java.util.List;
  */
 public class MainActivity extends Activity {
 
+    /** 字号锁死：系统把字体调大 / 调粗时，这页里的字一律按原大小排，避免版式被挤坏 */
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(FontFix.wrap(base));
+    }
+
+
     /* 配色：灰粉（主色 Theme.c(0xFFC9788E)） */
     /* 界面配色统一从 Theme 色板取（浅色=现值不变，深色=另一套），只影响外观 */
     /** 任务模块总数：0~5 原有，7=一振刷花，8=习合搓糖，6=实时状态（原「本丸资产」已并进顶部「本丸内務」，不再单列） */

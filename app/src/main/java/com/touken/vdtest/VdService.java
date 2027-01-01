@@ -35,6 +35,13 @@ import java.util.Locale;
  */
 public class VdService extends Service {
 
+    /** 字号锁死：系统把字体调大 / 调粗时，这页里的字一律按原大小排，避免版式被挤坏 */
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(FontFix.wrap(base));
+    }
+
+
     public static final int PORT = 12345;
     private static final String CH = "vd";
 
