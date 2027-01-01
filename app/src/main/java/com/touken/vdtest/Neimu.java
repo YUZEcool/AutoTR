@@ -44,6 +44,7 @@ public class Neimu {
     private static final TextView[] barVals = new TextView[4];
     private static final TextView[] tabViews = new TextView[4];
     private static TextView tsView, rfBtn, countView;
+    private static LinearLayout pageRowView;   /* 页级那一行：状况页整行收起，刷新挪进内番卡右上 */
 
     private static int cur = 3;      /* 暂时停在物品页：现在只有它有真数据 */
     private static String q = "";    /* 物品页搜索词 */
@@ -75,7 +76,8 @@ public class Neimu {
         tabRow = buildTabs(a);
         root.addView(tabRow);
 
-        root.addView(buildPageRow(a));
+        pageRowView = buildPageRow(a);
+        root.addView(pageRowView);
 
         /* 上面几块固定不动，只有这块内容自己滚 */
         ScrollView sv = new ScrollView(a);
@@ -426,49 +428,357 @@ public class Neimu {
         content.addView(placeholder("刀装：全部刀装一列列出，每行标总数和「装 N · 未装 M」。\n还没接识别，先摆位置。"));
     }
 
-    private static void paintStatus() {
-        String[] names = {"内番", "锻刀", "远征", "手入"};
-        String[] desc = {"三组一起出去，只有一个归还时间", "4 格各自独立倒计时",
-                "5 支部队各去各的，各一条归还时间", "4 格各自独立倒计时"};
-        for (int i = 0; i < 4; i++) {
-            LinearLayout card = new LinearLayout(act);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(round(Theme.soft, sx(18)));
-            card.setPadding(sx(30), sx(20), sx(30), sx(22));
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            clp.topMargin = sx(16);
-            card.setLayoutParams(clp);
+    /* ==================== 状况页：读「实时状态」那套存盘，按定稿摆 ==================== */
 
-            LinearLayout line = new LinearLayout(act);
-            line.setOrientation(LinearLayout.HORIZONTAL);
-            line.setGravity(Gravity.CENTER_VERTICAL);
-            TextView h = new TextView(act);
-            h.setText(names[i]);
-            h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            h.setTextColor(Theme.title);
-            h.setTypeface(null, Typeface.BOLD);
-            line.addView(h);
-            View sp = new View(act);
-            line.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
-            TextView v = new TextView(act);
-            v.setText(LIVE_VAL[i]);
-            v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            v.setTextColor(Theme.sub);
-            v.setSingleLine(true);
-            try { v.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-            line.addView(v);
-            card.addView(line);
+    private static final java.util.List<StLive> stLives = new java.util.ArrayList<>();
+    private static android.os.Handler stTick;
+    private static long stLastTs = -1, barNbAt = 0;
+    private static TextView barNb;
 
-            TextView d = new TextView(act);
-            d.setText(desc[i] + "\n还没接识别，暂时没有明细。");
-            d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            d.setTextColor(Theme.sub);
-            d.setLineSpacing(0, 1.35f);
-            d.setPadding(0, sx(12), 0, 0);
-            card.addView(d);
-            content.addView(card);
+    /** 一条正在走的状况行：到点就把状态词换成完成类、时间清成破折号 */
+    private static final class StLive {
+        TextView st, tm, eta;
+        long at;
+        String done;
+    }
+
+    private static final Runnable stRun = new Runnable() {
+        @Override public void run() {
+            long now = System.currentTimeMillis();
+            for (StLive l : stLives) {
+                if (l.at <= 0) continue;
+                if (now >= l.at) {
+                    l.at = 0;
+                    if (l.st != null) { l.st.setText(l.done); l.st.setTextColor(Theme.primaryD); }
+                    if (l.tm != null) { l.tm.setText("\u2014"); l.tm.setTextColor(Theme.sub); }
+                    if (l.eta != null) l.eta.setText("");
+                } else if (l.tm != null) {
+                    l.tm.setText(shortT(l.at - now));
+                }
+            }
+            if (barNb != null && barNbAt > 0) {
+                if (now >= barNbAt) { barNbAt = 0; barNb.setText("\u2014"); }
+                else barNb.setText(shortT(barNbAt - now));
+            }
+            boolean live = stTick != null && stLives.size() > 0;
+            if (live) stTick.postDelayed(stRun, 500);
+            /* 别处（实时状态页、任务流程）刚读完 → 这一页跟着换，不用再手点 */
+            if (act != null && cur == 2) {
+                long ts = sp().getLong(Realtime.K_TS, 0L);
+                if (ts > 0 && ts != stLastTs) { stLastTs = ts; paintPage(); }
+            }
         }
+    };
+
+    private static android.content.SharedPreferences sp() {
+        return act.getSharedPreferences(MainActivity.PREF, android.content.Context.MODE_PRIVATE);
+    }
+
+    private static void paintStatus() {
+        stLives.clear();
+        barNb = null;
+        barNbAt = 0;
+        long base = sp().getLong(Realtime.K_TS, 0L);
+        String nb = sp().getString(Realtime.K_NAIBAN, "");
+
+        content.addView(naibanCard(base, nb));
+        content.addView(statusCard("远征", base, Realtime.K_TEAM, 5, 0,
+                "遠征中", "已帰還", "部隊", "待機中"));
+        content.addView(statusCard("锻刀", base, Realtime.K_FORGE, 4, 10,
+                "鍛刀中", "鍛刀完成", "鍛錬所", "未使用"));
+        content.addView(statusCard("手入", base, Realtime.K_HEAL, 4, 5,
+                "手入中", "手入完成", "手入部屋", "未使用"));
+
+        fillBar();
+        if (stTick == null) stTick = new android.os.Handler(android.os.Looper.getMainLooper());
+        stTick.removeCallbacks(stRun);
+        stTick.postDelayed(stRun, 500);
+    }
+
+    /** 内番：一条轻卡，右上角放「点检时间 + 刷新」，右列叠剩余倒计时与「预计 HH:mm 归来」 */
+    private static LinearLayout naibanCard(long base, String nb) {
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(Theme.card, dpLs(9)));
+        card.setPadding(dpLs(10), dpLs(4), dpLs(10), dpLs(5));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dpLs(9);
+        card.setLayoutParams(clp);
+
+        LinearLayout top = new LinearLayout(act);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(new View(act), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView stamp = new TextView(act);
+        stamp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        stamp.setTextColor(Theme.sub);
+        stamp.setIncludeFontPadding(false);
+        stamp.setText(base > 0 ? "点检 " + new java.text.SimpleDateFormat("MM-dd HH:mm",
+                java.util.Locale.US).format(new java.util.Date(base)) : "点检 未采集");
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.rightMargin = dpLs(8);
+        top.addView(stamp, tlp);
+
+        TextView rf = Ledger.refreshButton(act, Neimu::refreshPage);
+        top.addView(rf, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dpLs(24)));
+        card.addView(top);
+
+        LinearLayout one = new LinearLayout(act);
+        one.setOrientation(LinearLayout.HORIZONTAL);
+        one.setGravity(Gravity.CENTER_VERTICAL);
+        one.setPadding(0, dpLs(2), 0, dpLs(4));
+
+        TextView t = new TextView(act);
+        t.setText("内番");
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setTextColor(Theme.title);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setSingleLine(true);
+        t.setIncludeFontPadding(false);
+        one.addView(t, new LinearLayout.LayoutParams(dpLs(80),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView st = new TextView(act);
+        st.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        st.setSingleLine(true);
+        st.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dpLs(53),
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.rightMargin = dpLs(7);
+        one.addView(new View(act), new LinearLayout.LayoutParams(0, 1, 1f));
+        one.addView(st, slp);
+
+        TextView b = new TextView(act);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setGravity(Gravity.END);
+        b.setIncludeFontPadding(false);
+        try { b.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+
+        TextView em = new TextView(act);
+        em.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        em.setTextColor(Theme.sub);
+        em.setGravity(Gravity.END);
+        em.setIncludeFontPadding(false);
+
+        LinearLayout rt = new LinearLayout(act);
+        rt.setOrientation(LinearLayout.VERTICAL);
+        rt.setGravity(Gravity.END);
+        rt.addView(b);
+        rt.addView(em);
+        one.addView(rt, new LinearLayout.LayoutParams(dpLs(77),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        card.addView(one);
+
+        boolean ok = nb != null && nb.length() == 8;
+        long alt = ok ? Realtime.fireAt(base, nb) : -1;
+        long z = sp().getLong(Realtime.K_Z[9], 0L);
+        long at = (ok && z > 0 && Math.abs(z - alt) < 5000) ? z : alt;
+        boolean over = at > 0 && at <= System.currentTimeMillis();
+        if (base <= 0) {
+            st.setText("未采集");
+            st.setTextColor(Theme.disabled);
+            b.setText("\u2014");
+            b.setTextColor(Theme.sub);
+        } else if (ok && !over) {
+            st.setText("内番中");
+            st.setTextColor(Theme.text);
+            b.setText(shortT(at - System.currentTimeMillis()));
+            b.setTextColor(Theme.primaryD);
+            String eta = Realtime.etaText(base, nb);
+            em.setText(eta.length() > 0 ? eta + " 归还" : "");
+            StLive l = new StLive();
+            l.st = st; l.tm = b; l.eta = em; l.at = at; l.done = "内番完成";
+            stLives.add(l);
+        } else if (ok && over) {
+            st.setText("内番完成");
+            st.setTextColor(Theme.primaryD);
+            b.setText("\u2014");
+            b.setTextColor(Theme.sub);
+        } else if (nb != null && nb.length() > 0) {
+            st.setText(nb);
+            st.setTextColor(Theme.sub);
+            b.setText("\u2014");
+            b.setTextColor(Theme.sub);
+        } else {
+            st.setText("未识别");
+            st.setTextColor(Theme.disabled);
+            b.setText("\u2014");
+            b.setTextColor(Theme.sub);
+        }
+        return card;
+    }
+
+    /** 一块：标题 + n 行「原生行名 / 状态词 / 时间叠预计」，块内不写占用数（汇总条已有） */
+    private static LinearLayout statusCard(String title, long base, String[] keys, int n, int zOff,
+                                           String running, String done, String prefix, String idle) {
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(Theme.card, dpLs(9)));
+        card.setPadding(dpLs(10), dpLs(4), dpLs(10), dpLs(5));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dpLs(9);
+        card.setLayoutParams(clp);
+
+        TextView h = new TextView(act);
+        h.setText(title);
+        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        h.setTextColor(Theme.title);
+        h.setTypeface(null, Typeface.BOLD);
+        h.setIncludeFontPadding(false);
+        h.setPadding(0, dpLs(3), 0, dpLs(2));
+        card.addView(h);
+
+        for (int i = 0; i < n; i++) {
+            View ln = new View(act);
+            ln.setBackgroundColor(Theme.line);
+            card.addView(ln, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, dpLs(0.34f))));
+            card.addView(stRow(prefix + cnNum(i), sp().getString(keys[i], ""), base,
+                    sp().getLong(Realtime.K_Z[zOff + i], 0L), running, done, idle));
+        }
+        return card;
+    }
+
+    /** 一行：行名（游戏原生叫法）/ 状态词（定宽左对齐）/ 右侧叠倒计时与「预计 HH:mm」 */
+    private static LinearLayout stRow(String name, String v, long base, long z,
+                                      String running, String done, String idle) {
+        LinearLayout r = new LinearLayout(act);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dpLs(6), 0, dpLs(6));
+
+        TextView nm = new TextView(act);
+        nm.setText(name);
+        nm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        nm.setTextColor(Theme.sub);
+        nm.setSingleLine(true);
+        nm.setIncludeFontPadding(false);
+        r.addView(nm, new LinearLayout.LayoutParams(dpLs(80),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        r.addView(new View(act), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView st = new TextView(act);
+        st.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        st.setSingleLine(true);
+        st.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dpLs(53),
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.rightMargin = dpLs(7);
+        r.addView(st, slp);
+
+        TextView b = new TextView(act);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setGravity(Gravity.END);
+        b.setIncludeFontPadding(false);
+        try { b.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+
+        TextView em = new TextView(act);
+        em.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        em.setTextColor(Theme.sub);
+        em.setGravity(Gravity.END);
+        em.setIncludeFontPadding(false);
+
+        LinearLayout rt = new LinearLayout(act);
+        rt.setOrientation(LinearLayout.VERTICAL);
+        rt.setGravity(Gravity.END);
+        rt.addView(b);
+        rt.addView(em);
+        r.addView(rt, new LinearLayout.LayoutParams(dpLs(77),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        boolean ok = v != null && v.length() == 8;
+        long alt = ok ? Realtime.fireAt(base, v) : -1;
+        long at = (ok && z > 0 && Math.abs(z - alt) < 5000) ? z : alt;
+        boolean over = at > 0 && at <= System.currentTimeMillis();
+        if (base <= 0) {
+            st.setText("未采集");
+            st.setTextColor(Theme.disabled);
+            b.setText("\u2014");
+            b.setTextColor(Theme.sub);
+        } else if (ok && !over) {
+            st.setText(running);
+            st.setTextColor(Theme.text);
+            b.setText(shortT(at - System.currentTimeMillis()));
+            b.setTextColor(Theme.primaryD);
+            em.setText(Realtime.etaText(base, v));
+            StLive l = new StLive();
+            l.st = st; l.tm = b; l.eta = em; l.at = at; l.done = done;
+            stLives.add(l);
+        } else if (ok && over) {
+            st.setText(done);
+            st.setTextColor(Theme.primaryD);
+            b.setText("\u2014");
+            b.setTextColor(Theme.sub);
+        } else if (v != null && v.length() > 0) {
+            st.setText(v);
+            st.setTextColor("完成".equals(v) ? Theme.primaryD : Theme.sub);
+            b.setText("\u2014");
+            b.setTextColor(Theme.sub);
+        } else {
+            st.setText("未识别");
+            st.setTextColor(Theme.disabled);
+            b.setText("\u2014");
+            b.setTextColor(Theme.sub);
+        }
+        return r;
+    }
+
+    /** 汇总条：内番走倒计时，其余三个写占用格数 n/总数 */
+    private static void fillBar() {
+        if (act == null) return;
+        android.content.SharedPreferences s = sp();
+        long base = s.getLong(Realtime.K_TS, 0L);
+        if (base <= 0) {
+            fillBar();
+            barNb = null;
+            barNbAt = 0;
+            return;
+        }
+        String nb = s.getString(Realtime.K_NAIBAN, "");
+        boolean nbOk = nb != null && nb.length() == 8;
+        long z = s.getLong(Realtime.K_Z[9], 0L);
+        long alt = nbOk ? Realtime.fireAt(base, nb) : -1;
+        long at = (nbOk && z > 0 && Math.abs(z - alt) < 5000) ? z : alt;
+        barNb = barVals[0];
+        barNbAt = at > System.currentTimeMillis() ? at : 0;
+        if (barNb != null) barNb.setText(barNbAt > 0
+                ? shortT(barNbAt - System.currentTimeMillis()) : "\u2014");
+        if (barVals[1] != null)
+            barVals[1].setText(used(s, Realtime.K_FORGE, 4, "未使用") + "/4");
+        if (barVals[2] != null)
+            barVals[2].setText(used(s, Realtime.K_TEAM, 5, "待機中") + "/5");
+        if (barVals[3] != null)
+            barVals[3].setText(used(s, Realtime.K_HEAL, 4, "未使用") + "/4");
+    }
+
+    private static int used(android.content.SharedPreferences s, String[] keys, int n, String idleWord) {
+        int c = 0;
+        for (int i = 0; i < n; i++) {
+            String v = s.getString(keys[i], "");
+            if (v != null && v.length() > 0 && !idleWord.equals(v)) c++;
+        }
+        return c;
+    }
+
+    /** 剩余毫秒 → 一小时内 m:ss，超过一小时 h:mm:ss（远征常见几十小时） */
+    private static String shortT(long ms) {
+        long s2 = Math.max(0, (ms + 999) / 1000);
+        long h = s2 / 3600, m = (s2 % 3600) / 60, ss = s2 % 60;
+        if (h > 0) return String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, ss);
+        return String.format(java.util.Locale.US, "%d:%02d", m, ss);
+    }
+
+    private static String cnNum(int i) {
+        String[] a = {"一", "二", "三", "四", "五"};
+        return a[Math.max(0, Math.min(4, i))];
     }
 
     private static View placeholder(String text) {
@@ -489,6 +799,7 @@ public class Neimu {
     /* ---------------- 页级一行按当前页填 ---------------- */
 
     private static void paintPageRow() {
+        if (pageRowView != null) pageRowView.setVisibility(cur == 2 ? View.GONE : View.VISIBLE);
         if (tsView == null) return;
         String ts = Ledger.tsLatest(act);
         tsView.setText(ts.isEmpty() ? "点检 —" : "点检 " + ts);
@@ -513,6 +824,16 @@ public class Neimu {
     /** 每页那颗：现在只有物品页有识别，其余页还没接，如实提示 */
     private static void refreshPage() {
         if (busy) return;
+        if (cur == 2) {
+            /* 状况页：走实时状态那一套（回本丸 → 点状況 → 读 14 项 → 收面板），读完这里自动换 */
+            VdCore core = MainActivity.INSTANCE == null ? null : MainActivity.INSTANCE.rtCore();
+            if (core == null) {
+                toast("服务还没连上，稍等再试");
+                return;
+            }
+            Realtime.manualRefresh(act, core);
+            return;
+        }
         if (cur != 3) {
             toast("这一页还没接识别，先用物品页或页首那颗刷新");
             return;
@@ -526,7 +847,7 @@ public class Neimu {
         busy = false;
         paintTabs();
         paintPage();
-        for (int i = 0; i < 4; i++) if (barVals[i] != null) barVals[i].setText(LIVE_VAL[i]);
+        fillBar();
         paintPageRow();
     }
 
