@@ -146,11 +146,19 @@ public class SwordBook {
 
         lastSegs = segs.size();
         StringBuilder det = new StringBuilder();
+        /* 行距过滤：真行之间固定隔一行高（约 174px），紧贴着上一行的段是表格残渣，直接跳过 */
+        int minGap = (int) (H * 120f / 1280f);
+        int lastY = -1;
         for (int[] sg : segs) {
+            if (lastY >= 0 && sg[0] - lastY < minGap) {
+                det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 行距过近，丢弃");
+                continue;
+            }
             Row r = oneRow(gray, w, H, x0, sg[0] - 6, sg[1] + 8);
             if (r != null) {
                 fillNums(f, sg[0], r);
                 r.kd = kindOf(r.name);
+                lastY = sg[0];
                 res.add(r);
                 det.append(" | y").append(sg[0]).append("-").append(sg[1])
                         .append(" 字").append(r.chars)
@@ -272,8 +280,8 @@ public class SwordBook {
             int gx1 = (int) Math.round(W * AX[i + 1] / 2772f) - inset;
             String s = NumBook.read(f, gx0, gx1, gy0, gy1);
             r.v[i] = val(s);
-            r.full[i] = yellow(f, gx0, gx1, gy0, gy1);
-            sb.append(' ').append(nz(s)).append(r.full[i] ? "(满)" : "");
+            /* 满格黄底暂不打标：游戏数值栏本身就是统一米黄底、个别格才是白的，靠底色判满会错标 */
+            sb.append(' ').append(nz(s));
         }
         r.numDetail = sb.toString();
     }
@@ -285,27 +293,24 @@ public class SwordBook {
         return NumBook.read(f, x0, x1, y0, y1);
     }
 
-    /** 游戏里「已填满」那格是黄底、未满白底：取格内左上那小块底色判 */
+    /** 游戏里「已填满」那格是黄底、未满白底：数格内偏黄像素占多大比例，不看单点 */
     private static boolean yellow(Bitmap f, int x0, int x1, int y0, int y1) {
         int w = x1 - x0, h = y1 - y0;
         if (w < 12 || h < 12) return false;
-        int sx0 = x0 + w / 5, sx1 = x0 + w / 2;
-        int sy0 = y0 + h / 7, sy1 = y0 + h / 3;
-        long r = 0, g = 0, b = 0;
-        int n = 0;
         int W = f.getWidth(), H = f.getHeight();
-        for (int y = sy0; y <= sy1 && y < H; y++) {
-            for (int x = sx0; x <= sx1 && x < W; x++) {
-                int p = f.getPixel(x, y);
-                r += (p >> 16) & 0xff;
-                g += (p >> 8) & 0xff;
-                b += p & 0xff;
-                n++;
+        int[] px = new int[w];
+        int hit = 0, all = 0;
+        for (int y = y0 + h / 6; y < y1 - h / 6 && y < H; y++) {
+            if (y < 0) continue;
+            f.getPixels(px, 0, w, x0, y, w, 1);
+            for (int x = 0; x < w; x++) {
+                int p = px[x];
+                int r = (p >> 16) & 0xff, g = (p >> 8) & 0xff, b = p & 0xff;
+                if (r > 195 && g > 165 && b < 215 && r - b > 25) hit++;
+                all++;
             }
         }
-        if (n == 0) return false;
-        r /= n; g /= n; b /= n;
-        return r - b > 30 && r > 195 && b < 205;
+        return all > 0 && hit > all * 0.45f;
     }
 
     /** 数字串转整数，读不到 / 位数离谱一律 -1 */

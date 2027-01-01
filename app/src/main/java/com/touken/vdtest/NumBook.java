@@ -29,7 +29,7 @@ public class NumBook {
     private static final int MINW = 2;
     private static final float NARROW = 0.34f;   // 宽高比小于这个 = 「1」
     private static final float TH_F = 0.55f;     // 二值化位置
-    private static final float EDGE = 0.85f;     // 边缘整列/整行墨密度超过这个 = 表格线
+    private static final float EDGE = 0.75f;     // 边缘整列/整行墨密度超过这个 = 表格线
 
     private static float[][] vec;      // 每张字模一个单位向量
     private static int[] cls;          // 每张字模的类别下标
@@ -77,13 +77,15 @@ public class NumBook {
             List<float[]> out = new ArrayList<>();
             List<Integer> outCls = new ArrayList<>();
             int total = count > 0 ? count : (at.getWidth() / TW) * (at.getHeight() / TH);
+            /* 图集里同一个字符是连着放的（每类 perT 张），所以第 i 张属于第 i/perT 类 */
+            int perT = Math.max(1, total / label.length);
             for (int i = 0; i < total; i++) {
                 int ox = (i % COLS) * TW, oy = (i / COLS) * TH;
                 if (oy + TH > at.getHeight() || ox + TW > at.getWidth()) break;
                 float[] v = unit(tile(at, ox, oy));
                 if (v == null) continue;
                 out.add(v);
-                outCls.add(i % label.length);
+                outCls.add(i / perT);
             }
             at.recycle();
             if (out.isEmpty()) return;
@@ -132,13 +134,13 @@ public class NumBook {
 
         /* 只在外两圈里剥表格线：整列/整行几乎都是墨才算 */
         for (int y = 0; y < h; y++) {
-            if (y > 1 && y < h - 2) continue;
+            if (y >= Math.max(3, (int) (h * 0.13f)) && y < h - Math.max(3, (int) (h * 0.13f))) continue;
             int cnt = 0;
             for (int x = 0; x < w; x++) if (ink[y * w + x]) cnt++;
             if (cnt > w * EDGE) for (int x = 0; x < w; x++) ink[y * w + x] = false;
         }
         for (int x = 0; x < w; x++) {
-            if (x > 1 && x < w - 2) continue;
+            if (x >= Math.max(3, (int) (w * 0.10f)) && x < w - Math.max(3, (int) (w * 0.10f))) continue;
             int cnt = 0;
             for (int y = 0; y < h; y++) if (ink[y * w + x]) cnt++;
             if (cnt > h * EDGE) for (int y = 0; y < h; y++) ink[y * w + x] = false;
