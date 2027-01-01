@@ -238,20 +238,31 @@ public class SwordScan {
      */
     private static boolean gotoList(Context c, VdCore core) {
         if (inList(c, core)) { log("已在一览页"); return true; }
-        log("不在一览 → 先点目録回本丸");
+        /* 已经站在本丸上：左侧那颗「刀劍男士」直接点进去，别去点目録
+           —— 在本丸点目録会打开目録面板，反而把左边那排按钮盖住 */
+        if (Ledger.atHome(core)) {
+            log("当前在本丸 → 直接点左侧「刀劍男士」");
+            tapP(core, P_SWORD);
+            sleep(1400);
+            if (inList(c, core)) { log("进到一览了"); return true; }
+            log("点「刀劍男士」没进到一览，再点一次");
+            tapP(core, P_SWORD);
+            sleep(1400);
+            boolean ok = inList(c, core);
+            log(ok ? "第二次进去了" : "两下都没进到一览 → 交给界面提示，不乱点");
+            return ok;
+        }
+        /* 不在本丸（面板开着或停在别的页）：先收面板 → 目録回本丸 → 再点刀劍 */
+        log("不在一览也不在本丸 → 收面板 + 点目録回本丸");
+        try { Ledger.closePanels(core); } catch (Throwable ignored) { }
+        sleep(400);
         tapP(core, P_MENU);
-        sleep(1100);
+        sleep(1200);
         tapP(core, P_SWORD);
         sleep(1500);
-        if (inList(c, core)) { log("从本丸点「刀劍男士」进来了"); return true; }
-        log("第一次点「刀劍男士」没进去，重试一次（可能目録还盖着）");
-        tapP(core, P_MENU);
-        sleep(1100);
-        tapP(core, P_SWORD);
-        sleep(1500);
-        boolean ok = inList(c, core);
-        log(ok ? "重试后进来了" : "两次都没进到一览 → 交给界面提示，不乱点");
-        return ok;
+        if (inList(c, core)) { log("回本丸后进到一览了"); return true; }
+        log("没进到一览 → 交给界面提示，不乱点");
+        return false;
     }
 
     /** 打开面板 → 全部解除 → 点「極」或「初」→ 決定，然后整册读一轮 */
