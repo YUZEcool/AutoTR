@@ -5559,7 +5559,16 @@ public class MainActivity extends Activity {
         LinearLayout remMain = new LinearLayout(this);
         remMain.setOrientation(LinearLayout.HORIZONTAL);
         remMain.setGravity(Gravity.CENTER_VERTICAL);
-        TextView remT = rowTitle("状况到点提醒（总开关）");   /* 跟「主题模式」那颗同一档 15sp 粗 */
+        TextView remT = new TextView(this);
+        android.text.SpannableString remTs =
+                new android.text.SpannableString("状况到点提醒（总开关）");
+        /* 括号里的「（总开关）」跟着主字一起变小变淡，再收半号，当注释读 */
+        remTs.setSpan(new android.text.style.RelativeSizeSpan(12f / 14f), 6, 11,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        remT.setText(remTs);
+        remT.setTextSize(14);
+        remT.setTextColor(C_SUB);
+        remT.setPadding(0, 0, 0, dp(2));
         remMain.addView(remT, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
