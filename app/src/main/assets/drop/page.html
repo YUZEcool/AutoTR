@@ -15,7 +15,7 @@ font-size:12px;display:flex;align-items:center;justify-content:center;padding:0 
 overflow:hidden;white-space:nowrap}
 .cp.on{background:__PRIM__;color:__ONP__;font-weight:bold}
 .rmap{color:__TEXT__}
-.sep{height:1px;background:__LINE__;margin:12px 2px 0}
+.sep{height:1px;background:__LINE__;margin:11px 2px 0}
 .meta{display:flex;align-items:flex-end;justify-content:space-between;margin-top:14px}
 .meta .l{font-size:13px;font-weight:bold;color:__TITLE__}
 .meta .r{font-size:10.5px;color:__SUB__;padding-bottom:1px}
@@ -78,7 +78,7 @@ function pickMap(e, s) {
 function viewMap() {
   mode = 'map';
   var m = pickMap(curEra + 1, curSlot + 1);
-  var h = '<div class="row">';
+  var h = '<div class="sep"></div><div class="row">';
   for (var e = 0; e < 8; e++) {
     h += '<div class="cp' + (e === curEra ? ' on' : '') + '" data-e="' + e + '">' + DATA.eras[e] + '</div>';
   }
