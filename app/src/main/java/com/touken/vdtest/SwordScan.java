@@ -237,6 +237,15 @@ public class SwordScan {
         return hold > 0;
     }
 
+    /** 点完按钮后别只看一眼：一览页要加载，等它一下，最多等 ms 毫秒，期间每 500ms 核一次 */
+    private static boolean waitList(Context c, VdCore core, int ms) {
+        for (int t = 0; t <= ms; t += 500) {
+            if (inList(c, core)) return true;
+            sleep(500);
+        }
+        return false;
+    }
+
     /**
      * 站到「刀劍男士一覽」上：已经在一览就不动；不在就先点右侧「目録」退回本丸，
      * 再点左侧竖排的「刀劍男士」进去。和其他模块的入口是同一套。
@@ -251,12 +260,10 @@ public class SwordScan {
         if (home) {
             log("入口②：不在一览、当前在本丸 → 点左侧「刀劍男士」");
             tapP(core, P_SWORD);
-            sleep(1400);
-            if (inList(c, core)) { log("入口②：进到一览了"); return true; }
-            log("入口②：点「刀劍男士」没进到一览，再点一次");
+            if (waitList(c, core, 8000)) { log("入口②：进到一览了"); return true; }
+            log("入口②：等 8 秒还没进到一览，再点一次");
             tapP(core, P_SWORD);
-            sleep(1400);
-            if (inList(c, core)) { log("入口②：第二次进去了"); return true; }
+            if (waitList(c, core, 8000)) { log("入口②：第二次进去了"); return true; }
             log("入口②：本丸这条路没走通，降到入口③兜底");
         } else {
             log("入口③：既不在本丸也不在一览（面板开着或停在别的页）");
@@ -275,21 +282,17 @@ public class SwordScan {
             log("入口③：归位抛错 " + e);
         }
         if (back) {
-            log("入口③：已回到本丸 → 点左侧「刀劍男士」");
+            log("入口③：已回到本丸 → 点左侧「刀劍男士」（一览要加载，最长等 10 秒）");
             tapP(core, P_SWORD);
-            sleep(1500);
+            if (waitList(c, core, 10000)) { log("入口③：进到一览了"); return true; }
             Bitmap after = Ledger.grab(core);
             if (after != null) {
                 saveShot(after, "sword_after_tag.png");
-                int a = SwordBook.lastHold;
                 after.recycle();
-                log("入口③：点完「刀劍男士」的画面已存 sword_after_tag.png（上一次读数 hold=" + a + "）");
+                log("入口③：等 10 秒还没进到一览，画面已存 sword_after_tag.png，再点一次");
             }
-            if (inList(c, core)) { log("入口③：进到一览了"); return true; }
-            log("入口③：回了本丸但没点进一览，再点一次");
             tapP(core, P_SWORD);
-            sleep(1500);
-            if (inList(c, core)) { log("入口③：第二次进去了"); return true; }
+            if (waitList(c, core, 10000)) { log("入口③：第二次进去了"); return true; }
         } else {
             log("入口③：没能归位到本丸（游戏可能不在前台）");
         }
