@@ -10,11 +10,10 @@ body{background:__BG__;font-family:sans-serif;padding:12px 12px 22px;color:__TEX
 font-size:13px;padding:0 16px;outline:none}
 #q::placeholder{color:__SUB__}
 .row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px}
-.cp{position:relative;height:36px;border-radius:18px;background:__SOFT__;color:__SUB__;
-font-size:11.5px;line-height:36px;text-align:center;overflow:hidden;white-space:nowrap}
-.cp b{position:absolute;right:13px;bottom:3px;font-size:9.5px;font-weight:normal;opacity:.7;line-height:10px}
+.cp{height:36px;border-radius:18px;background:__SOFT__;color:__SUB__;
+font-size:12px;display:flex;align-items:center;justify-content:center;padding:0 4px;
+overflow:hidden;white-space:nowrap}
 .cp.on{background:__PRIM__;color:__ONP__;font-weight:bold}
-.cp.on b{opacity:.75}
 .rmap{color:__TEXT__}
 .sep{height:1px;background:__LINE__;margin:12px 2px 0}
 .meta{display:flex;align-items:flex-end;justify-content:space-between;margin-top:14px}
@@ -81,14 +80,13 @@ function viewMap() {
   var m = pickMap(curEra + 1, curSlot + 1);
   var h = '<div class="row">';
   for (var e = 0; e < 8; e++) {
-    h += '<div class="cp' + (e === curEra ? ' on' : '') + '" data-e="' + e + '">' + DATA.eras[e] +
-      '<b>' + (e + 1) + '</b></div>';
+    h += '<div class="cp' + (e === curEra ? ' on' : '') + '" data-e="' + e + '">' + DATA.eras[e] + '</div>';
   }
   h += '</div><div class="sep"></div><div class="row">';
   for (var s = 0; s < 4; s++) {
     var mm = pickMap(curEra + 1, s + 1);
     h += '<div class="cp rmap' + (s === curSlot ? ' on' : '') + '" data-s="' + s + '">' +
-      (mm ? mm.name : '') + '<b>' + (s + 1) + '</b></div>';
+      (mm ? mm.name : '') + '</div>';
   }
   h += '</div>';
   if (!m) { document.getElementById('view').innerHTML = h + '<div class="none">这张图没有数据</div>'; return; }
