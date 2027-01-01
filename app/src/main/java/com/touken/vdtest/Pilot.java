@@ -63,7 +63,7 @@ public class Pilot {
     static final String[] PG_NAME = {"开始唤醒", "部队出阵", "限时活动", "战场演练", "远征内番", "报酬领取",
             "实时状态", "一振刷花", "习合搓糖"};
     /** 默认分页顺序：一振刷花、习合搓糖紧跟「报酬领取」 */
-    private static final int[] DEFAULT_PAGES = {0, 1, 2, 3, 4, 5, 7, 8, 6};
+    private static final int[] DEFAULT_PAGES = {0, 1, 2, 3, 4, 5, 7, 8};
     /** 指针：本次计划正执行到第几项（0 开始，指 PLAN 的下标）；一项做完指针 +1，没有别的记账 */
     public static volatile int PLAN_POS = 0;
     /** 出陣前手入（用户口径）：开关 / 一次最多修几把 / 修哪几档伤（位 1=軽 2=中 4=重）/ 用不用加速符 */
@@ -710,7 +710,7 @@ public class Pilot {
                     } else {
                         v = MainActivity.pageIdxOf(t);
                     }
-                    if (v >= 0 && !out.contains(v)) out.add(v);
+                    if (v >= 0 && !MainActivity.pageGone(v) && !out.contains(v)) out.add(v);
                 }
             }
         } catch (Throwable ignored) {}
@@ -726,8 +726,6 @@ public class Pilot {
         if (pageIdx == 2) return EV_ON;
         /* 报酬领取：任務一覧里按四个页签点「一括受取」 */
         if (pageIdx == 5) return RW[0] || RW[1] || RW[2] || RW[3];
-        /* 实时状态：进本丸点「状況」读一遍倒计时，读完关面板回本丸 */
-        if (pageIdx == 6) return true;
         return false;
     }
 
@@ -761,12 +759,6 @@ public class Pilot {
                 EventPilot.run(core, ctx, tpls, cb);
             } catch (Throwable t) {
                 dt(cb, "限时活动模块出错：" + t);
-            }
-        } else if (due == 6) {
-            try {
-                Realtime.run(core, ctx, tpls, cb);
-            } catch (Throwable t) {
-                dt(cb, "实时状态模块出错：" + t);
             }
         }
     }

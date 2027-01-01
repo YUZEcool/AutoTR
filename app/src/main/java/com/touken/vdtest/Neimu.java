@@ -432,7 +432,7 @@ public class Neimu {
 
     private static final java.util.List<StLive> stLives = new java.util.ArrayList<>();
     private static android.os.Handler stTick;
-    private static long stLastTs = -1, barNbAt = 0;
+    private static long stLastTs = -1, barNbAt = 0, stWaitAt = 0;
     private static TextView barNb;
 
     /** 一条正在走的状况行：到点就把状态词换成完成类、时间清成破折号 */
@@ -465,7 +465,17 @@ public class Neimu {
             /* 别处（实时状态页、任务流程）刚读完 → 这一页跟着换，不用再手点 */
             if (act != null && cur == 2) {
                 long ts = sp().getLong(Realtime.K_TS, 0L);
-                if (ts > 0 && ts != stLastTs) { stLastTs = ts; paintPage(); }
+                if (ts > 0 && ts != stLastTs) {
+                    stLastTs = ts;
+                    busy = false;
+                    stWaitAt = 0;
+                    paintPage();
+                } else if (stWaitAt > 0 && now - stWaitAt > 90000) {
+                    /* 读不到（没在本丸、面板没开）也别让按钮一直挂着「采集中…」 */
+                    busy = false;
+                    stWaitAt = 0;
+                    paintPageRow();
+                }
             }
         }
     };
@@ -818,6 +828,10 @@ public class Neimu {
                 toast("服务还没连上，稍等再试");
                 return;
             }
+            stLastTs = sp().getLong(Realtime.K_TS, 0L);
+            stWaitAt = System.currentTimeMillis();
+            busy = true;
+            paintPageRow();
             Realtime.manualRefresh(act, core);
             return;
         }

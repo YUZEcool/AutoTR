@@ -1485,6 +1485,7 @@ public class MainActivity extends Activity {
         java.util.List<Integer> pages = cfgPages();
         for (int k = 0; k < pages.size(); k++) {
             final int idx = pages.get(k);
+            if (pageGone(idx)) continue;
 
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.HORIZONTAL);
@@ -2365,7 +2366,7 @@ public class MainActivity extends Activity {
         }
 
         java.util.List<Integer> rest = new java.util.ArrayList<>();
-        for (int i = 0; i < PAGE_COUNT; i++) if (!pages.contains(i)) rest.add(i);
+        for (int i = 0; i < PAGE_COUNT; i++) if (!pages.contains(i) && !pageGone(i)) rest.add(i);
         if (!rest.isEmpty()) {
             TextView h = new TextView(this);
             h.setText("未加入的模块（点一下加回来）");
@@ -2457,7 +2458,7 @@ public class MainActivity extends Activity {
         final java.util.List<Integer> rest = new java.util.ArrayList<>();
         java.util.List<String> labels = new java.util.ArrayList<>();
         for (int i = 0; i < PAGE_COUNT; i++) {
-            if (!pages.contains(i)) { rest.add(i); labels.add(PAGE_NAMES[i]); }
+            if (!pages.contains(i) && !pageGone(i)) { rest.add(i); labels.add(PAGE_NAMES[i]); }
         }
         if (rest.isEmpty()) { toast(PAGE_COUNT + " 个任务分页都已在列表里"); return; }
         new AlertDialog.Builder(this)
@@ -2624,6 +2625,12 @@ public class MainActivity extends Activity {
         return (idx >= 0 && idx < PAGE_ID.length) ? PAGE_ID[idx] : null;
     }
 
+    /** 已经并进别处、不再作为任务模块单列的页（代号留在表里保证索引不变）：
+        实时状态 → 并入顶部「本丸内務 · 状况」页，读取能力保留给它自己那颗刷新用 */
+    static boolean pageGone(int idx) {
+        return idx == 6;
+    }
+
     /** 每页的勾选键：开始唤醒沿用老的 wake_on，其余按代号存 */
     static String chkKey(int idx) {
         if (idx == 0) return "wake_on";
@@ -2632,7 +2639,7 @@ public class MainActivity extends Activity {
     }
 
     /** 默认分页顺序：一振刷花、习合搓糖紧跟在「报酬领取」后面 */
-    private static final int[] DEFAULT_PAGES = {0, 1, 2, 3, 4, 5, 7, 8, 6};
+    private static final int[] DEFAULT_PAGES = {0, 1, 2, 3, 4, 5, 7, 8};
 
     private static final String CFG_SEP = "\u0001";
     private static final String CFG_ALL_KEYS = "wake_on=1;mode=0;era=0;map=0;team=0;form=0";
@@ -2764,7 +2771,7 @@ public class MainActivity extends Activity {
                 } else {
                     v = pageIdxOf(t);
                 }
-                if (v >= 0 && !out.contains(v)) out.add(v);
+                if (v >= 0 && !pageGone(v) && !out.contains(v)) out.add(v);
             }
         }
         /* 只有「这份配置还从来没存过顺序」时才给默认那一套；
