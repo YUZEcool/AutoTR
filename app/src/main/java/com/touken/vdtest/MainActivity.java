@@ -5561,7 +5561,7 @@ public class MainActivity extends Activity {
         remMain.setGravity(Gravity.CENTER_VERTICAL);
         TextView remT = new TextView(this);
         android.text.SpannableString remTs =
-                new android.text.SpannableString("状况到点提醒（总开关）");
+                new android.text.SpannableString("状况到点通知（总开关）");
         /* 主字跟「主题模式」同档（15sp 粗、标题色），只有括号里的「（总开关）」
            收一号并转灰，当注释读 */
         remTs.setSpan(new android.text.style.RelativeSizeSpan(12f / 15f), 6, 11,
@@ -5658,7 +5658,7 @@ public class MainActivity extends Activity {
         remTaskRow.setGravity(Gravity.CENTER_VERTICAL);
         remTaskRow.setPadding(0, dp(4), 0, dp(2));
         /* 跟上面「状况到点提醒」那颗同一档：15sp 粗、标题色 */
-        TextView remTaskT = rowTitle("任务完成提醒");
+        TextView remTaskT = rowTitle("任务完成通知");
         remTaskRow.addView(remTaskT, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         final android.widget.Switch swTaskRem = themeSwitch();
