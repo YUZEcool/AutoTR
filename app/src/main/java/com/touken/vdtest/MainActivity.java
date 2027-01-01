@@ -5546,7 +5546,7 @@ public class MainActivity extends Activity {
         final SharedPreferences rsp = getSharedPreferences(PREF, MODE_PRIVATE);
         final boolean remOpen = rsp.getBoolean("rt.rem.open", false);
 
-        final String[] remLabels = {"远征归还", "内番完成", "鍛刀完成", "手入完成"};
+        final String[] remLabels = {"遠征帰還", "内番完成", "鍛刀完成", "手入完成"};
         final String[] remKeys = {Realtime.K_REM_TEAM, Realtime.K_REM_NAIBAN,
                 Realtime.K_REM_FORGE, Realtime.K_REM_HEAL};
         final boolean[] remDefs = {true, true, true, false};
