@@ -88,6 +88,8 @@ public class Realtime {
     public static final String K_REM_HEAL = "rt.rem.h";
     public static final String K_REM_FORGE = "rt.rem.f";
     public static final String K_REM_NAIBAN = "rt.rem.n";
+    /** 任务完成提醒：跑图任务自己跑完时弹一条，跟上面「状况到点提醒」那套互不牵连 */
+    public static final String K_REM_TASK = "rt.rem.task";
 
     static final String CHANNEL = "rt_remind";
 
@@ -946,6 +948,13 @@ public class Realtime {
             return;
         }
         notifyNow(c, text);
+    }
+
+    /** 任务完成提醒：只看它自己那颗开关，不走「狀況到點提醒」的总开关 */
+    static void taskDone(Context c, String text) {
+        SharedPreferences sp = c.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
+        if (!sp.getBoolean(K_REM_TASK, true)) return;
+        deliver(c, text);
     }
 
     static boolean canPost(Context c) {

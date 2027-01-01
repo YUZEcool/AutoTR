@@ -5649,6 +5649,28 @@ public class MainActivity extends Activity {
             rowA.addView(half, hlp);
         }
         cardRem.addView(remBox);
+
+        /* 跟卡里其它行同一条分隔线：任务完成提醒是另一类提醒，不塞进折叠区，
+           也不受上面那颗总开关管 */
+        cardRem.addView(divider());
+        LinearLayout remTaskRow = new LinearLayout(this);
+        remTaskRow.setOrientation(LinearLayout.HORIZONTAL);
+        remTaskRow.setGravity(Gravity.CENTER_VERTICAL);
+        remTaskRow.setPadding(0, dp(4), 0, dp(2));
+        TextView remTaskT = new TextView(this);
+        remTaskT.setText("任务完成提醒");
+        remTaskT.setTextSize(14);
+        remTaskT.setTextColor(C_TEXT);
+        remTaskRow.addView(remTaskT, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final android.widget.Switch swTaskRem = themeSwitch();
+        swTaskRem.setChecked(rsp.getBoolean(Realtime.K_REM_TASK, true));
+        swTaskRem.setOnCheckedChangeListener((v, on) -> {
+            rsp.edit().putBoolean(Realtime.K_REM_TASK, on).apply();
+            if (on) askNotifyPermission();
+        });
+        remTaskRow.addView(swTaskRem);
+        cardRem.addView(remTaskRow);
         c.addView(cardRem);
 
         /* ===== 外观：主题模式（跟随系统 / 浅色 / 深色）=====
