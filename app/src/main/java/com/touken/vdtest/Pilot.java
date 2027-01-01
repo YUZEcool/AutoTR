@@ -421,7 +421,7 @@ public class Pilot {
             BOOT_PUSH = gb(sp, "wake_on", true) && (wm != 0);
             /* 勾选键跟界面一致按「页序号」存：0=开始唤醒（wake_on）、1=部队出阵 … 7=一振刷花、8=习合搓糖。 */
             CHK[0] = gb(sp, "wake_on", true);
-            for (int i = 1; i < PG_NAME.length; i++) CHK[i] = gb(sp, "chk_" + i, false);
+            for (int i = 1; i < PG_NAME.length; i++) CHK[i] = gb(sp, MainActivity.chkKey(i), false);
             TEAM = Math.max(0, Math.min(4, gi(sp, "team", 0)));
             FORM = Math.max(0, Math.min(5, gi(sp, "form", 0)));
             CHG_ON = gb(sp, "chg_cap", true);
@@ -470,7 +470,7 @@ public class Pilot {
            部队、刀种、极化、刀装、等级、気力、刷几把刀 全部走刷花自己的参数，不跟「部队出阵」共用。 */
         android.content.SharedPreferences fsp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
         INNER_KEEP = gb(fsp, "naiban_yes", true);
-        Flower.ON = gb(fsp, "chk_7", false);
+        Flower.ON = gb(fsp, "chk_flower", false);
         if (Flower.ON) {
             Flower.TEAM = Math.max(0, Math.min(4, gi(fsp, "flo_team", 0)));
             Flower.COUNT = Math.max(1, Math.min(100, gi(fsp, "flo_count", 12)));
@@ -701,10 +701,16 @@ public class Pilot {
             if (raw == null || raw.trim().isEmpty()) raw = sp.getString("order_" + cur, "");
             if (raw != null && !raw.trim().isEmpty()) {
                 for (String x : raw.split(",")) {
-                    try {
-                        int v = Integer.parseInt(x.trim());
-                        if (v >= 0 && v < PG_NAME.length && !out.contains(v)) out.add(v);
-                    } catch (Throwable ignored) {}
+                    String t = x.trim();
+                    if (t.isEmpty()) continue;
+                    int v = -1;
+                    if (t.matches("\\d+")) {
+                        try { v = Integer.parseInt(t); } catch (Throwable ignored) {}
+                        if (v < 0 || v >= PG_NAME.length) v = -1;
+                    } else {
+                        v = MainActivity.pageIdxOf(t);
+                    }
+                    if (v >= 0 && !out.contains(v)) out.add(v);
                 }
             }
         } catch (Throwable ignored) {}

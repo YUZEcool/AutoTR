@@ -284,6 +284,7 @@ public class MainActivity extends Activity {
         }
         migrateEventParams(sp0);
         migratePagesV2(sp0);
+        migratePagesV3(sp0);
         setContentView(buildUi());
         Crash.reportLast(this);
 
@@ -2417,7 +2418,7 @@ public class MainActivity extends Activity {
             cb.setTypeface(null, Typeface.BOLD);
             cb.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
             cb.setSelected(idx == 0 ? isWakeOn(this)
-                    : getSharedPreferences(PREF, MODE_PRIVATE).getBoolean("chk_" + idx, false));
+                    : getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(chkKey(idx), false));
             cb.setOnClickListener(v -> {
                 boolean on = !cb.isSelected();
                 cb.setSelected(on);
@@ -2430,7 +2431,7 @@ public class MainActivity extends Activity {
                             : "关（不拉起游戏，自己先把游戏开到本丸）") + "（已热保存）");
                 } else {
                     getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                            .putBoolean("chk_" + idx, on).apply();
+                            .putBoolean(chkKey(idx), on).apply();
                     hotSaveCfg();
                     VdService.logS("分页勾选：" + names[idx] + " = " + (on ? "开" : "关") + "（已热保存）");
                 }
@@ -2530,6 +2531,29 @@ public class MainActivity extends Activity {
     private static final String[] PAGE_NAMES = {"开始唤醒", "部队出阵", "限时活动", "战场演练",
             "远征内番", "报酬领取", "实时状态", "一振刷花", "习合搓糖"};
 
+    /** 模块身份（代号）：存盘只存这串字，不存「排第几」。
+        以后要加新模块，无论插在哪一格，都往这串表里加代号、老代号一个不动，
+        老配置里的顺序和勾选就永远不会指到别的页上。下标只当运行时数组位置。 */
+    private static final String[] PAGE_ID = {"wake", "sortie", "event", "drill", "expedition",
+            "reward", "realtime", "flower", "gou"};
+
+    static int pageIdxOf(String id) {
+        if (id == null) return -1;
+        for (int i = 0; i < PAGE_ID.length; i++) if (PAGE_ID[i].equals(id)) return i;
+        return -1;
+    }
+
+    static String pageIdOf(int idx) {
+        return (idx >= 0 && idx < PAGE_ID.length) ? PAGE_ID[idx] : null;
+    }
+
+    /** 每页的勾选键：开始唤醒沿用老的 wake_on，其余按代号存 */
+    static String chkKey(int idx) {
+        if (idx == 0) return "wake_on";
+        String id = pageIdOf(idx);
+        return id == null ? "chk_unknown" : ("chk_" + id);
+    }
+
     /** 默认分页顺序：一振刷花、习合搓糖紧跟在「报酬领取」后面 */
     private static final int[] DEFAULT_PAGES = {0, 1, 2, 3, 4, 5, 7, 8, 6};
 
@@ -2547,6 +2571,8 @@ public class MainActivity extends Activity {
             if (!(en.getValue() instanceof String)) continue;
             String raw = (String) en.getValue();
             if (raw == null || raw.trim().isEmpty()) continue;
+            /* 已经是模块代号（wake/sortie…）的不再动，免得同一份数据被搬两遍 */
+            if (!raw.matches("[\\s\\d,]*")) continue;
             StringBuilder sb = new StringBuilder();
             boolean changed = false;
             for (String x : raw.split(",")) {
@@ -2571,6 +2597,54 @@ public class MainActivity extends Activity {
         VdService.logS("任务分页迁移：本丸资产已并进顶部「本丸内務」，各配置已同步更新编号");
     }
 
+    /** 一次性迁移（代号化）：页序从「排第几」改成模块代号，勾选键 chk_N 改成 chk_<代号>。
+     *  动之前先把老值原样备份到 bak_ 开头的键，出问题能照原样还原。 */
+    private void migratePagesV3(SharedPreferences sp) {
+        if (sp.getBoolean("mig_pages_v3", false)) return;
+        SharedPreferences.Editor e = sp.edit();
+        java.util.Map<String, ?> all = sp.getAll();
+        int pageKeys = 0, chkKeys = 0;
+        for (java.util.Map.Entry<String, ?> en : all.entrySet()) {
+            String k = en.getKey();
+            if (!(en.getValue() instanceof String)) continue;
+            if (!(k.startsWith("pages_") || k.startsWith("order_"))) continue;
+            String raw = (String) en.getValue();
+            if (raw == null || raw.trim().isEmpty()) continue;
+            StringBuilder sb = new StringBuilder();
+            boolean changed = false;
+            for (String x : raw.split(",")) {
+                String t = x.trim();
+                if (t.isEmpty()) continue;
+                int v = -1;
+                if (t.matches("\\d+")) {
+                    try { v = Integer.parseInt(t); } catch (Throwable ignored) {}
+                    if (v < 0 || v >= PAGE_ID.length) v = -1;
+                    changed = true;
+                } else {
+                    v = pageIdxOf(t);
+                }
+                if (v < 0) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(PAGE_ID[v]);
+            }
+            if (!changed || sb.length() == 0) continue;
+            e.putString("bak_" + k, raw);
+            e.putString(k, sb.toString());
+            pageKeys++;
+        }
+        for (int i = 1; i < PAGE_ID.length; i++) {
+            String oldK = "chk_" + i, newK = chkKey(i);
+            if (!sp.contains(oldK)) continue;
+            boolean v = sp.getBoolean(oldK, false);
+            e.putBoolean("bak_" + oldK, v);
+            e.putBoolean(newK, v);
+            chkKeys++;
+        }
+        for (int i = 1; i < PAGE_ID.length; i++) e.remove("chk_" + i);
+        e.putBoolean("mig_pages_v3", true).apply();
+        VdService.logS("任务分页代号化：顺序 " + pageKeys + " 份、" + chkKeys + " 个勾选已搬到模块代号上（老值备份在 bak_ 键）");
+    }
+
     private String cfgCurName() {
         java.util.List<String> ns = cfgNames();
         int cur = getSharedPreferences(PREF, MODE_PRIVATE).getInt("cfg_cur", 0);
@@ -2590,10 +2664,16 @@ public class MainActivity extends Activity {
         java.util.List<Integer> out = new java.util.ArrayList<>();
         if (raw != null && !raw.trim().isEmpty()) {
             for (String x : raw.split(",")) {
-                try {
-                    int v = Integer.parseInt(x.trim());
-                    if (v >= 0 && v < PAGE_COUNT && !out.contains(v)) out.add(v);
-                } catch (Throwable ignored) {}
+                String t = x.trim();
+                if (t.isEmpty()) continue;
+                int v = -1;
+                if (t.matches("\\d+")) {
+                    try { v = Integer.parseInt(t); } catch (Throwable ignored) {}
+                    if (v < 0 || v >= PAGE_ID.length) v = -1;
+                } else {
+                    v = pageIdxOf(t);
+                }
+                if (v >= 0 && !out.contains(v)) out.add(v);
             }
         }
         if (out.isEmpty()) for (int v : DEFAULT_PAGES) out.add(v);
@@ -2609,7 +2689,7 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < pages.size(); i++) {
             if (i > 0) sb.append(',');
-            sb.append(pages.get(i));
+            sb.append(pageIdOf(pages.get(i)));
         }
         getSharedPreferences(PREF, MODE_PRIVATE).edit()
                 .putString(cfgPagesKey(), sb.toString()).apply();
@@ -2656,9 +2736,9 @@ public class MainActivity extends Activity {
     /** 每份配置要热保存的所有参数：键 / 类型 / 默认值。
      *  分页勾选 + 唤醒页 + 出阵页 + 限时活动页，各页各存各的，互不覆盖。 */
     private static final String[] CFG_SPEC = {
-            /* 分页勾选 */
-            "chk_1:b:false", "chk_2:b:false", "chk_3:b:false", "chk_4:b:false",
-            "chk_5:b:false", "chk_6:b:false", "chk_7:b:false", "chk_8:b:false",
+            /* 分页勾选（按模块代号存，不按排第几；wake 用 wake_on 那一条） */
+            "chk_sortie:b:false", "chk_event:b:false", "chk_drill:b:false", "chk_expedition:b:false",
+            "chk_reward:b:false", "chk_realtime:b:false", "chk_flower:b:false", "chk_gou:b:false",
             /* 开始唤醒 */
             "wake_on:b:true", "wake_mode:i:1", "wake_timeout:i:0", "q_mute_launch:b:false",
             /* 部队出阵 */
@@ -2708,6 +2788,11 @@ public class MainActivity extends Activity {
                 if (i <= 0) continue;
                 String k = seg.substring(0, i).trim(), v = seg.substring(i + 1).trim();
                 if (!k.isEmpty() && !v.isEmpty()) map.put(k, v);
+            }
+            /* 老快照里勾选是按「排第几」存的（chk_1…chk_8）：能对上代号的搬过来，别丢勾选 */
+            for (int i = 1; i < PAGE_ID.length; i++) {
+                String nk = chkKey(i), ok = "chk_" + i;
+                if (!map.containsKey(nk) && map.containsKey(ok)) map.put(nk, map.get(ok));
             }
             /* 快照里没有的键（老配置、或后来新加的参数）一律按默认值落回去，
                这样每份配置、每一页的参数都各归各的，不会被上一份残留污染 */
