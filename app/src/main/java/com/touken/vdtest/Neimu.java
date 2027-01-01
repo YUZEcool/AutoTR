@@ -683,7 +683,7 @@ public class Neimu {
         kd.setIncludeFontPadding(false);
         kd.setBackground(round(Theme.soft, swW(34)));
         LinearLayout.LayoutParams kdlp = new LinearLayout.LayoutParams(swW(68), swW(68));
-        kdlp.rightMargin = swW(20);
+        kdlp.rightMargin = swW(16);
         l1.addView(kd, kdlp);
 
         /* Lv：「Lv」和数字各自定宽，199 / 99 都停在同一处 */
@@ -721,7 +721,7 @@ public class Neimu {
         rpT.setTextColor(Theme.sub);
         rpT.setIncludeFontPadding(false);
         rpT.setSingleLine(true);
-        rpBox.addView(rpT, new LinearLayout.LayoutParams(swW(40),
+        rpBox.addView(rpT, new LinearLayout.LayoutParams(swW(34),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         TextView rpN = new TextView(act);
         rpN.setText(s.rp > 0 ? String.valueOf(s.rp) : "\u2014");
@@ -731,9 +731,9 @@ public class Neimu {
         rpN.setIncludeFontPadding(false);
         rpN.setSingleLine(true);
         try { rpN.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-        rpBox.addView(rpN, new LinearLayout.LayoutParams(swW(60),
+        rpBox.addView(rpN, new LinearLayout.LayoutParams(swW(52),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams rplp = new LinearLayout.LayoutParams(swW(100),
+        LinearLayout.LayoutParams rplp = new LinearLayout.LayoutParams(swW(86),
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         l1.addView(rpBox, rplp);
 
@@ -765,7 +765,7 @@ public class Neimu {
         try { kiN.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
         kiBox.addView(kiN, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams kilp = new LinearLayout.LayoutParams(swW(176),
+        LinearLayout.LayoutParams kilp = new LinearLayout.LayoutParams(swW(164),
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         kilp.rightMargin = swW(16);
         l1.addView(kiBox, kilp);
