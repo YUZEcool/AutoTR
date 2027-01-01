@@ -94,7 +94,6 @@ public class Ledger {
     static boolean QUIET = false;
     private static Activity act;
     private static LinearLayout host;
-    private static boolean showName = false;
     private static boolean scanning = false;
     private static volatile String hint = "";
 
@@ -112,7 +111,6 @@ public class Ledger {
     static void resetMemory() {
         scanning = false;
         hint = "";
-        showName = false;
     }
 
     static SharedPreferences sp(Context c) {
@@ -1930,7 +1928,7 @@ public class Ledger {
         String nm = sp(a).getString(K_NAME, "");
         String lv = sp(a).getString(K_LV, "");
         /* 名字：读到就按眼睛开关显示；还没读到时直接打 ***，并在刷新结束后弹一次提醒 */
-        String shown = nm.isEmpty() || !showName ? "***" : nm;
+        String shown = nm.isEmpty() ? "***" : nm;
         SpannableStringBuilder sb = new SpannableStringBuilder();
         sb.append("審神者 ");
         sb.setSpan(new ForegroundColorSpan(Theme.primaryD), 0, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -1981,20 +1979,6 @@ public class Ledger {
                 } catch (Throwable ignored) {}
             });
         });
-
-        View eye = new EyeView(a);
-        LinearLayout.LayoutParams elp = lp(sx(64), sx(64));
-        elp.leftMargin = sx(28);
-        eye.setLayoutParams(elp);
-        press(eye, () -> {
-            if (sp(a).getString(K_NAME, "").isEmpty()) {
-                toast("審神者名暂时识别不到，点「刷新」会再试一次");
-                return;
-            }
-            showName = !showName;
-            onRepaint.run();
-        });
-        row.addView(eye);
 
         View sp0 = new View(a);
         row.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -2220,34 +2204,4 @@ public class Ledger {
         try { Toast.makeText(act, s, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
     }
 
-    /** 眼睛：睁眼＝显示名字，眯眼＝遮住 */
-    static class EyeView extends View {
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        Path path = new Path();
-
-        EyeView(Context c) { super(c); }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            int w = getWidth(), h = getHeight();
-            p.setColor(Theme.sub);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Math.max(1f, h * 0.09f));
-            path.reset();
-            float cx = w / 2f, cy = h / 2f, rx = w * 0.42f, ry = h * 0.26f;
-            path.moveTo(cx - rx, cy);
-            path.quadTo(cx, cy - ry * 2, cx + rx, cy);
-            path.quadTo(cx, cy + ry * 2, cx - rx, cy);
-            c.drawPath(path, p);
-            if (!showName) {
-                p.setStyle(Paint.Style.FILL);
-                c.drawCircle(cx, cy, h * 0.16f, p);
-                p.setStyle(Paint.Style.STROKE);
-                c.drawLine(cx - rx, cy + ry, cx + rx, cy - ry, p);
-            } else {
-                p.setStyle(Paint.Style.FILL);
-                c.drawCircle(cx, cy, h * 0.16f, p);
-            }
-        }
-    }
 }
