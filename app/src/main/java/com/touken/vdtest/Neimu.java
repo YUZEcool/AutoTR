@@ -5,12 +5,16 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.style.AbsoluteSizeSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.ScrollView;
@@ -44,9 +48,10 @@ public class Neimu {
     private static final TextView[] barVals = new TextView[4];
     private static final TextView[] tabViews = new TextView[4];
     private static TextView tsView, rfBtn, countView;
+    private static LinearLayout swCard;   /* 刀剑页那张卡：搜索时只重填它 */
     private static LinearLayout pageRowView;   /* 页级那一行：状况页整行收起，刷新挪进内番卡右上 */
 
-    private static int cur = 3;      /* 暂时停在物品页：现在只有它有真数据 */
+    private static int cur = 0;      /* 停在刀剑页：这页刚按定稿做完 */
     private static String q = "";    /* 物品页搜索词 */
     private static boolean busy;     /* 这一轮读取还没回来 */
 
@@ -301,6 +306,7 @@ public class Neimu {
         if (content == null) return;
         content.removeAllViews();
         listBox = null;
+        swCard = null;
         countView = null;
         searchHolder.removeAllViews();
         /* 只有内容是列表的三页要搜索框；状况是四张在办卡，没必要搜 */
@@ -348,8 +354,16 @@ public class Neimu {
     private static void paintCount() {
         if (countView == null) return;
         String unit = cur == 3 ? " 项" : (cur == 0 ? " 振" : " 个");
+        if (cur == 0) {
+            String key = q.trim();
+            int hit = 0;
+            for (Sw s : SW) if (key.isEmpty() || s.nm.contains(key)) hit++;
+            countView.setText(key.isEmpty() ? ("共 " + hit + " 振")
+                    : ("命中 " + hit + " / " + SW.length));
+            return;
+        }
         if (cur != 3) {
-            /* 刀剑 / 刀装还没接识别：先只给单位，不编数字 */
+            /* 刀装还没接识别：先只给单位，不编数字 */
             countView.setText(q.trim().isEmpty() ? "共 —" + unit : "命中 —");
             return;
         }
@@ -406,6 +420,8 @@ public class Neimu {
                 if (cur == 3 && listBox != null) {
                     listBox.removeAllViews();
                     fillItems();
+                } else if (cur == 0) {
+                    fillSwordCard();
                 }
             }
         });
@@ -420,8 +436,345 @@ public class Neimu {
         return box;
     }
 
+    /* ==================== 刀剑页：照搬游戏「刀劍男士一覽」的版式 ==================== */
+    /*
+     * 一格一把刀：左边刀名（带「極」小标），接着刀种单字圆标、Lv、気力、伤情，
+     * 下一行是 8 项属性的方格表 —— 表头照游戏原色（绿/朱红/天蓝/橙/黄绿/品红/紫/钢蓝），
+     * 数值格 满 = 米黄底、未满 = 白底，数字一律不加粗不改色。
+     * 各列宽度全部写死，字数变多变少都从同一个起点排，不左右摆。
+     * 现在填的是示例数据，等识别接上由那边把 SW 换成真值。
+     */
+
+    /** 表头 8 项：気力不进格子，单独挂在名字那一行 */
+    private static final String[] SW_HEAD = {"生存", "打撃", "統率", "機動", "衝力", "偵察", "隠蔽", "必殺"};
+    private static final int[] SW_IDX = {0, 2, 3, 4, 5, 6, 7, 8};   /* 0 生存 1 気力 2~8 属性 */
+
+    /** 游戏原版表头色 */
+    private static final int[] SW_HC_L = {0xFF38A666, 0xFFE64E31, 0xFF64BAE6, 0xFFEFA30E,
+                                         0xFF82B955, 0xFFDE6C93, 0xFF8A73BF, 0xFF678FB1};
+
+    /** 一把刀的一行数据 */
+    private static final class Sw {
+        String nm = "", kd = "", kyo = "", inj = "";
+        int injK;                 /* 0 良好 / 1 軽傷 / 2 中傷 / 3 重傷 */
+        int lv;
+        int[] v = new int[9];     /* 生存 気力 打 統 機 衝 偵 隠 必 */
+        int mxLife, mxKi;
+        boolean[] full = new boolean[9];
+    }
+
+    private static Sw sw(String nm, String kd, String kyo, int lv,
+                         int injK, int[] v, int mxLife, int mxKi, int... fullIdx) {
+        Sw s = new Sw();
+        s.nm = nm; s.kd = kd; s.kyo = kyo; s.lv = lv; s.injK = injK;
+        s.inj = new String[]{"良好", "軽傷", "中傷", "重傷"}[Math.max(0, Math.min(3, injK))];
+        s.v = v; s.mxLife = mxLife; s.mxKi = mxKi;
+        for (int i : fullIdx) if (i >= 0 && i < 9) s.full[i] = true;
+        return s;
+    }
+
+    /** 示例数据：与定稿设计稿一致 */
+    private static final Sw[] SW = {
+            sw("博多藤四郎", "短", "", 199, 0,
+                    new int[]{68, 97, 99, 88, 159, 49, 113, 112, 51}, 68, 100,
+                    0, 2, 3, 4, 5, 7, 8),
+            sw("白山吉光", "剣", "", 199, 0,
+                    new int[]{109, 57, 115, 158, 64, 75, 79, 76, 63}, 109, 100,
+                    0, 3),
+            sw("五虎退", "短", "", 199, 1,
+                    new int[]{66, 94, 100, 89, 156, 52, 107, 120, 52}, 66, 100,
+                    0, 2, 4, 5),
+            sw("乱藤四郎", "短", "", 199, 2,
+                    new int[]{55, 100, 100, 90, 152, 52, 108, 105, 60}, 69, 100,
+                    1),
+            sw("江雪左文字", "太", "極", 199, 3,
+                    new int[]{40, 88, 96, 132, 118, 70, 88, 94, 58}, 120, 100,
+                    3, 7),
+    };
+
     private static void paintSword() {
-        content.addView(placeholder("刀剑：按刀名一列排开 —— 多少振、在哪、気力、伤情。\n还没接识别，先摆位置。"));
+        swCard = new LinearLayout(act);
+        swCard.setOrientation(LinearLayout.VERTICAL);
+        swCard.setBackground(round(Theme.card, sx(26), Math.max(1, sx(2)), Theme.line));
+        swCard.setPadding(sx(30), sx(14), sx(30), sx(16));
+        content.addView(swCard);
+        fillSwordCard();
+    }
+
+    /** 只重填卡片内部：搜索框敲字时用它，切页时整张卡重建 */
+    private static void fillSwordCard() {
+        if (swCard == null) return;
+        swCard.removeAllViews();
+        LinearLayout card = swCard;
+
+        /* 标题行：刀劍男士一覽 + 所持刀劍 380/380（斜杠前现有、后上限） */
+        LinearLayout h = new LinearLayout(act);
+        h.setOrientation(LinearLayout.HORIZONTAL);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        h.setPadding(0, sx(6), 0, sx(8));
+
+        TextView t = new TextView(act);
+        t.setText("刀劍男士一覽");
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(Theme.title);
+        t.setIncludeFontPadding(false);
+        h.addView(t);
+
+        TextView cnt = new TextView(act);
+        cnt.setText("所持刀劍 380/380");
+        cnt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.3f);
+        cnt.setTextColor(Theme.sub);
+        cnt.setIncludeFontPadding(false);
+        try { cnt.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp.leftMargin = sx(16);
+        h.addView(cnt, clp);
+        card.addView(h);
+
+        String key = q == null ? "" : q.trim();
+        int shown = 0;
+        for (Sw s : SW) {
+            if (key.length() > 0 && !s.nm.contains(key)) continue;
+            card.addView(swItem(s, shown == 0));
+            shown++;
+        }
+        if (shown == 0) card.addView(placeholder("无匹配"));
+        paintCount();
+    }
+
+    /** 一把刀：主行 + 属性方格表 */
+    private static View swItem(Sw s, boolean first) {
+        LinearLayout it = new LinearLayout(act);
+        it.setOrientation(LinearLayout.VERTICAL);
+        it.setPadding(0, sx(16), 0, sx(16));
+
+        if (!first) {
+            View line = new View(act);
+            line.setBackgroundColor(Theme.line);
+            it.addView(line, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, sx(2))));
+        }
+
+        /* ---- 主行：刀名 / 刀种 / Lv / 気力 / 伤情，全部定宽 ---- */
+        LinearLayout l1 = new LinearLayout(act);
+        l1.setOrientation(LinearLayout.HORIZONTAL);
+        l1.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams l1p = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        l1p.topMargin = first ? sx(14) : sx(6);
+        it.addView(l1, l1p);
+
+        /* 刀名：定宽 360，名字再长也不挤后面几列；「極」跟在名字后面 */
+        LinearLayout nmBox = new LinearLayout(act);
+        nmBox.setOrientation(LinearLayout.HORIZONTAL);
+        nmBox.setGravity(Gravity.CENTER_VERTICAL);
+        TextView nm = new TextView(act);
+        nm.setText(s.nm);
+        nm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        nm.setTextColor(Theme.text);
+        nm.setSingleLine(true);
+        nm.setIncludeFontPadding(false);
+        nmBox.addView(nm);
+        if (s.kyo != null && s.kyo.length() > 0) {
+            TextView k = new TextView(act);
+            k.setText(s.kyo);
+            k.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+            k.setTextColor(Theme.primaryD);
+            k.setIncludeFontPadding(false);
+            k.setSingleLine(true);
+            k.setGravity(Gravity.CENTER);
+            k.setBackground(round(Theme.soft2, sx(8)));
+            k.setPadding(sx(8), sx(2), sx(8), sx(2));
+            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            klp.leftMargin = sx(10);
+            nmBox.addView(k, klp);
+        }
+        l1.addView(nmBox, new LinearLayout.LayoutParams(sx(360),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        /* 刀种：单字圆标（短 / 脇 / 打 / 太 / 大 / 槍 / 薙 / 弓 / 拳） */
+        TextView kd = new TextView(act);
+        kd.setText(s.kd);
+        kd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        kd.setTextColor(Theme.sub);
+        kd.setGravity(Gravity.CENTER);
+        kd.setSingleLine(true);
+        kd.setIncludeFontPadding(false);
+        kd.setBackground(round(Theme.soft, sx(34)));
+        LinearLayout.LayoutParams kdlp = new LinearLayout.LayoutParams(sx(68), sx(68));
+        kdlp.rightMargin = sx(20);
+        l1.addView(kd, kdlp);
+
+        /* Lv：「Lv」和数字各自定宽，199 / 99 都停在同一处 */
+        LinearLayout lvBox = new LinearLayout(act);
+        lvBox.setOrientation(LinearLayout.HORIZONTAL);
+        lvBox.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lvT = new TextView(act);
+        lvT.setText("Lv");
+        lvT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.3f);
+        lvT.setTextColor(Theme.sub);
+        lvT.setIncludeFontPadding(false);
+        lvT.setSingleLine(true);
+        lvBox.addView(lvT, new LinearLayout.LayoutParams(sx(46),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView lvN = new TextView(act);
+        lvN.setText(String.valueOf(s.lv));
+        lvN.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        lvN.setTextColor(Theme.sub);
+        lvN.setGravity(Gravity.END);
+        lvN.setIncludeFontPadding(false);
+        lvN.setSingleLine(true);
+        try { lvN.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+        lvBox.addView(lvN, new LinearLayout.LayoutParams(sx(76),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        l1.addView(lvBox, new LinearLayout.LayoutParams(sx(122),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        View gap = new View(act);
+        l1.addView(gap, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        /* 気力：满 100/100 用主色加粗，其余照常 */
+        LinearLayout kiBox = new LinearLayout(act);
+        kiBox.setOrientation(LinearLayout.HORIZONTAL);
+        kiBox.setGravity(Gravity.CENTER_VERTICAL);
+        TextView kiT = new TextView(act);
+        kiT.setText("気");
+        kiT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.3f);
+        kiT.setTextColor(Theme.sub);
+        kiT.setIncludeFontPadding(false);
+        kiT.setSingleLine(true);
+        kiBox.addView(kiT, new LinearLayout.LayoutParams(sx(40),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView kiN = new TextView(act);
+        kiN.setText(s.v[1] + "/" + s.mxKi);
+        kiN.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.7f);
+        boolean kiOn = s.v[1] >= s.mxKi;
+        kiN.setTextColor(kiOn ? Theme.primaryD : Theme.text);
+        kiN.setTypeface(null, kiOn ? Typeface.BOLD : Typeface.NORMAL);
+        kiN.setGravity(Gravity.END);
+        kiN.setIncludeFontPadding(false);
+        kiN.setSingleLine(true);
+        try { kiN.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+        kiBox.addView(kiN, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams kilp = new LinearLayout.LayoutParams(sx(176),
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        kilp.rightMargin = sx(16);
+        l1.addView(kiBox, kilp);
+
+        /* 伤情：定宽、左对齐 —— 良好 / 軽傷 / 中傷 / 重傷 都从同一处起，不左右跳 */
+        TextView inj = new TextView(act);
+        inj.setText(s.inj);
+        inj.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.3f);
+        inj.setIncludeFontPadding(false);
+        inj.setSingleLine(true);
+        inj.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        switch (s.injK) {
+            case 0:
+                inj.setTextColor(Theme.disabled);
+                break;
+            case 1:
+                inj.setTextColor(Theme.text);
+                break;
+            case 2:
+                inj.setTextColor(Theme.primaryD);
+                break;
+            default:
+                inj.setTextColor(Theme.primaryD);
+                inj.setTypeface(null, Typeface.BOLD);
+        }
+        l1.addView(inj, new LinearLayout.LayoutParams(sx(126),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        /* ---- 属性方格表：表头彩色块 + 数值格 ---- */
+        LinearLayout g = new LinearLayout(act);
+        g.setOrientation(LinearLayout.HORIZONTAL);
+        g.setBackground(round(0x00000000, sx(14), Math.max(1, sx(2)), Theme.line));
+        try { g.setClipToOutline(true); } catch (Throwable ignored) {}
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, sx(100));
+        glp.topMargin = sx(14);
+        it.addView(g, glp);
+
+        int fill = Theme.dark ? 0xFF6B5A24 : 0xFFF8E8B2;
+        int unfill = Theme.dark ? 0xFF221D1F : 0xFFFFFFFF;
+        int numC = Theme.dark ? 0xFFF1EAEC : 0xFF262319;
+        int numSub = Theme.dark ? 0xFF9A9080 : 0xFF6B6355;
+
+        for (int j = 0; j < SW_HEAD.length; j++) {
+            int idx = SW_IDX[j];
+            boolean isLife = idx == 0;
+            boolean on = s.full[idx];
+
+            FrameLayout cell = new FrameLayout(act);
+            LinearLayout col = new LinearLayout(act);
+            col.setOrientation(LinearLayout.VERTICAL);
+
+            TextView hd = new TextView(act);
+            hd.setText(SW_HEAD[j]);
+            hd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.3f);
+            hd.setTextColor(0xFFFFFFFF);
+            hd.setGravity(Gravity.CENTER);
+            hd.setSingleLine(true);
+            hd.setIncludeFontPadding(false);
+            hd.setBackgroundColor(swHc(j));
+            col.addView(hd, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, sx(48)));
+
+            FrameLayout vb = new FrameLayout(act);
+            vb.setBackgroundColor(on ? fill : unfill);
+            TextView num = new TextView(act);
+            num.setTextColor(numC);
+            num.setGravity(Gravity.CENTER);
+            num.setIncludeFontPadding(false);
+            num.setSingleLine(true);
+            num.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.7f);
+            if (isLife) {
+                String cur = String.valueOf(s.v[0]);
+                String mx = "/" + s.mxLife;
+                SpannableString sp = new SpannableString(cur + mx);
+                sp.setSpan(new AbsoluteSizeSpan((int) spToPx(8)), cur.length(),
+                        cur.length() + mx.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                num.setText(sp);
+            } else {
+                num.setText(String.valueOf(s.v[idx]));
+            }
+            try { num.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+            vb.addView(num, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER));
+            col.addView(vb, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, sx(52)));
+
+            cell.addView(col, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, sx(100)));
+
+            if (j > 0) {
+                View v = new View(act);
+                v.setBackgroundColor(Theme.line);
+                FrameLayout.LayoutParams vlp = new FrameLayout.LayoutParams(
+                        Math.max(1, sx(2)), sx(100));
+                vlp.gravity = Gravity.START | Gravity.TOP;
+                cell.addView(v, vlp);
+            }
+
+            g.addView(cell, new LinearLayout.LayoutParams(0, sx(100), isLife ? 1.4f : 1f));
+        }
+
+        return it;
+    }
+
+    /** 表头色：浅色用游戏原色，深色整体压暗，免得在黑底上刺眼 */
+    private static int swHc(int i) {
+        int c = SW_HC_L[Math.max(0, Math.min(SW_HC_L.length - 1, i))];
+        if (!Theme.dark) return c;
+        int r = (int) (((c >> 16) & 0xFF) * 0.60f);
+        int gg = (int) (((c >> 8) & 0xFF) * 0.60f);
+        int b = (int) ((c & 0xFF) * 0.60f);
+        return 0xFF000000 | (r << 16) | (gg << 8) | b;
     }
 
     private static void paintEquip() {
@@ -734,7 +1087,8 @@ public class Neimu {
         android.content.SharedPreferences s = sp();
         long base = s.getLong(Realtime.K_TS, 0L);
         if (base <= 0) {
-            fillBar();
+            /* 还没采过：四格清成破折号（早先这里写成了自调用，会一直往下递归） */
+            for (TextView tv : barVals) if (tv != null) tv.setText("\u2014");
             barNb = null;
             barNbAt = 0;
             return;
