@@ -751,7 +751,7 @@ public class Neimu {
                     LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, swW(2))));
         }
 
-        /* ---- 主行：刀名 / 刀种 / Lv / 気力 / 伤情，全部定宽 ---- */
+        /* ---- 主行：刀种 / 刀名 / Lv / 乱舞 / 気力 / 伤情，全部定宽 ---- */
         LinearLayout l1 = new LinearLayout(act);
         l1.setOrientation(LinearLayout.HORIZONTAL);
         l1.setGravity(Gravity.CENTER_VERTICAL);
@@ -759,6 +759,22 @@ public class Neimu {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         l1p.topMargin = first ? swW(14) : swW(6);
         it.addView(l1, l1p);
+
+        /* 刀种：行首单字圆标（短 / 脇 / 打 / 太 / 大 / 槍 / 薙 / 弓 / 拳），放在刀名前面 */
+        TextView kd = new TextView(act);
+        /* 刀种只打一个字，跟游戏一览左边那个竖排字一致：短 / 脇 / 打 / 太 / 大 / 槍 / 薙 / 弓 */
+        kd.setText(s.kd.isEmpty() ? "\u2014" : s.kd.substring(0, 1));
+        kd.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(30));
+        /* 读到刀种：实心主色底 + 底色上的字；没读到（占位「—」）仍走淡底，别把占位伪装成数据 */
+        boolean hasKd = !s.kd.isEmpty();
+        kd.setTextColor(hasKd ? Theme.onPrimary : Theme.sub);
+        kd.setGravity(Gravity.CENTER);
+        kd.setSingleLine(true);
+        kd.setIncludeFontPadding(false);
+        kd.setBackground(round(hasKd ? Theme.primary : Theme.soft, swW(34)));
+        LinearLayout.LayoutParams kdlp = new LinearLayout.LayoutParams(swW(64), swW(64));
+        kdlp.rightMargin = swW(12);
+        l1.addView(kd, kdlp);
 
         /* 刀名：定宽，名字再长也不挤后面几列；「極」跟在名字后面 */
         LinearLayout nmBox = new LinearLayout(act);
@@ -791,24 +807,8 @@ public class Neimu {
         }
         LinearLayout.LayoutParams nmlp = new LinearLayout.LayoutParams(swW(436),
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        nmlp.rightMargin = swW(6);
+        nmlp.rightMargin = swW(10);
         l1.addView(nmBox, nmlp);
-
-        /* 刀种：单字圆标（短 / 脇 / 打 / 太 / 大 / 槍 / 薙 / 弓 / 拳） */
-        TextView kd = new TextView(act);
-        /* 刀种只打一个字，跟游戏一览左边那个竖排字一致：短 / 脇 / 打 / 太 / 大 / 槍 / 薙 / 弓 */
-        kd.setText(s.kd.isEmpty() ? "\u2014" : s.kd.substring(0, 1));
-        kd.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(30));
-        /* 读到刀种：实心主色底 + 底色上的字；没读到（占位「—」）仍走淡底，别把占位伪装成数据 */
-        boolean hasKd = !s.kd.isEmpty();
-        kd.setTextColor(hasKd ? Theme.onPrimary : Theme.sub);
-        kd.setGravity(Gravity.CENTER);
-        kd.setSingleLine(true);
-        kd.setIncludeFontPadding(false);
-        kd.setBackground(round(hasKd ? Theme.primary : Theme.soft, swW(34)));
-        LinearLayout.LayoutParams kdlp = new LinearLayout.LayoutParams(swW(64), swW(64));
-        kdlp.rightMargin = swW(14);
-        l1.addView(kd, kdlp);
 
         /* Lv：「Lv」和数字各自定宽，199 / 99 都停在同一处 */
         LinearLayout lvBox = new LinearLayout(act);
