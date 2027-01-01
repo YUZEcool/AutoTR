@@ -330,6 +330,9 @@ public class SwordBook {
         r.inj = injFix(r, rawInj);
         sb.append(" 傷").append(r.inj < 0 ? "-" : "" + r.inj)
           .append(r.inj == rawInj ? "" : "(生" + r.hp + "/" + r.hpMax + "纠" + rawInj + ")");
+        /* 遠征隊可以带着軽傷/中傷出门，生存不是一定满，后台记下来备查 */
+        if (r.inj == 4 && r.hp > 0 && r.hpMax > 0 && r.hp < r.hpMax)
+            sb.append("(遠征带伤").append(r.hp).append("/").append(r.hpMax).append(")");
         r.numDetail = sb.toString();
     }
 
@@ -342,7 +345,10 @@ public class SwordBook {
     private static int injFix(Row r, int raw) {
         if (raw == 4) return 4;                  /* 遠征是状態章，数值永远满，只能靠章认 */
         if (r.hpMax < 10 || r.hp <= 0 || r.hp > r.hpMax) return raw;   /* 数值没读全就信章 */
-        if (r.hp == r.hpMax) return 0;           /* 满血只可能是良好，章一律不信 */
+        if (r.hp == r.hpMax) {
+            if (raw == 3) return 4;              /* 满血却盖着红章 → 只能是遠征，血满不会是重傷 */
+            return 0;                            /* 其余满血只有良好这一种可能 */
+        }
         float ratio = r.hp / (float) r.hpMax;
         int byHp;
         if (ratio >= 0.90f) byHp = 0;            /* 90% 以上：无章区（かすり傷） */
