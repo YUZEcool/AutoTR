@@ -1491,7 +1491,7 @@ public class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(9), dp(7), dp(6), dp(7));
+            item.setPadding(dp(8), dp(7), dp(5), dp(7));
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -1500,7 +1500,7 @@ public class MainActivity extends Activity {
 
             final TextView cb = new TextView(this);
             cb.setGravity(Gravity.CENTER);
-            cb.setTextSize(12);
+            cb.setTextSize(13);
             cb.setTypeface(null, Typeface.BOLD);
             cb.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
             cb.setSelected(idx == 0 ? isWakeOn(this)
@@ -1530,7 +1530,7 @@ public class MainActivity extends Activity {
 
             TextView t = new TextView(this);
             t.setText(PAGE_NAMES[idx]);
-            t.setTextSize(13);
+            t.setTextSize(14.5f);
             t.setSingleLine(true);
             t.setMaxLines(1);
             t.setIncludeFontPadding(false);
@@ -2170,14 +2170,14 @@ public class MainActivity extends Activity {
         e.setLayoutParams(elp);
         TextView i = new TextView(this);
         i.setText(icon);
-        i.setTextSize(13);
+        i.setTextSize(15);
         i.setTextColor(C_MAIN_D);
         i.setTypeface(null, Typeface.BOLD);
         i.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
         i.setGravity(Gravity.CENTER);
         TextView t = new TextView(this);
         t.setText(label);
-        t.setTextSize(13);
+        t.setTextSize(14.5f);
         t.setTextColor(C_MAIN_D);
         t.setSingleLine(true);
         t.setMaxLines(1);
