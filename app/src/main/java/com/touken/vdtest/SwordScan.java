@@ -237,31 +237,35 @@ public class SwordScan {
      * 再点左侧竖排的「刀劍男士」进去。和其他模块的入口是同一套。
      */
     private static boolean gotoList(Context c, VdCore core) {
-        if (inList(c, core)) { log("已在一览页"); return true; }
-        /* 已经站在本丸上：左侧那颗「刀劍男士」直接点进去，别去点目録
-           —— 在本丸点目録会打开目録面板，反而把左边那排按钮盖住 */
-        if (Ledger.atHome(core)) {
-            log("当前在本丸 → 直接点左侧「刀劍男士」");
+        /* ① 已经在一览：不跳转，直接读 */
+        if (inList(c, core)) { log("入口①：已站在一览页，直接开始读"); return true; }
+
+        boolean home = Ledger.atHome(core);
+        /* ② 站在本丸：左侧那颗「刀劍男士」直接点进去，别去点目録
+              （在本丸点目録会打开面板，反而把左边那排按钮盖住） */
+        if (home) {
+            log("入口②：不在一览、当前在本丸 → 点左侧「刀劍男士」");
             tapP(core, P_SWORD);
             sleep(1400);
-            if (inList(c, core)) { log("进到一览了"); return true; }
-            log("点「刀劍男士」没进到一览，再点一次");
+            if (inList(c, core)) { log("入口②：进到一览了"); return true; }
+            log("入口②：点「刀劍男士」没进到一览，再点一次");
             tapP(core, P_SWORD);
             sleep(1400);
-            boolean ok = inList(c, core);
-            log(ok ? "第二次进去了" : "两下都没进到一览 → 交给界面提示，不乱点");
-            return ok;
+            if (inList(c, core)) { log("入口②：第二次进去了"); return true; }
+            log("入口②：本丸这条路没走通，降到入口③兜底");
+        } else {
+            log("入口③：既不在本丸也不在一览（面板开着或停在别的页）");
         }
-        /* 不在本丸（面板开着或停在别的页）：先收面板 → 目録回本丸 → 再点刀劍 */
-        log("不在一览也不在本丸 → 收面板 + 点目録回本丸");
+
+        /* ③ 兜底：先收面板 → 目録回本丸 → 再点刀劍；②失败也走这里 */
         try { Ledger.closePanels(core); } catch (Throwable ignored) { }
         sleep(400);
         tapP(core, P_MENU);
         sleep(1200);
         tapP(core, P_SWORD);
         sleep(1500);
-        if (inList(c, core)) { log("回本丸后进到一览了"); return true; }
-        log("没进到一览 → 交给界面提示，不乱点");
+        if (inList(c, core)) { log("入口③：经目録回本丸后进到一览了"); return true; }
+        log("入口③：兜底也没能进到一览 → 交给界面提示，不乱点");
         return false;
     }
 
