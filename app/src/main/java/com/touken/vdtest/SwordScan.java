@@ -78,19 +78,27 @@ public class SwordScan {
      * moving. Reading a moving list anchors every row to the wrong pixels, which came out as
      * 1-digit garbage in the stat grid.
      */
+    private static boolean sameTops(int[] a, int[] b) {
+        if (a == null || b == null || a.length != b.length || a.length < 2) return false;
+        for (int i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 3) return false;
+        return true;
+    }
+
     private static Bitmap still(VdCore core) {
         Bitmap f = core.snapshot();
         if (f == null) return null;
+        int[] ta = SwordBook.segTops(f);
         for (int i = 0; i < 8; i++) {
             try { Thread.sleep(300); } catch (Throwable ignored) { }
             Bitmap g = core.snapshot();
             if (g == null) break;
-            if (same(f, g)) { g.recycle(); return f; }
-            log("列表还在滑，重截 " + (i + 1));
+            if (sameTops(ta, SwordBook.segTops(g))) { g.recycle(); return f; }
+            log("列表还在动，重截 " + (i + 1));
             f.recycle();
             f = g;
+            ta = SwordBook.segTops(g);
         }
-        log("等了 2.4 秒还在滑 → 用最后一帧读，这一屏可能丢行");
+        log("等了 2.4 秒还在动 → 用最后一帧读");
         return f;
     }
 
@@ -160,7 +168,7 @@ public class SwordScan {
            也和上一屏接不上，最后两轮只凑出 165 把（持有 380）。 */
         int x = Math.round(0.55f * core.curWidth());
         int h = core.curHeight();
-        core.dragAt(x, Math.round(0.86f * h), x, Math.round(0.40f * h), 700, 36, 32);
+        core.dragAt(x, Math.round(0.86f * h), x, Math.round(0.40f * h), 700, 16, 40);
     }
 
     /** 往上翻回顶部：切筛选后列表本来会回顶，这一步是给「第一轮」兜底的 */
@@ -205,6 +213,8 @@ public class SwordScan {
     public static List<SwordBook.Row> scanAll(Context c, VdCore core, Prog prog) {
         List<SwordBook.Row> all = new java.util.ArrayList<>();
         List<String> prev = null;
+        int[] prevTops = null;
+        int stuck = 0;
         for (int s = 1; s <= 120; s++) {
             List<SwordBook.Row> rows = readScreen(c, core, true);
             /* 一屏读不到行不一定是到底：画面可能还在滑、或者刚好停在行与行的缝里。
@@ -216,25 +226,39 @@ public class SwordScan {
             }
             if (rows == null) { log("第 " + s + " 屏截图失败，停"); break; }
             if (rows.isEmpty()) { log("第 " + s + " 屏连读三次都没行 → 停在这里"); break; }
+            int[] tops = SwordBook.lastSegTops;
             List<String> sig = keys(rows);
+            int fresh;
             if (prev == null) {
                 all.addAll(rows);
-            } else if (sig.equals(prev)) {
-                log("第 " + s + " 屏与上一屏完全一致 → 到底，共 " + all.size() + " 把");
-                break;
+                fresh = rows.size();
             } else {
                 int ov = overlap(prev, sig);
                 if (ov >= rows.size()) {
-                    log("第 " + s + " 屏整屏都在上一屏里 → 推不动，停");
-                    break;
+                    log("第 " + s + " 屏整屏都在上一屏里");
+                    fresh = 0;
+                } else {
+                    all.addAll(rows.subList(ov, rows.size()));
+                    fresh = rows.size() - ov;
                 }
-                all.addAll(rows.subList(ov, rows.size()));
             }
             prev = sig;
             if (prog != null) prog.step(s, all.size());
+            /* 到底 = 滑动之后名字段还是原地不动（没得滚了），或者连着两屏都没读到新行。
+               单看名字序列会把「好几把同名同值的刀」当成没动，误判到底。 */
+            if (sameTops(prevTops, tops) || fresh == 0) {
+                if (++stuck >= 2) {
+                    log("第 " + s + " 屏起滚不动了 → 到底，共 " + all.size() + " 把");
+                    break;
+                }
+            } else stuck = 0;
+            prevTops = tops;
             swipePage(core);
             sleep(700);
         }
+        /* 顶部「所持刀劍 a/b」能读到的话，拿总数核一下：差太多就是没读全，立刻写在日志里 */
+        if (SwordBook.lastHold > 0 && all.size() < SwordBook.lastHold - 3)
+            log("注意：只读到 " + all.size() + " 把，游戏里持有一共 " + SwordBook.lastHold + " 把 → 这一轮没读全");
         return all;
     }
 

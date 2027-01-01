@@ -31,11 +31,11 @@ public class SwordBook {
     /** 名字列在整屏里的横向占比（2772x1280 基准下 x 548..860） */
     private static final float X0 = 548f / 2772f, X1 = 860f / 2772f;
     /** 行高范围、以及顶部筛选行以下才算（2772x1280 基准下 25..42 高、y>250） */
-    private static final float HR0 = 25f / 1280f, HR1 = 42f / 1280f, YMIN = 250f / 1280f;
+    private static final float HR0 = 25f / 1280f, HR1 = 42f / 1280f, YMIN = 130f / 1280f;
 
     /** 顶部「所持刀劍 分子/分母」窗口（2772x1280 基准，右侧那颗计数） */
-    private static final float HX0 = 1958f / 2772f, HX1 = 2170f / 2772f;
-    private static final float HY0 = 22f / 1280f, HY1 = 72f / 1280f;
+    private static final float HX0 = 2020f / 2772f, HX1 = 2340f / 2772f;
+    private static final float HY0 = 25f / 1280f, HY1 = 90f / 1280f;
 
     /** 最近一次扫描读到的「所持刀劍」分子/分母；读不到就留 0，界面照旧显示「—/—」 */
     public static int lastHold = 0, lastCap = 0;
@@ -161,6 +161,8 @@ public class SwordBook {
 
         readHold(f);
         lastSegs = segs.size();
+        lastSegTops = new int[segs.size()];
+        for (int i = 0; i < segs.size(); i++) lastSegTops[i] = segs.get(i)[0];
         StringBuilder det = new StringBuilder();
         /* 行距过滤：真行之间固定隔一行高（约 174px），紧贴着上一行的段是表格残渣，直接跳过 */
         int minGap = (int) (H * 120f / 1280f);
@@ -606,6 +608,45 @@ public class SwordBook {
             lastCap = b;
         }
     }
+
+    /** 只做灰度行检测、不做 OCR，返回名字段顶的行位置；给「列表停没停」当判据 */
+    public static int[] segTops(Bitmap f) {
+        if (f == null) return new int[0];
+        int W = f.getWidth(), H = f.getHeight();
+        int x0 = (int) (W * X0), x1 = (int) (W * X1);
+        if (x1 <= x0) return new int[0];
+        int w = x1 - x0;
+        int hMin = Math.max(6, (int) (H * HR0)), hMax = (int) (H * HR1);
+        int yMin = (int) (H * YMIN);
+        int need = Math.max(4, w / 40);
+        int[] px = new int[w];
+        java.util.List<Integer> tops = new java.util.ArrayList<>();
+        int s = -1, last = -1;
+        for (int y = 0; y < H; y++) {
+            f.getPixels(px, 0, w, x0, y, w, 1);
+            int dark = 0;
+            for (int x = 0; x < w; x++) {
+                int p = px[x];
+                int g = (77 * ((p >> 16) & 0xff) + 150 * ((p >> 8) & 0xff) + 29 * (p & 0xff)) >> 8;
+                if (g < 110) dark++;
+            }
+            if (dark > need) {
+                if (s < 0) s = y;
+                last = y;
+            } else if (s >= 0) {
+                int len = last - s + 1;
+                if (len >= hMin && len <= hMax && s > yMin) tops.add(s);
+                s = -1;
+            }
+        }
+        if (s >= 0 && last - s + 1 >= hMin && last - s + 1 <= hMax && s > yMin) tops.add(s);
+        int[] out = new int[tops.size()];
+        for (int i = 0; i < out.length; i++) out[i] = tops.get(i);
+        return out;
+    }
+
+    /** 上一屏读到的段顶，scanAll 用它判「滑动到底没」 */
+    public static int[] lastSegTops = new int[0];
 
     private static String kindOf(String name) {
         if (name == null) return null;
