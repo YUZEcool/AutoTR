@@ -192,6 +192,8 @@ public class MainActivity extends Activity {
 
     private LinearLayout[] subPanel = new LinearLayout[PAGE_COUNT];
     private LinearLayout panelHolder;
+    /** 右侧参数/编辑面板的滚动容器：刷新清单时保住滚动位置，不跳回顶部 */
+    private ScrollView rightScroll;
     private LinearLayout logCard;
     private TextView tvState;
     private LinearLayout logCards;
@@ -2309,39 +2311,57 @@ public class MainActivity extends Activity {
         return p;
     }
 
-    /** 重画右侧「编辑任务」里的分页清单与可加回来的模块 */
-    private void rebuildEditTaskPanel() {
+    /** 右侧清单里的一行：序号 + 页名 + 删除 */
+    private LinearLayout makeTaskRow(final int idx, int order) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(9), dp(6), dp(9));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Theme.c(0xFFFFFFFF));
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), Theme.c(0xFFEFE3E7));
+        row.setBackground(bg);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.setMargins(0, 0, 0, dp(6));
+        row.setLayoutParams(rlp);
+        row.setTag(Integer.valueOf(idx));
+
+        TextView n = new TextView(this);
+        n.setText((order + 1) + ".  " + PAGE_NAMES[idx]);
+        n.setTextSize(13);
+        n.setTextColor(idx == curSub ? C_MAIN_D : Theme.c(0xFF3A373B));
+        n.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView del = cfgIcon("\u2715", Theme.c(0xFFB0505C));
+        del.setOnClickListener(v -> fadeOutAndDelete(idx, row));
+        row.addView(n);
+        row.addView(del);
+        return row;
+    }
+
+    /** 点 ✕：这一行先淡出滑走，播完再真正删掉（删完不整块重画，不闪） */
+    private void fadeOutAndDelete(final int idx, final View row) {
+        if (row == null) { deleteTaskPage(idx); return; }
+        row.animate().alpha(0f).translationX(dp(26)).setDuration(140)
+                .withEndAction(() -> deleteTaskPage(idx)).start();
+    }
+
+    /** 重画右侧「编辑任务」里的分页清单与可加回来的模块；animIdx>=0 时让那一行淡入滑下 */
+    private void rebuildEditTaskPanel() { rebuildEditTaskPanel(-1); }
+
+    private void rebuildEditTaskPanel(int animIdx) {
         if (editTaskList == null) return;
+        int keepY = rightScroll != null ? rightScroll.getScrollY() : 0;
         editTaskList.removeAllViews();
         java.util.List<Integer> pages = cfgPages();
+        LinearLayout animRow = null;
         for (int i = 0; i < pages.size(); i++) {
-            final int idx = pages.get(i);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(10), dp(9), dp(6), dp(9));
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(Theme.c(0xFFFFFFFF));
-            bg.setCornerRadius(dp(12));
-            bg.setStroke(dp(1), Theme.c(0xFFEFE3E7));
-            row.setBackground(bg);
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            rlp.setMargins(0, 0, 0, dp(6));
-            row.setLayoutParams(rlp);
-
-            TextView n = new TextView(this);
-            n.setText((i + 1) + ".  " + PAGE_NAMES[idx]);
-            n.setTextSize(13);
-            n.setTextColor(idx == curSub ? C_MAIN_D : Theme.c(0xFF3A373B));
-            n.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView del = cfgIcon("\u2715", Theme.c(0xFFB0505C));
-            del.setOnClickListener(v -> deleteTaskPage(idx));
-            row.addView(n);
-            row.addView(del);
+            LinearLayout row = makeTaskRow(pages.get(i), i);
             editTaskList.addView(row);
+            if (pages.get(i) == animIdx) animRow = row;
         }
 
         java.util.List<Integer> rest = new java.util.ArrayList<>();
@@ -2368,29 +2388,55 @@ public class MainActivity extends Activity {
                         LinearLayout.LayoutParams.MATCH_PARENT, dp(40));
                 clp.setMargins(0, 0, 0, dp(6));
                 chip.setLayoutParams(clp);
-                chip.setOnClickListener(v -> {
-                    java.util.List<Integer> ps = cfgPages();
-                    if (idx == 0) ps.add(0, Integer.valueOf(0)); else ps.add(idx);
-                    saveCfgPages(ps);
-                    curSub = idx;
-                    VdService.logS("编辑任务：从右侧新增「" + PAGE_NAMES[idx] + "」");
-                    toast("已新增：" + PAGE_NAMES[idx]);
-                    refreshTaskPage();
-                });
+                chip.setOnClickListener(v -> addPageAt(idx));
                 editTaskList.addView(chip);
             }
         }
+
+        /* 回到原来的滚动位置：连点新增不用再重新往下拉 */
+        if (rightScroll != null) {
+            final int ky = keepY;
+            rightScroll.post(() -> rightScroll.scrollTo(0, ky));
+        }
+        /* 新加进来的那一行：从下方一点点滑进位置 */
+        if (animRow != null) {
+            animRow.setAlpha(0f);
+            animRow.setTranslationY(dp(14));
+            animRow.animate().alpha(1f).translationY(0f).setDuration(190).start();
+        }
     }
 
-    /** 右侧切到「编辑任务」 */
+    /** 右侧「＋ 模块」：加回来，只重画清单并让新行滑入，不整页重建 */
+    private void addPageAt(int idx) {
+        java.util.List<Integer> ps = cfgPages();
+        if (ps.contains(idx)) return;
+        if (idx == 0) ps.add(0, Integer.valueOf(0)); else ps.add(idx);
+        saveCfgPages(ps);
+        curSub = idx;
+        VdService.logS("编辑任务：从右侧新增「" + PAGE_NAMES[idx] + "」");
+        toast("已新增：" + PAGE_NAMES[idx]);
+        rebuildTaskCards(idx);
+    }
+
+    /** 右侧切到「编辑任务」：进编辑模式时淡入一次 */
     private void showEditTaskPanel() {
+        if (panelEditTask == null) return;
+        boolean wasShown = panelEditTask.getVisibility() == View.VISIBLE;
+        showEditTaskPanelNoFade(-1);
+        if (!wasShown) {
+            panelEditTask.setAlpha(0f);
+            panelEditTask.animate().alpha(1f).setDuration(160).start();
+        }
+    }
+
+    /** 增删分页之后重建清单：不淡入整块面板（那一淡就是用户看到的“闪”），只让新行自己滑进来 */
+    private void showEditTaskPanelNoFade(int animIdx) {
         if (panelEditTask == null) return;
         for (int i = 0; i < PAGE_COUNT; i++) if (subPanel[i] != null) subPanel[i].setVisibility(View.GONE);
         if (panelCfgMgr != null) panelCfgMgr.setVisibility(View.GONE);
-        rebuildEditTaskPanel();
+        panelEditTask.setAlpha(1f);
+        rebuildEditTaskPanel(animIdx);
         panelEditTask.setVisibility(View.VISIBLE);
-        panelEditTask.setAlpha(0f);
-        panelEditTask.animate().alpha(1f).setDuration(160).start();
     }
 
     /** 删除一个任务分页（只影响当前配置） */
@@ -2504,7 +2550,8 @@ public class MainActivity extends Activity {
         outer.addView(leftScroll);
 
         /* 右侧参数 */
-        ScrollView sv = new ScrollView(this);
+        rightScroll = new ScrollView(this);
+        ScrollView sv = rightScroll;
         sv.setBackgroundColor(C_CARD);
         GradientDrawable cg = new GradientDrawable();
         cg.setColor(C_CARD);
@@ -3088,7 +3135,9 @@ public class MainActivity extends Activity {
 
     /** 就地重建任务页（保持当前导航页和分页），避免 recreate 跳回首页 */
     /** 增删 / 排序之后：只重画左列卡片和右侧面板，页面不重建，所以不会闪、也不丢滚动位置 */
-    private void rebuildTaskCards() {
+    private void rebuildTaskCards() { rebuildTaskCards(-1); }
+
+    private void rebuildTaskCards(int animIdx) {
         if (taskLeftBox == null) { refreshTaskPage(); return; }
         int keepScroll = taskLeftScroll != null ? taskLeftScroll.getScrollY() : 0;
         resetCardVisuals(taskLeftBox);
@@ -3103,10 +3152,15 @@ public class MainActivity extends Activity {
         if (taskLeftScroll != null) taskLeftScroll.scrollTo(0, keepScroll);
         java.util.List<Integer> ps = cfgPages();
         if (!ps.contains(curSub)) curSub = ps.get(0);
-        switchSub(curSub);
-        /* 编辑模式下右侧必须还是「编辑任务」那一栏：switchSub 会把参数页露出来，
-           这里立刻把编辑栏盖回去，否则删/增一个分页之后右边就跳到该页参数去了 */
-        if (editTasks) showEditTaskPanel();
+        /* 不走 switchSub：它会把参数页露出来一帧，右侧就闪一下。
+           这里只把选中态和各面板的显隐直接摆好。 */
+        cfgMgrOpen = false;
+        for (int i = 0; i < PAGE_COUNT; i++) {
+            if (subPanel[i] != null) subPanel[i].setVisibility(View.GONE);
+            paintSubItem(i);
+        }
+        paintEntryLocks();
+        if (editTasks) showEditTaskPanelNoFade(animIdx);
         applyFocusDim();
         paintStartBtn();
     }
