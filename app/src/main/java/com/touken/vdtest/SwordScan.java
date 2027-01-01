@@ -207,8 +207,15 @@ public class SwordScan {
         List<String> prev = null;
         for (int s = 1; s <= 120; s++) {
             List<SwordBook.Row> rows = readScreen(c, core, true);
+            /* 一屏读不到行不一定是到底：画面可能还在滑、或者刚好停在行与行的缝里。
+               先等一会儿再读两次，三次都没有才算异常收手，别把后面上百把刀直接丢掉。 */
+            for (int k = 0; k < 2 && (rows == null || rows.isEmpty()); k++) {
+                log("第 " + s + " 屏没读到行，等 1 秒重读（" + (k + 1) + "/2）");
+                sleep(1000);
+                rows = readScreen(c, core, true);
+            }
             if (rows == null) { log("第 " + s + " 屏截图失败，停"); break; }
-            if (rows.isEmpty()) { log("第 " + s + " 屏没读到行，停"); break; }
+            if (rows.isEmpty()) { log("第 " + s + " 屏连读三次都没行 → 停在这里"); break; }
             List<String> sig = keys(rows);
             if (prev == null) {
                 all.addAll(rows);
