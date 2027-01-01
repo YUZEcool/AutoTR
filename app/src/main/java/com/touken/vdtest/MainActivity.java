@@ -1459,6 +1459,20 @@ public class MainActivity extends Activity {
 
     /* ======================= 页二：任务 ======================= */
 
+    /** 把卡片上可能残留的动画状态清干净：放大、阴影、位移、透明度 */
+    private void resetCardVisuals(android.view.ViewGroup box) {
+        if (box == null) return;
+        for (int i = 0; i < box.getChildCount(); i++) {
+            View c = box.getChildAt(i);
+            c.animate().cancel();
+            c.setScaleX(1f);
+            c.setScaleY(1f);
+            c.setAlpha(1f);
+            c.setTranslationY(0f);
+            try { c.setElevation(0f); c.setTranslationZ(0f); } catch (Throwable ignored) {}
+        }
+    }
+
     /** 只从左列第 3 格起按当前顺序补卡片（前两格是「开始唤醒」「编辑任务」入口） */
     private void buildSubCards(LinearLayout left) {
         for (int i = 0; i < PAGE_COUNT; i++) {
@@ -1533,6 +1547,11 @@ public class MainActivity extends Activity {
             subItems[idx] = t;
             subCards[idx] = item;
             subBoxes[idx] = cb;
+            /* 新卡片一律标准大小、无阴影、无位移 */
+            item.setScaleX(1f);
+            item.setScaleY(1f);
+            item.setAlpha(1f);
+            item.setTranslationY(0f);
             left.addView(item);
         }
     }
@@ -2085,7 +2104,10 @@ public class MainActivity extends Activity {
                 wantOff.clear();
                 final View dragged = item;
                 container.postDelayed(() -> {
-                    if (dragged.getParent() == container) refreshTaskPage();
+                    if (dragged.getParent() == container) {
+                        resetCardVisuals(container);
+                        rebuildTaskCards();
+                    }
                 }, 200);
             }
 
@@ -3069,15 +3091,22 @@ public class MainActivity extends Activity {
     private void rebuildTaskCards() {
         if (taskLeftBox == null) { refreshTaskPage(); return; }
         int keepScroll = taskLeftScroll != null ? taskLeftScroll.getScrollY() : 0;
-        while (taskLeftBox.getChildCount() > 2) taskLeftBox.removeViewAt(2);
+        resetCardVisuals(taskLeftBox);
+        int removed = 0;
+        while (taskLeftBox.getChildCount() > 2) { taskLeftBox.removeViewAt(2); removed++; }
         for (int i = 0; i < PAGE_COUNT; i++) { subCards[i] = null; subItems[i] = null; subBoxes[i] = null; }
         buildSubCards(taskLeftBox);
+        resetCardVisuals(taskLeftBox);
+        VdService.logS("编辑任务：局部重建分页卡片（去掉 " + removed + " 张旧的，建成 "
+                + (taskLeftBox.getChildCount() - 2) + " 张）");
         if (editTasks) attachDragContainer(taskLeftScroll, taskLeftBox);
         if (taskLeftScroll != null) taskLeftScroll.scrollTo(0, keepScroll);
         java.util.List<Integer> ps = cfgPages();
         if (!ps.contains(curSub)) curSub = ps.get(0);
         switchSub(curSub);
-        if (editTasks) rebuildEditTaskPanel();
+        /* 编辑模式下右侧必须还是「编辑任务」那一栏：switchSub 会把参数页露出来，
+           这里立刻把编辑栏盖回去，否则删/增一个分页之后右边就跳到该页参数去了 */
+        if (editTasks) showEditTaskPanel();
         applyFocusDim();
         paintStartBtn();
     }
@@ -3097,6 +3126,7 @@ public class MainActivity extends Activity {
             View fresh = pageTask();
             /* 先把新页贴上去、再摘掉旧页：中间不留空白帧，就不会闪一下 */
             fresh.setVisibility(visible ? View.VISIBLE : View.GONE);
+            index = Math.max(0, Math.min(index, g.getChildCount()));
             g.addView(fresh, index, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             g.removeView(old);
