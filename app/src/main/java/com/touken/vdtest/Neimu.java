@@ -1230,6 +1230,8 @@ public class Neimu {
         if (tsView == null) return;
         String ts = Ledger.tsLatest(act);
         tsView.setText(ts.isEmpty() ? "点检 —" : "点检 " + ts);
+        /* 物品页不单独留刷新：它的扫描跟页首那颗是同一件事，重复了就撤掉这一颗 */
+        if (rfBtn != null) rfBtn.setVisibility(cur == 3 ? View.GONE : View.VISIBLE);
         rfBtn.setText(busy ? Ledger.BUSY_TEXT : "刷新");
         rfBtn.setAlpha(busy ? 0.5f : 1f);
     }
