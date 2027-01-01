@@ -44,6 +44,11 @@ public class SwordBook {
     public static int lastSegs = 0;
     public static String lastDetail = "";
 
+    /** 章模板边长（状態章按本体 bbox 归一化到 STAMP×STAMP 再比） */
+    public static final int STAMP = 32;
+    /** 「遠征」章模板；没有这份资源就一律按颜色判，不猜状态 */
+    private static float[] stampEns;
+
     private static String[] names;      // 基础刀名（模板按这个顺序渲，每名 per 张）
     private static String[] tplName;    // 每张模板各自对应的刀名（长度 = 模板数）
     private static float[][] vec;
@@ -76,6 +81,7 @@ public class SwordBook {
             names = readNames(c);
             readKinds(c);
             NumBook.load(c);
+            loadStamp(c);
             int[] meta = readMeta(c);
             if (names == null || names.length == 0) return;
             Bitmap at;
@@ -349,10 +355,86 @@ public class SwordBook {
         }
         if (all <= 0) return -1;
         float thr = all * 0.30f;
-        if (yel > thr) return 1;
-        if (red > thr) return 3;
-        if (ora > thr) return 2;
+        if (yel > thr) return 1;                       /* 黄：軽傷 */
+        if (ora > thr) return 2;                       /* 橙：中傷 */
+        if (red > thr) {                               /* 红：遠征 还是 重傷，只能看章本身 */
+            float[] q = stampVec(f, x0, x1, y0, y1, 3);
+            if (q != null && stampEns != null) {
+                float dot = 0;
+                for (int i = 0; i < q.length; i++) dot += q[i] * stampEns[i];
+                if (dot >= 0.65f) return 4;            /* 遠征（状態，不是伤情） */
+            }
+            return 3;                                  /* 认不出就按重傷，安全优先 */
+        }
         return 0;
+    }
+
+    /** 章本体：按章色 mask 求 bbox，再双线性缩成 STAMP×STAMP 灰度单位向量 */
+    private static float[] stampVec(Bitmap f, int x0, int x1, int y0, int y1, int kind) {
+        int w = x1 - x0, h = y1 - y0;
+        if (w < 8 || h < 8) return null;
+        int[] px = new int[w];
+        int[][] gray = new int[h][w];
+        int my0 = h, my1 = -1, mx0 = w, mx1 = -1;
+        for (int y = 0; y < h; y++) {
+            f.getPixels(px, 0, w, x0, y0 + y, w, 1);
+            for (int x = 0; x < w; x++) {
+                int p = px[x];
+                int r = (p >> 16) & 0xff, g = (p >> 8) & 0xff, b = p & 0xff;
+                boolean on = kind == 1 ? (r > 200 && g > 160 && b < 130)
+                        : kind == 2 ? (r > 195 && g >= 110 && g <= 160 && b < 120)
+                        : (r > 175 && g < 110 && b < 110);
+                if (on) {
+                    if (y < my0) my0 = y;
+                    if (y > my1) my1 = y;
+                    if (x < mx0) mx0 = x;
+                    if (x > mx1) mx1 = x;
+                }
+                gray[y][x] = (77 * r + 150 * g + 29 * b) >> 8;
+            }
+        }
+        if (my1 < 0 || mx1 < 0) return null;
+        int bw = mx1 - mx0 + 1, bh = my1 - my0 + 1;
+        if (bw < 8 || bh < 8) return null;
+        float[] q = new float[STAMP * STAMP];
+        for (int gy = 0; gy < STAMP; gy++) {
+            float sy = my0 + (gy + 0.5f) * bh / STAMP - 0.5f;
+            int ay = (int) Math.floor(sy);
+            float dy = sy - ay;
+            int ya = clamp(ay, 0, h - 1), yb = clamp(ay + 1, 0, h - 1);
+            for (int gx = 0; gx < STAMP; gx++) {
+                float sx = mx0 + (gx + 0.5f) * bw / STAMP - 0.5f;
+                int ax = (int) Math.floor(sx);
+                float dx = sx - ax;
+                int xa = clamp(ax, 0, w - 1), xb = clamp(ax + 1, 0, w - 1);
+                float v00 = gray[ya][xa], v10 = gray[ya][xb];
+                float v01 = gray[yb][xa], v11 = gray[yb][xb];
+                q[gy * STAMP + gx] = (v00 * (1 - dx) + v10 * dx) * (1 - dy)
+                        + (v01 * (1 - dx) + v11 * dx) * dy;
+            }
+        }
+        return unit(q);
+    }
+
+    /** 读「遠征」章模板：开发者随版本下发的 32×32 灰度小图，没带就跳过 */
+    private static void loadStamp(Context c) {
+        try (InputStream in = c.getAssets().open("swordbook/stamp_ens.png")) {
+            Bitmap b = BitmapFactory.decodeStream(in);
+            if (b == null) return;
+            if (b.getWidth() != STAMP || b.getHeight() != STAMP) { b.recycle(); return; }
+            float[] v = new float[STAMP * STAMP];
+            int[] row = new int[STAMP];
+            for (int y = 0; y < STAMP; y++) {
+                b.getPixels(row, 0, STAMP, 0, y, STAMP, 1);
+                for (int x = 0; x < STAMP; x++) {
+                    int p = row[x];
+                    v[y * STAMP + x] = (77 * ((p >> 16) & 0xff) + 150 * ((p >> 8) & 0xff)
+                            + 29 * (p & 0xff)) >> 8;
+                }
+            }
+            b.recycle();
+            stampEns = unit(v);
+        } catch (Throwable ignored) { }
     }
 
     /** A row is suspect when the name did not resolve or the stat grid came back as 1-digit noise. */

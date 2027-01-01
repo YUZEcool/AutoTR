@@ -507,6 +507,9 @@ public class Neimu {
     private static final int[] SW_HC_L = {0xFF38A666, 0xFFE64E31, 0xFF64BAE6, 0xFFEFA30E,
                                          0xFF82B955, 0xFFDE6C93, 0xFF8A73BF, 0xFF678FB1};
 
+    /** 章位上的文字：0~3 是伤情，4 是「遠征」这类占同一位置的状態章 */
+    private static final String[] INJ_TXT = {"良好", "軽傷", "中傷", "重傷", "遠征"};
+
     /** 一把刀的一行数据 */
     private static final class Sw {
         String nm = "", kd = "", kyo = "", inj = "";
@@ -603,8 +606,7 @@ public class Neimu {
                 s.kd = p[1];
                 s.kyo = p[2];
                 s.injK = Integer.parseInt(p[3]);
-                s.inj = s.injK >= 0 && s.injK < 4
-                        ? new String[]{"良好", "軽傷", "中傷", "重傷"}[s.injK] : "\u2014";
+                s.inj = INJ_TXT[s.injK >= 0 && s.injK < INJ_TXT.length ? s.injK : 4];
                 s.lv = Integer.parseInt(p[4]);
                 s.rp = Integer.parseInt(p[5]);
                 s.mxLife = Integer.parseInt(p[6]);
@@ -641,8 +643,7 @@ public class Neimu {
         Sw s = new Sw();
         s.nm = r.name == null ? "未识别" : r.name;
         s.injK = r.inj;                                                  /* -1 没读到就当占位 — */
-        s.inj = r.inj >= 0 && r.inj < 4
-                ? new String[]{"良好", "軽傷", "中傷", "重傷"}[r.inj] : "\u2014";
+        s.inj = INJ_TXT[r.inj >= 0 && r.inj < INJ_TXT.length ? r.inj : 4];
         s.lv = r.lv;
         s.rp = r.rp;
         s.kd = r.kd == null ? "" : r.kd;
@@ -920,6 +921,9 @@ public class Neimu {
                 break;
             case 2:
                 inj.setTextColor(Theme.primaryD);
+                break;
+            case 4:
+                inj.setTextColor(Theme.sub);
                 break;
             default:
                 inj.setTextColor(Theme.primaryD);
