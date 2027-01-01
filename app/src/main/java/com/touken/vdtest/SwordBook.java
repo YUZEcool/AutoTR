@@ -63,6 +63,7 @@ public class SwordBook {
         public int[] v = {-1, -1, -1, -1, -1, -1, -1, -1};  // 生存 打撃 統率 機動 衝力 偵察 隠蔽 必殺
         public boolean[] full = new boolean[8];             // 属性格是否满格（游戏黄底）
         public String numDetail = "";                       // 数值识别明细（后台日志用）
+        public int inj = -1;                                // 伤情：-1 没读到 / 0 良好 / 1 軽傷 / 2 中傷 / 3 重傷
     }
 
     public static boolean ready() { return vec != null && vec.length > 0; }
@@ -277,6 +278,10 @@ public class SwordBook {
 
     /** 属性表 9 条竖线（2772x1280 基准），相邻两条之间就是一格 */
     private static final float[] AX = {1179f, 1276f, 1374f, 1472f, 1569f, 1667f, 1765f, 1863f, 1961f};
+    /** 伤情章窗口（相对名字段顶，2772x1280 基准下 x845..945、y -107..-21） */
+    private static final float IX0 = 845f / 2772f, IX1 = 945f / 2772f;
+    private static final float IY0 = -107f / 1280f, IY1 = -21f / 1280f;
+
     /** 属性数值带相对名字段顶的上下偏移 */
     private static final float AT0 = -32f, AT1 = 45f;
     /** 左侧四行小字（刀剑 Lv / 乱舞 Lv / 生存 / 気力）的 x 窗口与 y 偏移：右界都取数字右侧空白前 */
@@ -314,7 +319,40 @@ public class SwordBook {
             /* 满格黄底暂不打标：游戏数值栏本身就是统一米黄底、个别格才是白的，靠底色判满会错标 */
             sb.append(' ').append(nz(s));
         }
+        r.inj = readInj(f, seg0);
+        sb.append(" 傷").append(r.inj < 0 ? "-" : "" + r.inj);
         r.numDetail = sb.toString();
+    }
+
+    /**
+     * 伤情：游戏在名字卡右上角盖一枚章，黄=軽傷、橙=中傷、红=重傷，没有章就是良好。
+     * 章的位置跟着名字段走，所以窗口取相对名字段顶的固定偏移。占比不够清楚就当没读到，不猜。
+     */
+    private static int readInj(Bitmap f, int seg0) {
+        int W = f.getWidth(), H = f.getHeight();
+        int x0 = Math.round(W * IX0), x1 = Math.round(W * IX1);
+        int y0 = seg0 + Math.round(H * IY0), y1 = seg0 + Math.round(H * IY1);
+        if (x1 - x0 < 8 || y1 - y0 < 8 || y0 < 0 || y1 > H) return -1;
+        int w = x1 - x0;
+        int[] px = new int[w];
+        int yel = 0, ora = 0, red = 0, all = 0;
+        for (int y = y0; y < y1; y++) {
+            f.getPixels(px, 0, w, x0, y, w, 1);
+            for (int x = 0; x < w; x++) {
+                int p = px[x];
+                int r = (p >> 16) & 0xff, g = (p >> 8) & 0xff, b = p & 0xff;
+                if (r > 200 && g > 160 && b < 130) yel++;
+                else if (r > 195 && g >= 110 && g <= 160 && b < 120) ora++;
+                else if (r > 175 && g < 110 && b < 110) red++;
+                all++;
+            }
+        }
+        if (all <= 0) return -1;
+        float thr = all * 0.30f;
+        if (yel > thr) return 1;
+        if (red > thr) return 3;
+        if (ora > thr) return 2;
+        return 0;
     }
 
     /** A row is suspect when the name did not resolve or the stat grid came back as 1-digit noise. */

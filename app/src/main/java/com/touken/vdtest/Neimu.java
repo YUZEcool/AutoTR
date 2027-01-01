@@ -636,12 +636,13 @@ public class Neimu {
         } catch (Throwable ignored) { }
     }
 
-    /** 认出来的一行 → 卡片数据；数值、刀种、伤情这些还没接识别，先按「没读到」占位 */
+    /** 认出来的一行 → 卡片数据；没读到的项一律 -1，界面照旧显示「—」不填假数 */
     private static Sw swOf(SwordBook.Row r) {
         Sw s = new Sw();
         s.nm = r.name == null ? "未识别" : r.name;
-        s.inj = "\u2014";
-        s.injK = -1;
+        s.injK = r.inj;                                                  /* -1 没读到就当占位 — */
+        s.inj = r.inj >= 0 && r.inj < 4
+                ? new String[]{"良好", "軽傷", "中傷", "重傷"}[r.inj] : "\u2014";
         s.lv = r.lv;
         s.rp = r.rp;
         s.kd = r.kd == null ? "" : r.kd;
