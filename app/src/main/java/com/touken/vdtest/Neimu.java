@@ -509,7 +509,8 @@ public class Neimu {
         LinearLayout one = new LinearLayout(act);
         one.setOrientation(LinearLayout.HORIZONTAL);
         one.setGravity(Gravity.CENTER_VERTICAL);
-        one.setPadding(0, dpLs(3), 0, dpLs(3));
+        one.setPadding(0, dpLs(4), 0, dpLs(4));
+        one.setMinimumHeight(dpLs(36));
 
         TextView t = new TextView(act);
         t.setText("内番");
@@ -634,7 +635,8 @@ public class Neimu {
         LinearLayout r = new LinearLayout(act);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, dpLs(6), 0, dpLs(6));
+        r.setPadding(0, dpLs(4), 0, dpLs(4));
+        r.setMinimumHeight(dpLs(36));   /* 预留两行：倒计时 + 预计，行高不随内容变 */
 
         TextView nm = new TextView(act);
         nm.setText(name);
