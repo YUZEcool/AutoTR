@@ -6095,7 +6095,8 @@ public class MainActivity extends Activity {
 
     /** 这一页有没有「启动时读一次」的任务参数：有参数的页运行中一律锁，不能一页锁一页能改 */
     private boolean hasParams(int idx) {
-        return idx == 0 || idx == 1 || idx == 2 || idx == 4 || idx == 5 || idx == 7;
+        /* 一视同仁：任务列表里每一页都套锁，别让人点了某页发现「这里居然能改」 */
+        return idx != 6;
     }
 
     /** 运行中把参数页盖上，停止后自动揭开 */
