@@ -130,6 +130,8 @@ public class SwordScan {
     private static final float[] P_KYOKU  = {897f, 800f};    /* 「極」 */
     private static final float[] P_HATSU  = {582f, 800f};    /* 「初」 */
     private static final float[] P_DECIDE = {1385f, 1138f};  /* 底部「決定」 */
+    private static final float[] P_SWORD  = {45f, 368f};     /* 左侧竖排「刀劍男士」（本丸/一览都有） */
+    private static final float[] P_MENU   = {2676f, 64f};    /* 右上「目録」 */
 
     /** 翻屏进度回调（第几屏、累计多少把），给界面显示用 */
     public interface Prog { void step(int screens, int rows); }
@@ -218,6 +220,39 @@ public class SwordScan {
         return all;
     }
 
+    /** 现在是不是站在「刀劍男士一覽」上：读顶部「所持刀劍 a/b」，读得到就是 */
+    private static boolean inList(Context c, VdCore core) {
+        Bitmap f = core.snapshot();
+        if (f == null) return false;
+        SwordBook.load(c);
+        SwordBook.readHold(f);
+        int hold = SwordBook.lastHold;
+        f.recycle();
+        return hold > 0;
+    }
+
+    /**
+     * 站到「刀劍男士一覽」上：已经在一览就不动；不在就先点右侧「目録」退回本丸，
+     * 再点左侧竖排的「刀劍男士」进去。和其他模块的入口是同一套。
+     */
+    private static boolean gotoList(Context c, VdCore core) {
+        if (inList(c, core)) { log("已在一览页"); return true; }
+        log("不在一览 → 先点目録回本丸");
+        tapP(core, P_MENU);
+        sleep(1100);
+        tapP(core, P_SWORD);
+        sleep(1500);
+        if (inList(c, core)) { log("从本丸点「刀劍男士」进来了"); return true; }
+        log("第一次点「刀劍男士」没进去，重试一次（可能目録还盖着）");
+        tapP(core, P_MENU);
+        sleep(1100);
+        tapP(core, P_SWORD);
+        sleep(1500);
+        boolean ok = inList(c, core);
+        log(ok ? "重试后进来了" : "两次都没进到一览 → 交给界面提示，不乱点");
+        return ok;
+    }
+
     /** 打开面板 → 全部解除 → 点「極」或「初」→ 決定，然后整册读一轮 */
     private static List<SwordBook.Row> oneRound(Context c, VdCore core, boolean polar, Prog prog) {
         tapP(core, P_FILTER);
@@ -241,6 +276,10 @@ public class SwordScan {
     public static List<SwordBook.Row> readAllPolar(Context c, VdCore core, Prog prog) {
         if (c == null || core == null) return null;
         SwordBook.load(c);
+        if (!gotoList(c, core)) {
+            log("没能站到「刀劍男士一覽」上，这一轮不读，也不乱点");
+            return null;
+        }
         scrollTop(core);                     /* 先回到第一屏，两个轮次都从顶开始 */
         List<SwordBook.Row> all = new java.util.ArrayList<>();
         List<SwordBook.Row> pol = oneRound(c, core, true, prog);

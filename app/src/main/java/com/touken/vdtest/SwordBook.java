@@ -560,7 +560,8 @@ public class SwordBook {
     }
 
     /** 读顶部「所持刀劍 a/b」：只有 b>0 且 a<=b 才认，读歪了一律当没读到 */
-    private static void readHold(Bitmap f) {
+    /** 读顶部「所持刀劍 a/b」；顺带当「现在是不是站在一览页」的判据（读到 a>0 就是） */
+    public static void readHold(Bitmap f) {
         lastHold = 0;
         lastCap = 0;
         if (!NumBook.ready()) return;
