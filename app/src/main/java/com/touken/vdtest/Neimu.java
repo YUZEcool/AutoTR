@@ -1463,6 +1463,8 @@ public class Neimu {
                     }
                     swList.clear();
                     for (SwordBook.Row r : frows) swList.add(swOf(r));
+                    swHold = SwordBook.lastHold;      /* 顶部「所持刀劍 a/b」，读不到留 0 显示 —/— */
+                    swCap = SwordBook.lastCap;
                     repaint();
                     new Thread(Neimu::swSave, "sword-save").start();   /* 落盘，覆盖安装不丢 */
                     toast("读到 " + frows.size() + " 行");

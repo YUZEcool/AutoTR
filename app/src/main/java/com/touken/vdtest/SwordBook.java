@@ -33,6 +33,13 @@ public class SwordBook {
     /** 行高范围、以及顶部筛选行以下才算（2772x1280 基准下 25..42 高、y>250） */
     private static final float HR0 = 25f / 1280f, HR1 = 42f / 1280f, YMIN = 250f / 1280f;
 
+    /** 顶部「所持刀劍 分子/分母」窗口（2772x1280 基准，右侧那颗计数） */
+    private static final float HX0 = 1958f / 2772f, HX1 = 2170f / 2772f;
+    private static final float HY0 = 22f / 1280f, HY1 = 72f / 1280f;
+
+    /** 最近一次扫描读到的「所持刀劍」分子/分母；读不到就留 0，界面照旧显示「—/—」 */
+    public static int lastHold = 0, lastCap = 0;
+
     /** 上一次扫描的诊断：检测到几段、每行的判定细节（日志用） */
     public static int lastSegs = 0;
     public static String lastDetail = "";
@@ -144,6 +151,7 @@ public class SwordBook {
         }
         if (s >= 0 && last - s + 1 >= hMin && last - s + 1 <= hMax && s > yMin) segs.add(new int[]{s, last});
 
+        readHold(f);
         lastSegs = segs.size();
         StringBuilder det = new StringBuilder();
         /* 行距过滤：真行之间固定隔一行高（约 174px），紧贴着上一行的段是表格残渣，直接跳过 */
@@ -412,6 +420,24 @@ public class SwordBook {
                 if (!nm.isEmpty() && !KIND.containsKey(nm)) KIND.put(nm, p[2]);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** 读顶部「所持刀劍 a/b」：只有 b>0 且 a<=b 才认，读歪了一律当没读到 */
+    private static void readHold(Bitmap f) {
+        lastHold = 0;
+        lastCap = 0;
+        if (!NumBook.ready()) return;
+        int W = f.getWidth(), H = f.getHeight();
+        String s = NumBook.read(f, Math.round(W * HX0), Math.round(W * HX1),
+                Math.round(H * HY0), Math.round(H * HY1));
+        if (s == null) return;
+        int p = s.indexOf('/');
+        if (p < 0) return;
+        int a = val(s.substring(0, p)), b = val(s.substring(p + 1));
+        if (b > 0 && a >= 0 && a <= b) {
+            lastHold = a;
+            lastCap = b;
         }
     }
 
