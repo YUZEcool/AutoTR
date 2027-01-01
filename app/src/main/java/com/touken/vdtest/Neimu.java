@@ -678,12 +678,14 @@ public class Neimu {
         nmBox.setGravity(Gravity.CENTER_VERTICAL);
         TextView nm = new TextView(act);
         nm.setText(s.nm);
-        nm.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(45));
+        nm.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(40));
         nm.setTextColor(Theme.text);
         nm.setSingleLine(true);
         nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
         nm.setIncludeFontPadding(false);
-        nmBox.addView(nm);
+        /* 名字占满这一格剩余宽度，长名往后收成省略号，也不会把「極」挤出去 */
+        nmBox.addView(nm, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         if (s.kyo != null && s.kyo.length() > 0) {
             TextView k = new TextView(act);
             k.setText(s.kyo);
