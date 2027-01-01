@@ -2009,7 +2009,7 @@ public class Ledger {
             row.addView(rs);
             /* 用一个固定宽度的空档把两颗按钮隔开：不靠 margin，宽度写死一定生效 */
             View gapR = new View(a);
-            row.addView(gapR, lp(sx(100), 1));   /* 约 28dp 的空档 */
+            row.addView(gapR, lp(sx(36), 1));   /* 约 10dp 的空档 */
         }
 
         TextView rf = refreshButton(a, onRefresh);
