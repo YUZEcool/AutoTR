@@ -500,37 +500,16 @@ public class Neimu {
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(round(Theme.card, dpLs(9)));
-        card.setPadding(dpLs(10), dpLs(4), dpLs(10), dpLs(5));
+        card.setPadding(dpLs(10), dpLs(5), dpLs(10), dpLs(5));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         clp.topMargin = dpLs(9);
         card.setLayoutParams(clp);
 
-        LinearLayout top = new LinearLayout(act);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(new View(act), new LinearLayout.LayoutParams(0, 1, 1f));
-
-        TextView stamp = new TextView(act);
-        stamp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        stamp.setTextColor(Theme.sub);
-        stamp.setIncludeFontPadding(false);
-        stamp.setText(base > 0 ? "点检 " + new java.text.SimpleDateFormat("MM-dd HH:mm",
-                java.util.Locale.US).format(new java.util.Date(base)) : "点检 未采集");
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        tlp.rightMargin = dpLs(8);
-        top.addView(stamp, tlp);
-
-        TextView rf = Ledger.refreshButton(act, Neimu::refreshPage);
-        top.addView(rf, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dpLs(24)));
-        card.addView(top);
-
         LinearLayout one = new LinearLayout(act);
         one.setOrientation(LinearLayout.HORIZONTAL);
         one.setGravity(Gravity.CENTER_VERTICAL);
-        one.setPadding(0, dpLs(2), 0, dpLs(4));
+        one.setPadding(0, dpLs(3), 0, dpLs(3));
 
         TextView t = new TextView(act);
         t.setText("内番");
@@ -564,6 +543,7 @@ public class Neimu {
         em.setTextColor(Theme.sub);
         em.setGravity(Gravity.END);
         em.setIncludeFontPadding(false);
+        em.setVisibility(View.GONE);
 
         LinearLayout rt = new LinearLayout(act);
         rt.setOrientation(LinearLayout.VERTICAL);
@@ -590,7 +570,10 @@ public class Neimu {
             b.setText(shortT(at - System.currentTimeMillis()));
             b.setTextColor(Theme.primaryD);
             String eta = Realtime.etaText(base, nb);
-            em.setText(eta.length() > 0 ? eta + " 归还" : "");
+            if (eta.length() > 0) {
+                em.setText(eta + " 归还");
+                em.setVisibility(View.VISIBLE);
+            }
             StLive l = new StLive();
             l.st = st; l.tm = b; l.eta = em; l.at = at; l.done = "内番完成";
             stLives.add(l);
@@ -685,6 +668,7 @@ public class Neimu {
         em.setTextColor(Theme.sub);
         em.setGravity(Gravity.END);
         em.setIncludeFontPadding(false);
+        em.setVisibility(View.GONE);
 
         LinearLayout rt = new LinearLayout(act);
         rt.setOrientation(LinearLayout.VERTICAL);
@@ -708,7 +692,8 @@ public class Neimu {
             st.setTextColor(Theme.text);
             b.setText(shortT(at - System.currentTimeMillis()));
             b.setTextColor(Theme.primaryD);
-            em.setText(Realtime.etaText(base, v));
+            String eta0 = Realtime.etaText(base, v);
+            if (eta0.length() > 0) { em.setText(eta0); em.setVisibility(View.VISIBLE); }
             StLive l = new StLive();
             l.st = st; l.tm = b; l.eta = em; l.at = at; l.done = done;
             stLives.add(l);
@@ -799,7 +784,7 @@ public class Neimu {
     /* ---------------- 页级一行按当前页填 ---------------- */
 
     private static void paintPageRow() {
-        if (pageRowView != null) pageRowView.setVisibility(cur == 2 ? View.GONE : View.VISIBLE);
+        if (pageRowView != null) pageRowView.setVisibility(View.VISIBLE);
         if (tsView == null) return;
         String ts = Ledger.tsLatest(act);
         tsView.setText(ts.isEmpty() ? "点检 —" : "点检 " + ts);
