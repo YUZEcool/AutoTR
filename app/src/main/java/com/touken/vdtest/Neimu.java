@@ -42,11 +42,15 @@ public class Neimu {
     private static LinearLayout root, barBox, tabRow, content, listBox, searchHolder;
     private static final TextView[] barVals = new TextView[4];
     private static final TextView[] tabViews = new TextView[4];
-    private static TextView totalView, tsView, rfBtn, countView;
+    private static TextView tsView, rfBtn, countView;
 
     private static int cur = 3;      /* 暂时停在物品页：现在只有它有真数据 */
     private static String q = "";    /* 物品页搜索词 */
     private static boolean busy;     /* 这一轮读取还没回来 */
+
+    /** 刷新按钮预留的最大宽度（dp）与点检那一截的宽度，用来算搜索框能占多宽 */
+    private static final int RF_MIN = 78;
+    private static final int TS_W = 66;
 
     /* ==============================  页面  ============================== */
 
@@ -74,11 +78,6 @@ public class Neimu {
         root.addView(tabRow);
 
         root.addView(buildPageRow(a));
-
-        /* 搜索框放在固定区、列表上方：不管列表滚到哪、键盘怎么顶，它都在原地不会被盖 */
-        searchHolder = new LinearLayout(a);
-        searchHolder.setOrientation(LinearLayout.VERTICAL);
-        root.addView(searchHolder);
 
         /* 上面几块固定不动，只有这块内容自己滚 */
         ScrollView sv = new ScrollView(a);
@@ -245,37 +244,40 @@ public class Neimu {
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(sx(6), sx(20), sx(6), sx(4));
 
-        totalView = new TextView(a);
-        totalView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        totalView.setTextColor(Theme.title);
-        totalView.setTypeface(null, Typeface.BOLD);
-        r.addView(totalView);
+        /* 搜索框：宽度按刷新按钮最大尺寸预留，余出来的空间由中间弹簧吃掉。
+           刷新按钮「刷新 / 读取中」怎么变，都只动弹簧这一截，挤不到搜索框。
+           状况页没有列表可搜，这一格直接让位。 */
+        searchHolder = new LinearLayout(a);
+        searchHolder.setOrientation(LinearLayout.VERTICAL);
+        int avail = a.getResources().getDisplayMetrics().widthPixels - sx(60);
+        int reserved = dpLs(RF_MIN + TS_W + 26);        /* 刷新最大宽 + 点检宽 + 三个空隙 */
+        r.addView(searchHolder, new LinearLayout.LayoutParams(
+                Math.max(dpLs(120), avail - reserved), LinearLayout.LayoutParams.WRAP_CONTENT));
 
         View sp = new View(a);
         r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        /* 与页首那颗刷新同一个造型：12sp 主色深字 + 淡粉底 + 1dp 淡粉描边 + 小圆角，
-           尺寸跟着文字走 —— 所以它变宽只会往左撑，不会推动右边的东西 */
+        /* 与页首那颗刷新同一个造型：12sp 主色深字 + 淡粉底 + 1dp 淡粉描边 + 小圆角 */
         rfBtn = new TextView(a);
         rfBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         rfBtn.setTextColor(Theme.primaryD);
         rfBtn.setGravity(Gravity.CENTER);
         rfBtn.setIncludeFontPadding(false);
         rfBtn.setPadding(dpLs(12), dpLs(5), dpLs(12), dpLs(5));
+        rfBtn.setMinWidth(dpLs(RF_MIN));
         rfBtn.setBackground(round(Theme.soft, dpLs(9), Math.max(1, dpLs(1)), dpColor(0xFFF0DCE3)));
         r.addView(rfBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        /* 点检时间放在最右、宽度写死并右对齐：字形换了位置也不动，
-           刷新按钮再怎么写（刷新 / 读取中）都只是往左长，挤不到它 */
+        /* 点检在最右，跟刷新之间只隔一个字；宽度跟着字走，右边界永远贴住右边缘 */
         tsView = new TextView(a);
         tsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tsView.setTextColor(Theme.sub);
         tsView.setSingleLine(true);
         tsView.setGravity(Gravity.END);
         try { tsView.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dpLs(84),
-                LinearLayout.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         tlp.leftMargin = dpLs(12);
         r.addView(tsView, tlp);
 
@@ -301,13 +303,14 @@ public class Neimu {
             case 2: paintStatus(); break;
             default: paintItems(); break;
         }
+        paintCount();
         paintPageRow();
     }
 
     private static String hintOf(int tab) {
-        if (tab == 0) return "搜刀名 · 任意位置匹配";
-        if (tab == 1) return "搜刀装名 · 任意位置匹配";
-        return "搜物品名 · 任意位置匹配";
+        if (tab == 0) return "搜刀剑名";
+        if (tab == 1) return "搜刀装名";
+        return "搜物品名";
     }
 
     private static void paintItems() {
@@ -334,6 +337,12 @@ public class Neimu {
 
     private static void paintCount() {
         if (countView == null) return;
+        String unit = cur == 3 ? " 项" : (cur == 0 ? " 振" : " 个");
+        if (cur != 3) {
+            /* 刀剑 / 刀装还没接识别：先只给单位，不编数字 */
+            countView.setText(q.trim().isEmpty() ? "共 —" + unit : "命中 —");
+            return;
+        }
         int all = Ledger.countItems("");
         countView.setText(q.trim().isEmpty()
                 ? ("共 " + all + " 项")
@@ -467,21 +476,11 @@ public class Neimu {
     /* ---------------- 页级一行按当前页填 ---------------- */
 
     private static void paintPageRow() {
-        if (tsView == null || totalView == null) return;
-        totalView.setText(leadOf());
+        if (tsView == null) return;
         String ts = Ledger.tsLatest(act);
         tsView.setText(ts.isEmpty() ? "点检 —" : "点检 " + ts);
         rfBtn.setText(busy ? "读取中" : "↻ 刷新");
         rfBtn.setAlpha(busy ? 0.5f : 1f);
-    }
-
-    /** 页级左侧只放这一页唯一的总数；物品页不放（各段自己带「N 项」） */
-    private static String leadOf() {
-        switch (cur) {
-            case 0: return "— 振";
-            case 1: return "— 个";
-            default: return "";
-        }
     }
 
     /* ---------------- 刷新 ---------------- */
