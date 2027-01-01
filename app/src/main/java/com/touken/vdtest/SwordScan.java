@@ -257,9 +257,22 @@ public class SwordScan {
             log("入口③：既不在本丸也不在一览（面板开着或停在别的页）");
         }
 
-        /* ③ 兜底：先收面板 → 目録回本丸 → 再点刀劍；②失败也走这里 */
-        try { Ledger.closePanels(core); } catch (Throwable ignored) { }
-        sleep(400);
+        /* ③ 兜底：只有屏幕上真有面板页签时才收面板 → 目録回本丸 → 再点刀劍；②失败也走这里。
+              closePanels 是按「本丸干净不干净」判的，站在别的页面上它永远判成不干净、
+             会对着 ✕ 的位置连点三次，所以先用面板自己的特征（那排页签）确认一下。 */
+        boolean panel = false;
+        Bitmap f3 = core.snapshot();
+        if (f3 != null) {
+            panel = Ledger.panelShown(f3);
+            f3.recycle();
+        }
+        if (panel) {
+            log("入口③：屏幕上确实挂着面板 → 先收面板");
+            try { Ledger.closePanels(core); } catch (Throwable ignored) { }
+            sleep(400);
+        } else {
+            log("入口③：屏幕上没有面板页签 → 不点 ✕，直接走目録");
+        }
         tapP(core, P_MENU);
         sleep(1200);
         tapP(core, P_SWORD);
