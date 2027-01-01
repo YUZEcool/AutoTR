@@ -3335,7 +3335,7 @@ public class MainActivity extends Activity {
                         nbCard.addView(settingToggle("内番结束后自动续番", KEY_INNER_KEEP, true,
                                 "全局开关：不参与「远征内番」这个任务的流程，所有登录本丸、返回本丸的时候都按这里走。\n"
                                         + "开＝点「はい」，接着用同一批刀续番；关＝点「いいえ」，不续番，刀直接空出来。"));
-                        outside = nbCard;
+                        p.addView(nbCard);
                     }
                     break;
             case 5:
