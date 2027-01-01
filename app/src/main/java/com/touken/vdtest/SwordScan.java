@@ -226,7 +226,9 @@ public class SwordScan {
 
     /** 现在是不是站在「刀劍男士一覽」上：读顶部「所持刀劍 a/b」，读得到就是 */
     private static boolean inList(Context c, VdCore core) {
-        Bitmap f = core.snapshot();
+        /* 用台账那套「现抓一帧」：core.snapshot() 有时拿到的是几秒前的旧帧甚至黑帧，
+           拿它去判「在不在一览」会把已经进到一览的画面判成不在 */
+        Bitmap f = Ledger.grab(core);
         if (f == null) return false;
         SwordBook.load(c);
         SwordBook.readHold(f);
@@ -276,6 +278,13 @@ public class SwordScan {
             log("入口③：已回到本丸 → 点左侧「刀劍男士」");
             tapP(core, P_SWORD);
             sleep(1500);
+            Bitmap after = Ledger.grab(core);
+            if (after != null) {
+                saveShot(after, "sword_after_tag.png");
+                int a = SwordBook.lastHold;
+                after.recycle();
+                log("入口③：点完「刀劍男士」的画面已存 sword_after_tag.png（上一次读数 hold=" + a + "）");
+            }
             if (inList(c, core)) { log("入口③：进到一览了"); return true; }
             log("入口③：回了本丸但没点进一览，再点一次");
             tapP(core, P_SWORD);
@@ -285,7 +294,7 @@ public class SwordScan {
             log("入口③：没能归位到本丸（游戏可能不在前台）");
         }
         /* 三条都走完了还不行：把这一刻的画面存下来，日志给出路径，照着图核对点击点 */
-        Bitmap bad = core.snapshot();
+        Bitmap bad = Ledger.grab(core);
         if (bad != null) { saveShot(bad, "sword_entry_fail.png"); bad.recycle(); }
         log("入口③：兜底也没能进到一览 → 交给界面提示，不乱点");
         return false;
