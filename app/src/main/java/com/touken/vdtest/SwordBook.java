@@ -47,7 +47,7 @@ public class SwordBook {
     /** 章模板边长（状態章按本体 bbox 归一化到 STAMP×STAMP 再比） */
     public static final int STAMP = 32;
     /** 「遠征」章模板；没有这份资源就一律按颜色判，不猜状态 */
-    private static float[] stampEns;
+    private static float[] stampEns, stampHvy;
 
     private static String[] names;      // 基础刀名（模板按这个顺序渲，每名 per 张）
     private static String[] tplName;    // 每张模板各自对应的刀名（长度 = 模板数）
@@ -360,12 +360,13 @@ public class SwordBook {
         if (ora > thr) return 2;                       /* 橙：中傷 */
         /* 蓝：修行中。修行归来数值就是满的，直接当良好，不占伤情那几档 */
         if (blu > all * 0.10f) return 0;
-        if (red > thr) {                               /* 红：遠征 还是 重傷，只能看章本身 */
+        if (red > thr) {                               /* 红章有两种：遠征（状態）和重傷 */
             float[] q = stampVec(f, x0, x1, y0, y1, 3);
-            if (q != null && stampEns != null) {
-                float dot = 0;
-                for (int i = 0; i < q.length; i++) dot += q[i] * stampEns[i];
-                if (dot >= 0.65f) return 4;            /* 遠征（状態，不是伤情） */
+            if (q != null) {
+                float de = stampEns == null ? -1 : dot(q, stampEns);
+                float dh = stampHvy == null ? -1 : dot(q, stampHvy);
+                if (de >= 0.65f && de > dh) return 4;  /* 遠征：状態，不是伤情 */
+                if (dh >= 0.65f && dh >= de) return 3; /* 重傷 */
             }
             return 3;                                  /* 认不出就按重傷，安全优先 */
         }
@@ -419,12 +420,23 @@ public class SwordBook {
         return unit(q);
     }
 
-    /** 读「遠征」章模板：开发者随版本下发的 32×32 灰度小图，没带就跳过 */
+    private static float dot(float[] a, float[] b) {
+        float s = 0;
+        for (int i = 0; i < a.length && i < b.length; i++) s += a[i] * b[i];
+        return s;
+    }
+
+    /** 两枚红章模板：遠征 / 重傷，都是开发者随版本下发的 32×32 灰度小图，没带就跳过 */
     private static void loadStamp(Context c) {
-        try (InputStream in = c.getAssets().open("swordbook/stamp_ens.png")) {
+        stampEns = loadStamp(c, "swordbook/stamp_ens.png");
+        stampHvy = loadStamp(c, "swordbook/stamp_hvy.png");
+    }
+
+    private static float[] loadStamp(Context c, String path) {
+        try (InputStream in = c.getAssets().open(path)) {
             Bitmap b = BitmapFactory.decodeStream(in);
-            if (b == null) return;
-            if (b.getWidth() != STAMP || b.getHeight() != STAMP) { b.recycle(); return; }
+            if (b == null) return null;
+            if (b.getWidth() != STAMP || b.getHeight() != STAMP) { b.recycle(); return null; }
             float[] v = new float[STAMP * STAMP];
             int[] row = new int[STAMP];
             for (int y = 0; y < STAMP; y++) {
@@ -436,8 +448,8 @@ public class SwordBook {
                 }
             }
             b.recycle();
-            stampEns = unit(v);
-        } catch (Throwable ignored) { }
+            return unit(v);
+        } catch (Throwable ignored) { return null; }
     }
 
     /** A row is suspect when the name did not resolve or the stat grid came back as 1-digit noise. */
