@@ -6725,7 +6725,7 @@ public class MainActivity extends Activity {
     private static final String[] KANJI_D = {"", "一", "二", "三", "四", "五", "六", "七", "八", "九"};
 
     private static String kanjiNum(int n) {
-        if (n <= 0) return "零";
+        if (n <= 0) return "〇";   /* 刀帳用「〇番」，不是「零番」 */
         if (n > 999) return String.valueOf(n);
         StringBuilder sb = new StringBuilder();
         int h = n / 100, r = n % 100;
