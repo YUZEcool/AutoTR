@@ -554,11 +554,18 @@ public class Neimu {
         s.nm = r.name == null ? "未识别" : r.name;
         s.inj = "\u2014";
         s.injK = -1;
-        s.lv = 0;
-        s.rp = 0;
+        s.lv = r.lv;
+        s.rp = r.rp;
+        s.kd = r.kd == null ? "" : r.kd;
         java.util.Arrays.fill(s.v, -1);
-        s.mxLife = -1;
-        s.mxKi = -1;
+        s.v[0] = r.v[0];                                    /* 生存：属性格第一格 */
+        s.v[1] = r.ki;                                      /* 気力：左侧小字那行 */
+        for (int i = 1; i < 8; i++) s.v[i + 1] = r.v[i];     /* 打撃 … 必殺 */
+        s.mxLife = r.hpMax;
+        s.mxKi = r.kiMax;
+        s.full[0] = r.full[0];
+        s.full[1] = r.ki >= 0 && r.kiMax > 0 && r.ki >= r.kiMax;
+        for (int i = 1; i < 8; i++) s.full[i + 1] = r.full[i];
         return s;
     }
 

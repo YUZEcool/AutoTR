@@ -47,6 +47,15 @@ public class SwordBook {
         public String name;         // 读到的刀名；未识别为 null
         public float score, second; // 最高分与次高分（日志用）
         public int chars;           // 这一行墨迹估出来的字数
+
+        /* 以下是数值区：没读到一律留 -1，界面照旧显示「—」，不填假数 */
+        public String kd;                                   // 刀种（按刀名从刀帳表反查）
+        public int lv = -1, rp = -1;                        // 刀剑 Lv / 乱舞 Lv
+        public int hp = -1, hpMax = -1;                     // 生存 当前 / 上限
+        public int ki = -1, kiMax = -1;                     // 気力 当前 / 上限
+        public int[] v = {-1, -1, -1, -1, -1, -1, -1, -1};  // 生存 打撃 統率 機動 衝力 偵察 隠蔽 必殺
+        public boolean[] full = new boolean[8];             // 属性格是否满格（游戏黄底）
+        public String numDetail = "";                       // 数值识别明细（后台日志用）
     }
 
     public static boolean ready() { return vec != null && vec.length > 0; }
@@ -57,6 +66,8 @@ public class SwordBook {
         loading = true;
         try {
             names = readNames(c);
+            readKinds(c);
+            NumBook.load(c);
             int[] meta = readMeta(c);
             if (names == null || names.length == 0) return;
             Bitmap at;
@@ -138,11 +149,14 @@ public class SwordBook {
         for (int[] sg : segs) {
             Row r = oneRow(gray, w, H, x0, sg[0] - 6, sg[1] + 8);
             if (r != null) {
+                fillNums(f, sg[0], r);
+                r.kd = kindOf(r.name);
                 res.add(r);
                 det.append(" | y").append(sg[0]).append("-").append(sg[1])
                         .append(" 字").append(r.chars)
                         .append(" 分").append(fmt(r.score)).append("/").append(fmt(r.second))
-                        .append(" → ").append(r.name == null ? "未识别" : r.name);
+                        .append(" → ").append(r.name == null ? "未识别" : r.name)
+                        .append(" 值[").append(r.numDetail).append("]");
             } else {
                 det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 太窄/无墨，跳过");
             }
@@ -218,6 +232,130 @@ public class SwordBook {
         r.second = top[1];
         r.name = (bi >= 0 && top[0] >= MIN && top[0] - top[1] >= MARGIN) ? names[bi] : null;
         return r;
+    }
+
+    /* ===== 数值区：坐标一律按 2772x1280 基准写比例，跟名字列同一套换算 ===== */
+
+    /** 属性表 9 条竖线（2772x1280 基准），相邻两条之间就是一格 */
+    private static final float[] AX = {1179f, 1276f, 1374f, 1472f, 1569f, 1667f, 1765f, 1863f, 1961f};
+    /** 属性数值带相对名字段顶的上下偏移 */
+    private static final float AT0 = -32f, AT1 = 45f;
+    /** 左侧四行小字（刀剑 Lv / 乱舞 Lv / 生存 / 気力）的 x 窗口与 y 偏移：右界都取数字右侧空白前 */
+    private static final float LX0 = 1032f, LX1 = 1160f;
+    private static final float[] SX = {1090f, 1110f, 1032f, 1032f};
+    private static final float[] SY0 = {-110f, -71f, -35f, 4f};
+    private static final float[] SY1 = {-80f, -41f, -2f, 38f};
+
+    /** 一行里把 Lv / 乱舞 / 生存 / 気力 与八格属性全读掉，读不到的留 -1 */
+    private static void fillNums(Bitmap f, int seg0, Row r) {
+        if (!NumBook.ready()) { r.numDetail = "数字模板没载入"; return; }
+        int W = f.getWidth(), H = f.getHeight();
+        String lv = numAt(f, seg0, H, SX[0], LX1, SY0[0], SY1[0]);
+        String rp = numAt(f, seg0, H, SX[1], LX1, SY0[1], SY1[1]);
+        String hp = numAt(f, seg0, H, SX[2], LX1, SY0[2], SY1[2]);
+        String ki = numAt(f, seg0, H, SX[3], LX1, SY0[3], SY1[3]);
+        r.lv = val(lv);
+        r.rp = val(rp);
+        int[] a = pair(hp);
+        r.hp = a[0]; r.hpMax = a[1];
+        int[] b = pair(ki);
+        r.ki = b[0]; r.kiMax = b[1];
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("Lv").append(nz(lv)).append(" 乱").append(nz(rp))
+                .append(" 生").append(nz(hp)).append(" 気").append(nz(ki));
+        int inset = (int) Math.round(W * 6f / 2772f);
+        int gy0 = seg0 + (int) Math.round(AT0 * H / 1280f);
+        int gy1 = seg0 + (int) Math.round(AT1 * H / 1280f);
+        for (int i = 0; i < 8; i++) {
+            int gx0 = (int) Math.round(W * AX[i] / 2772f) + inset;
+            int gx1 = (int) Math.round(W * AX[i + 1] / 2772f) - inset;
+            String s = NumBook.read(f, gx0, gx1, gy0, gy1);
+            r.v[i] = val(s);
+            r.full[i] = yellow(f, gx0, gx1, gy0, gy1);
+            sb.append(' ').append(nz(s)).append(r.full[i] ? "(满)" : "");
+        }
+        r.numDetail = sb.toString();
+    }
+
+    private static String numAt(Bitmap f, int seg0, int H, float bx0, float bx1, float by0, float by1) {
+        int W = f.getWidth();
+        int x0 = Math.round(W * bx0 / 2772f), x1 = Math.round(W * bx1 / 2772f);
+        int y0 = seg0 + Math.round(H * by0 / 1280f), y1 = seg0 + Math.round(H * by1 / 1280f);
+        return NumBook.read(f, x0, x1, y0, y1);
+    }
+
+    /** 游戏里「已填满」那格是黄底、未满白底：取格内左上那小块底色判 */
+    private static boolean yellow(Bitmap f, int x0, int x1, int y0, int y1) {
+        int w = x1 - x0, h = y1 - y0;
+        if (w < 12 || h < 12) return false;
+        int sx0 = x0 + w / 5, sx1 = x0 + w / 2;
+        int sy0 = y0 + h / 7, sy1 = y0 + h / 3;
+        long r = 0, g = 0, b = 0;
+        int n = 0;
+        int W = f.getWidth(), H = f.getHeight();
+        for (int y = sy0; y <= sy1 && y < H; y++) {
+            for (int x = sx0; x <= sx1 && x < W; x++) {
+                int p = f.getPixel(x, y);
+                r += (p >> 16) & 0xff;
+                g += (p >> 8) & 0xff;
+                b += p & 0xff;
+                n++;
+            }
+        }
+        if (n == 0) return false;
+        r /= n; g /= n; b /= n;
+        return r - b > 30 && r > 195 && b < 205;
+    }
+
+    /** 数字串转整数，读不到 / 位数离谱一律 -1 */
+    private static int val(String s) {
+        if (s == null) return -1;
+        StringBuilder d = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9') d.append(c);
+        }
+        if (d.length() == 0 || d.length() > 4) return -1;
+        try {
+            return Integer.parseInt(d.toString());
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** 「68/68」拆成 当前 / 上限 */
+    private static int[] pair(String s) {
+        if (s == null) return new int[]{-1, -1};
+        int p = s.indexOf('/');
+        if (p < 0) return new int[]{val(s), -1};
+        return new int[]{val(s.substring(0, p)), val(s.substring(p + 1))};
+    }
+
+    private static String nz(String s) { return s == null ? "-" : s; }
+
+    /** 刀名 → 刀种（刀帳表第 3 列） */
+    private static final java.util.HashMap<String, String> KIND = new java.util.HashMap<>();
+
+    private static void readKinds(Context c) {
+        if (!KIND.isEmpty()) return;
+        try (InputStream in = c.getAssets().open("swordbook/list.txt");
+             BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.isEmpty()) continue;
+                String[] p = line.split("\t");
+                if (p.length < 3) continue;
+                String nm = p[1].replace("・極", "").replace(" ", "");
+                if (!nm.isEmpty() && !KIND.containsKey(nm)) KIND.put(nm, p[2]);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String kindOf(String name) {
+        if (name == null) return null;
+        return KIND.get(name);
     }
 
     /** 跟全部模板比一遍，按名字归并后返回最高分的名字下标，out[0]=最高分 out[1]=次高（不同名字） */
