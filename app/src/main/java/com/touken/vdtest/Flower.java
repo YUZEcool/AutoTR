@@ -986,7 +986,7 @@ public final class Flower {
      *   ② 面板开了以后不是盲点死坐标，而是拿「目録本丸」小模板在画面里找那颗绿格，
      *      找到才点它中心（老坐标 2190,345 其实也落在格里，问题是前面那一下先把设定打开了）。
      */
-    private static boolean backToHome(VdCore core) {
+    static boolean backToHome(VdCore core) {
         log("  没有能刷的刀 → 回本丸主界面：点右上「目録」→ 面板里点「本丸」那颗绿格");
         Matcher.Tpl tile = homeTile();
         if (tile == null) log("  ↳ 包里没找到「目録本丸」模板 → 这一版只能停在这儿");

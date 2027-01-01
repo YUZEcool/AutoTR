@@ -25,16 +25,19 @@ public class SwordScan {
     /** 把这次认读用的整屏存一份，出问题时直接发这张图，这边能一模一样地复现 */
     static String lastShot = "";
 
-    private static void saveShot(Bitmap f) {
+    private static void saveShot(Bitmap f) { saveShot(f, "sword_screen.png"); }
+
+    /** 存一张证据图：入口判断失败时也存，方便照着图核对点击位置 */
+    private static void saveShot(Bitmap f, String name) {
         try {
             java.io.File dir = new java.io.File(VdCore.shotDir());
             if (!dir.exists()) dir.mkdirs();
-            java.io.File out = new java.io.File(dir, "sword_screen.png");
+            java.io.File out = new java.io.File(dir, name);
             try (java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
                 f.compress(Bitmap.CompressFormat.PNG, 100, fo);
             }
-            lastShot = out.getAbsolutePath();
-            log("整屏已存 " + lastShot);
+            if ("sword_screen.png".equals(name)) lastShot = out.getAbsolutePath();
+            log("整屏已存 " + out.getAbsolutePath());
         } catch (Throwable e) {
             log("存图失败 " + e);
         }
@@ -257,27 +260,33 @@ public class SwordScan {
             log("入口③：既不在本丸也不在一览（面板开着或停在别的页）");
         }
 
-        /* ③ 兜底：只有屏幕上真有面板页签时才收面板 → 目録回本丸 → 再点刀劍；②失败也走这里。
-              closePanels 是按「本丸干净不干净」判的，站在别的页面上它永远判成不干净、
-             会对着 ✕ 的位置连点三次，所以先用面板自己的特征（那排页签）确认一下。 */
-        boolean panel = false;
-        Bitmap f3 = core.snapshot();
-        if (f3 != null) {
-            panel = Ledger.panelShown(f3);
-            f3.recycle();
+        /* ③ 兜底：交给刷花那套「归位」——点右上目録，再用「目録本丸」小模板在面板里找出那颗
+              绿色「本丸」格才点它，最后核一次本丸。以前踩过的坑都在这套里处理掉了：
+              先点 ✕ 会打到位图上的「設定」齿轮；盲点死坐标会点到面板别处。
+              ②失败也走这里。 */
+        log("入口③：不在本丸 → 借用刷花那套「目録 → 面板里的本丸格」归位");
+        boolean back = false;
+        try {
+            Flower.CTX = c;
+            back = Flower.backToHome(core);
+        } catch (Throwable e) {
+            log("入口③：归位抛错 " + e);
         }
-        if (panel) {
-            log("入口③：屏幕上确实挂着面板 → 先收面板");
-            try { Ledger.closePanels(core); } catch (Throwable ignored) { }
-            sleep(400);
+        if (back) {
+            log("入口③：已回到本丸 → 点左侧「刀劍男士」");
+            tapP(core, P_SWORD);
+            sleep(1500);
+            if (inList(c, core)) { log("入口③：进到一览了"); return true; }
+            log("入口③：回了本丸但没点进一览，再点一次");
+            tapP(core, P_SWORD);
+            sleep(1500);
+            if (inList(c, core)) { log("入口③：第二次进去了"); return true; }
         } else {
-            log("入口③：屏幕上没有面板页签 → 不点 ✕，直接走目録");
+            log("入口③：没能归位到本丸（游戏可能不在前台）");
         }
-        tapP(core, P_MENU);
-        sleep(1200);
-        tapP(core, P_SWORD);
-        sleep(1500);
-        if (inList(c, core)) { log("入口③：经目録回本丸后进到一览了"); return true; }
+        /* 三条都走完了还不行：把这一刻的画面存下来，日志给出路径，照着图核对点击点 */
+        Bitmap bad = core.snapshot();
+        if (bad != null) { saveShot(bad, "sword_entry_fail.png"); bad.recycle(); }
         log("入口③：兜底也没能进到一览 → 交给界面提示，不乱点");
         return false;
     }
