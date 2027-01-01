@@ -127,7 +127,7 @@ public class Neimu {
         for (String k : s.getAll().keySet()) {
             if (k == null) continue;
             if (k.startsWith("rt.rem.")) continue;
-            if (k.startsWith("lg.") || k.startsWith("rt.")) ed.remove(k);
+            if (k.startsWith("lg.") || k.startsWith("rt.") || k.startsWith("sw.")) ed.remove(k);
         }
         ed.apply();
 
@@ -553,56 +553,48 @@ public class Neimu {
 
     /* ---------------- 刀剑页数据落盘 ----------------
        抓一次要跑游戏界面，覆盖安装 / 重启 App 后内存就空了，用户还得再跑一遍。
-       所以每次读完把这一屏写到应用私有目录，下次打开直接读回来（跟 SharedPreferences 一样
-       属于本机数据，覆盖安装不丢；「重置」会一并清掉）。 */
+       所以每次读完把这一屏存进设置里（跟物品页 lg.*、状况页 rt.* 同一份 vd_pref），
+       四页数据都在同一个地方，覆盖安装都不丢；「重置」会把 sw.* 一起清掉。 */
 
-    private static final String SW_FILE = "sword_rows.tsv";
+    private static final String SW_ROWS = "sw.rows", SW_AT = "sw.at",
+            SW_HOLD = "sw.hold", SW_CAP = "sw.cap";
     private static boolean swLoaded = false;
     private static long swAt = 0L;             /* 上次采集时间（毫秒） */
 
-    private static java.io.File swFile() {
-        return act == null ? null : new java.io.File(act.getFilesDir(), SW_FILE);
-    }
-
-    /** 把当前榜写成一行一把刀；写失败不影响界面显示 */
+    /** 把当前榜写成一行一把刀（tab 分隔），存进设置 */
     private static synchronized void swSave() {
-        java.io.File f = swFile();
-        if (f == null) return;
-        try (java.io.PrintWriter w = new java.io.PrintWriter(new java.io.OutputStreamWriter(
-                new java.io.FileOutputStream(f), "UTF-8"))) {
-            swAt = System.currentTimeMillis();
-            w.println("#" + swAt + "\t" + swHold + "\t" + swCap);
-            for (Sw s : swList) {
-                StringBuilder b = new StringBuilder();
-                b.append(s.nm).append('\t').append(s.kd).append('\t').append(s.kyo)
-                        .append('\t').append(s.injK).append('\t').append(s.lv)
-                        .append('\t').append(s.rp).append('\t').append(s.mxLife)
-                        .append('\t').append(s.mxKi);
-                for (int i = 0; i < 9; i++) b.append('\t').append(s.v[i]);
-                for (int i = 0; i < 9; i++) b.append('\t').append(s.full[i] ? 1 : 0);
-                w.println(b);
-            }
+        if (act == null) return;
+        StringBuilder out = new StringBuilder();
+        for (Sw s : swList) {
+            out.append(s.nm).append('\t').append(s.kd).append('\t').append(s.kyo)
+                    .append('\t').append(s.injK).append('\t').append(s.lv)
+                    .append('\t').append(s.rp).append('\t').append(s.mxLife)
+                    .append('\t').append(s.mxKi);
+            for (int i = 0; i < 9; i++) out.append('\t').append(s.v[i]);
+            for (int i = 0; i < 9; i++) out.append('\t').append(s.full[i] ? 1 : 0);
+            out.append('\n');
+        }
+        swAt = System.currentTimeMillis();
+        try {
+            sp().edit().putString(SW_ROWS, out.toString()).putLong(SW_AT, swAt)
+                    .putInt(SW_HOLD, swHold).putInt(SW_CAP, swCap).apply();
         } catch (Throwable e) {
             try { VdService.detail("[刀剑] 存盘失败 " + e); } catch (Throwable ignored) { }
         }
     }
 
-    /** 打开本丸内務时读回上次采集的榜；没有文件就保持空的（仍然显示「未采集」） */
+    /** 打开本丸内務时读回上次采集的榜；没有存档就保持空的（仍然显示「未采集」） */
     private static synchronized void swLoad() {
         if (swLoaded || act == null) return;
         swLoaded = true;
-        java.io.File f = swFile();
-        if (f == null || !f.exists()) return;
-        try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(
-                new java.io.FileInputStream(f), "UTF-8"))) {
-            String line = br.readLine();
-            if (line == null || !line.startsWith("#")) return;
-            String[] h = line.substring(1).split("\t");
-            swAt = Long.parseLong(h[0]);
-            swHold = h.length > 1 ? Integer.parseInt(h[1]) : 0;
-            swCap = h.length > 2 ? Integer.parseInt(h[2]) : 0;
+        try {
+            String body = sp().getString(SW_ROWS, "");
+            if (body == null || body.isEmpty()) return;
+            swAt = sp().getLong(SW_AT, 0L);
+            swHold = sp().getInt(SW_HOLD, 0);
+            swCap = sp().getInt(SW_CAP, 0);
             java.util.List<Sw> read = new java.util.ArrayList<>();
-            while ((line = br.readLine()) != null) {
+            for (String line : body.split("\n")) {
                 if (line.isEmpty()) continue;
                 String[] p = line.split("\t", -1);
                 if (p.length < 26) continue;
@@ -627,19 +619,21 @@ public class Neimu {
                 VdService.detail("[刀剑] 读回上次采集 " + read.size() + " 把 时间 " + swAt);
             } catch (Throwable ignored) { }
         } catch (Throwable e) {
-            try { VdService.detail("[刀剑] 读盘失败 " + e); } catch (Throwable ignored) { }
+            try { VdService.detail("[刀剑] 读档失败 " + e); } catch (Throwable ignored) { }
         }
     }
 
-    /** 重置时连落盘一起清，不然重开 App 又冒出来 */
+    /** 重置时连存档一起清，不然重开 App 又冒出来 */
     private static void swForget() {
         swList.clear();
         swHold = 0;
         swCap = 0;
         swAt = 0L;
         swLoaded = true;
-        java.io.File f = swFile();
-        if (f != null && f.exists()) f.delete();
+        if (act == null) return;
+        try {
+            sp().edit().remove(SW_ROWS).remove(SW_AT).remove(SW_HOLD).remove(SW_CAP).apply();
+        } catch (Throwable ignored) { }
     }
 
     /** 认出来的一行 → 卡片数据；数值、刀种、伤情这些还没接识别，先按「没读到」占位 */
