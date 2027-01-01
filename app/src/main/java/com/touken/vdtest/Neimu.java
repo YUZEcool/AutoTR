@@ -686,7 +686,32 @@ public class Neimu {
         kdlp.rightMargin = swW(20);
         l1.addView(kd, kdlp);
 
-        /* 乱舞：「乱」+ 数字，紧挨在刀剑 Lv 前面，和游戏里「乱舞Lv.10」同一处 */
+        /* Lv：「Lv」和数字各自定宽，199 / 99 都停在同一处 */
+        LinearLayout lvBox = new LinearLayout(act);
+        lvBox.setOrientation(LinearLayout.HORIZONTAL);
+        lvBox.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lvT = new TextView(act);
+        lvT.setText("Lv");
+        lvT.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(34));
+        lvT.setTextColor(Theme.sub);
+        lvT.setIncludeFontPadding(false);
+        lvT.setSingleLine(true);
+        lvBox.addView(lvT, new LinearLayout.LayoutParams(swW(46),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView lvN = new TextView(act);
+        lvN.setText(String.valueOf(s.lv));
+        lvN.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(36));
+        lvN.setTextColor(Theme.sub);
+        lvN.setGravity(Gravity.END);
+        lvN.setIncludeFontPadding(false);
+        lvN.setSingleLine(true);
+        try { lvN.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+        lvBox.addView(lvN, new LinearLayout.LayoutParams(swW(76),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        l1.addView(lvBox, new LinearLayout.LayoutParams(swW(122),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        /* 乱舞：「乱」+ 数字，紧跟在刀剑 Lv 后面 */
         LinearLayout rpBox = new LinearLayout(act);
         rpBox.setOrientation(LinearLayout.HORIZONTAL);
         rpBox.setGravity(Gravity.CENTER_VERTICAL);
@@ -712,30 +737,6 @@ public class Neimu {
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         l1.addView(rpBox, rplp);
 
-        /* Lv：「Lv」和数字各自定宽，199 / 99 都停在同一处 */
-        LinearLayout lvBox = new LinearLayout(act);
-        lvBox.setOrientation(LinearLayout.HORIZONTAL);
-        lvBox.setGravity(Gravity.CENTER_VERTICAL);
-        TextView lvT = new TextView(act);
-        lvT.setText("Lv");
-        lvT.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(34));
-        lvT.setTextColor(Theme.sub);
-        lvT.setIncludeFontPadding(false);
-        lvT.setSingleLine(true);
-        lvBox.addView(lvT, new LinearLayout.LayoutParams(swW(46),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        TextView lvN = new TextView(act);
-        lvN.setText(String.valueOf(s.lv));
-        lvN.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(36));
-        lvN.setTextColor(Theme.sub);
-        lvN.setGravity(Gravity.END);
-        lvN.setIncludeFontPadding(false);
-        lvN.setSingleLine(true);
-        try { lvN.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-        lvBox.addView(lvN, new LinearLayout.LayoutParams(swW(76),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        l1.addView(lvBox, new LinearLayout.LayoutParams(swW(122),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
 
         View gap = new View(act);
         l1.addView(gap, new LinearLayout.LayoutParams(0, 1, 1f));
