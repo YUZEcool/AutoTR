@@ -326,9 +326,32 @@ public class SwordBook {
             /* 满格黄底暂不打标：游戏数值栏本身就是统一米黄底、个别格才是白的，靠底色判满会错标 */
             sb.append(' ').append(nz(s));
         }
-        r.inj = readInj(f, seg0);
-        sb.append(" 傷").append(r.inj < 0 ? "-" : "" + r.inj);
+        int rawInj = readInj(f, seg0);
+        r.inj = injFix(r, rawInj);
+        sb.append(" 傷").append(r.inj < 0 ? "-" : "" + r.inj)
+          .append(r.inj == rawInj ? "" : "(生" + r.hp + "/" + r.hpMax + "纠" + rawInj + ")");
         r.numDetail = sb.toString();
+    }
+
+    /**
+     * 用生存数值给伤情章兜底。章偶尔会认错——最典型的就是满血 60/60 却判成「重傷」，
+     * 那会让刷图任务一辈子不敢出陣。游戏里伤情档位是按生存比例硬定的（WIKIWIKI 战斗页）：
+     * 90% 以上无章、65%~90% 軽傷、31%~65% 中傷、31% 未満 重傷；满血必是良好。
+     * 拿这条规则和章结果对一遍，差两档以上以数值为准，差一档内取重的，遠征章保留。
+     */
+    private static int injFix(Row r, int raw) {
+        if (raw == 4) return 4;                  /* 遠征是状態章，数值永远满，只能靠章认 */
+        if (r.hpMax < 10 || r.hp <= 0 || r.hp > r.hpMax) return raw;   /* 数值没读全就信章 */
+        if (r.hp == r.hpMax) return 0;           /* 满血只可能是良好，章一律不信 */
+        float ratio = r.hp / (float) r.hpMax;
+        int byHp;
+        if (ratio >= 0.90f) byHp = 0;            /* 90% 以上：无章区（かすり傷） */
+        else if (ratio >= 0.65f) byHp = 1;       /* 65%~90%：軽傷 */
+        else if (ratio >= 0.31f) byHp = 2;       /* 31%~65%：中傷 */
+        else byHp = 3;                            /* 31% 未満：重傷 */
+        if (raw < 0) return byHp;
+        if (Math.abs(raw - byHp) >= 2) return byHp;   /* 差两档以上说明章认错了 */
+        return Math.max(raw, byHp);                    /* 差一档内取重的，安全优先 */
     }
 
     /**
