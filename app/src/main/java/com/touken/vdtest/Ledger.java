@@ -2006,7 +2006,7 @@ public class Ledger {
             rs.setTextColor(Theme.sub);
             LinearLayout.LayoutParams rsl = lp(LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
-            rsl.leftMargin = sx(10);
+            rsl.leftMargin = sx(26);   /* 两颗按钮之间留出约 8dp，不然描边会贴在一起 */
             rs.setLayoutParams(rsl);
             row.addView(rs);
         }
