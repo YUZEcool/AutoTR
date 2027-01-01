@@ -1875,15 +1875,6 @@ public class Pilot {
                     VdService.cardDone(cc.key, head + tail);
                 }
             } catch (Throwable ignored) {}
-            /* 任务完成提醒（设置页「提醒」卡最下面那颗）：只有自己跑完才弹，
-               你点停止、或按规则主动停机时都不打扰 */
-            try {
-                if (running) {
-                    Realtime.taskDone(ctx, (endReason != null && endReason.contains("跑满"))
-                            ? ("任务完成：跑满 " + LOOP_TIMES + " 轮 · 共 " + PTS_TOTAL + " 个战斗点")
-                            : "任务完成：流程已走完");
-                }
-            } catch (Throwable ignored) {}
             VdService.setState("");
             ky(endReason != null ? ("跑图结束：" + endReason)
                     : (running ? "跑图结束：流程中断（上面最后一条日志就是原因）" : "跑图结束：你点了停止"));
