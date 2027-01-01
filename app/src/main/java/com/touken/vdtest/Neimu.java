@@ -254,25 +254,31 @@ public class Neimu {
         View sp = new View(a);
         r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        /* 点检紧贴刷新按钮左边；按钮宽度固定，字换了也不会把点检挤得左右动 */
-        tsView = new TextView(a);
-        tsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tsView.setTextColor(Theme.sub);
-        tsView.setSingleLine(true);
-        try { tsView.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        tlp.rightMargin = dpLs(12);
-        r.addView(tsView, tlp);
-
+        /* 与页首那颗刷新同一个造型：12sp 主色深字 + 淡粉底 + 1dp 淡粉描边 + 小圆角，
+           尺寸跟着文字走 —— 所以它变宽只会往左撑，不会推动右边的东西 */
         rfBtn = new TextView(a);
         rfBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         rfBtn.setTextColor(Theme.primaryD);
         rfBtn.setGravity(Gravity.CENTER);
         rfBtn.setIncludeFontPadding(false);
+        rfBtn.setPadding(dpLs(12), dpLs(5), dpLs(12), dpLs(5));
         rfBtn.setBackground(round(Theme.soft, dpLs(9), Math.max(1, dpLs(1)), dpColor(0xFFF0DCE3)));
-        rfBtn.setPadding(0, dpLs(7), 0, dpLs(7));
-        r.addView(rfBtn, new LinearLayout.LayoutParams(dpLs(92), LinearLayout.LayoutParams.WRAP_CONTENT));
+        r.addView(rfBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        /* 点检时间放在最右、宽度写死并右对齐：字形换了位置也不动，
+           刷新按钮再怎么写（刷新 / 读取中）都只是往左长，挤不到它 */
+        tsView = new TextView(a);
+        tsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tsView.setTextColor(Theme.sub);
+        tsView.setSingleLine(true);
+        tsView.setGravity(Gravity.END);
+        try { tsView.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dpLs(84),
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = dpLs(12);
+        r.addView(tsView, tlp);
+
         Ledger.press(rfBtn, Neimu::refreshPage);
         return r;
     }
