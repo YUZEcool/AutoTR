@@ -5537,7 +5537,7 @@ public class MainActivity extends Activity {
            原来这套开关做在「实时状态」页里，那页并进「本丸内務 · 状况」之后搬到这里，
            单独一张卡、标题就叫「提醒」：总开关一行，下面四类各一行 */
         TextView gRem = new TextView(this);
-        gRem.setText("提醒");
+        gRem.setText("通知");
         gRem.setTextSize(11);
         gRem.setTextColor(C_SUB);
         gRem.setPadding(dp(4), dp(16), 0, dp(6));
