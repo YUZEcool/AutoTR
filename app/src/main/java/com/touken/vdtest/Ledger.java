@@ -98,6 +98,16 @@ public class Ledger {
     private static boolean scanning = false;
     private static volatile String hint = "";
 
+    /** 扫描走完（成功或失败）后的额外回调：本丸内務那页靠它把自己那一份也重填一遍。
+        默认 null，台账自己的行为一个字都不变。 */
+    static Runnable afterScan;
+
+    /** 供别的页面共用台账这套排版：先把 act / 缩放比设好，后面的 section / row 才有得算 */
+    static void adopt(Activity a) {
+        act = a;
+        scale = a.getResources().getDisplayMetrics().widthPixels / 1440f;
+    }
+
     static SharedPreferences sp(Context c) {
         return c.getSharedPreferences(MainActivity.PREF, Context.MODE_PRIVATE);
     }
@@ -391,6 +401,7 @@ public class Ledger {
             scanning = false;
             if (a != null) a.runOnUiThread(() -> {
                 populate();
+                if (afterScan != null) afterScan.run();
                 toast(ok ? "台账已更新" : (hint.isEmpty() ? "这次没读全，已停手（详见运行日志）" : hint));
                 if (sp(a).getString(K_NAME, "").isEmpty()) warnName(a);
             });
@@ -1807,6 +1818,73 @@ public class Ledger {
         tabular(host);
     }
 
+    /* ==========  本丸内務 · 物品页：与台账共用同一份数据与排版  ========== */
+
+    /** 中文关键字：日文原名之外，打中文也能搜到（钢 → 玉鋼、团子 → 仙人団子） */
+    static final String[] ALIAS_KEYS = {"mokutan","tamahagane","reikyaku","toishi","koban","koshukin",
+            "irai","teden","fuji","matsu","take","ume","shonin","hitokuchi","kasutera","makunouchi",
+            "bar30","nehei_nami","nehei_jo","nehei_momiji"};
+    static final String[] ALIAS_WORDS = {"炭 木材","玉钢 钢 铁矿","冷却 冷却材","砥石 磨刀石","小判 金币",
+            "甲州金 金币","委托 依赖札 札","手传札 帮手 札","富士 御札 符","松 御札 符","竹 御札 符","梅 御札 符",
+            "团子 丸子 甜点","团子 丸子","蛋糕 糕点","便当 弁当 饭","气力 气力条 条","糖 根兵糖","糖 根兵糖","糖 根兵糖"};
+
+    static String aliasOf(String key) {
+        for (int i = 0; i < ALIAS_KEYS.length; i++) if (ALIAS_KEYS[i].equals(key)) return ALIAS_WORDS[i];
+        return "";
+    }
+
+    /** 任意位置包含即命中：日文名、中文关键字、内部键名都算，不要求从第一个字开始 */
+    static boolean hit(String[] it, String q) {
+        if (q == null || q.trim().isEmpty()) return true;
+        String k = q.trim().toLowerCase(java.util.Locale.US);
+        if (it[1].toLowerCase(java.util.Locale.US).contains(k)) return true;
+        if (it[0].toLowerCase(java.util.Locale.US).contains(k)) return true;
+        return aliasOf(it[0]).toLowerCase(java.util.Locale.US).contains(k);
+    }
+
+    static String[][] pickItems(String[][] items, String q) {
+        List<String[]> out = new ArrayList<>();
+        for (String[] it : items) if (hit(it, q)) out.add(it);
+        return out.toArray(new String[0][]);
+    }
+
+    /** 四段整份物品填进给定容器：能带搜索词，命中不到数的段整段不占位置 */
+    static int populateItems(Activity a, LinearLayout box, String filter) {
+        adopt(a);
+        box.removeAllViews();
+        int n = 0;
+        n += fillSection(a, box, "資源", RES, filter);
+        n += fillSection(a, box, "貨幣", CUR, filter);
+        n += fillSection(a, box, "札", CARD, filter);
+        n += fillSection(a, box, "補給", SUP, filter);
+        tabular(box);
+        return n;
+    }
+
+    private static int fillSection(Activity a, LinearLayout box, String title, String[][] all, String filter) {
+        String[][] sub = pickItems(all, filter);
+        if (sub.length == 0) return 0;
+        String cnt = sub.length == all.length
+                ? sub.length + " 项"
+                : sub.length + " / " + all.length + " 项";
+        box.addView(section(a, title, cnt, sub));
+        return sub.length;
+    }
+
+    /** 物品项数：带搜索词就是命中数，不带就是全部 */
+    static int countItems(String filter) {
+        return pickItems(RES, filter).length + pickItems(CUR, filter).length
+                + pickItems(CARD, filter).length + pickItems(SUP, filter).length;
+    }
+
+    /** 页级那一个点検时间：四段里最新的一次，只留时分；一次都没读过返回空 */
+    static String tsLatest(Activity a) {
+        long t = Math.max(Math.max(ts(a, K_TS_RES), ts(a, K_TS_CUR)),
+                Math.max(ts(a, K_TS_CARD), ts(a, K_TS_SUP)));
+        if (t <= 0) return "";
+        return new SimpleDateFormat("HH:mm", Locale.US).format(new Date(t));
+    }
+
     /** 整棵视图树里的数字都改成等宽字形，一次搞定，不用逐个控件去设 */
     static void tabular(View v) {
         if (v instanceof TextView) {
@@ -1819,6 +1897,12 @@ public class Ledger {
     }
 
     static View header(Activity a) {
+        return header(a, () -> refresh(a), Ledger::populate);
+    }
+
+    /** 同一排页首（審神者 + 名字 + Lv + 眼睛 + 刷新）；刷新、重绘交给调用方决定，
+        台账仍旧 refresh + populate，本丸内務交给它自己。 */
+    static View header(Activity a, final Runnable onRefresh, final Runnable onRepaint) {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1892,7 +1976,7 @@ public class Ledger {
                 return;
             }
             showName = !showName;
-            populate();
+            onRepaint.run();
         });
         row.addView(eye);
 
@@ -1912,12 +1996,21 @@ public class Ledger {
         if (scanning) rf.setAlpha(0.45f);
         rf.setLayoutParams(lp(LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
-        press(rf, () -> refresh(a));
+        press(rf, onRefresh);
         row.addView(rf);
         return row;
     }
 
     static View section(Activity a, String title, String tsKey, String[][] items) {
+        return buildSection(a, title, tsText(a, tsKey), items);
+    }
+
+    /** 段头不带点検时间：本丸内務的物品页整页只留页级一个时间 */
+    static View section(Activity a, String title, String[][] items) {
+        return buildSection(a, title, null, items);
+    }
+
+    static View buildSection(Activity a, String title, String tsLine, String[][] items) {
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(0, sx(12), 0, 0);
@@ -1934,14 +2027,16 @@ public class Ledger {
         t.setTypeface(null, Typeface.BOLD);
         t.setTextColor(Theme.title);
         head.addView(t);
-        View sp0 = new View(a);
-        head.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView ts = new TextView(a);
-        ts.setText(tsText(a, tsKey));
-        /* 点検时间参考实时状态页那条刷新时间（11sp）再降 2sp → 9sp 灰字 */
-        ts.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
-        ts.setTextColor(Theme.disabled);
-        head.addView(ts);
+        if (tsLine != null) {
+            View sp0 = new View(a);
+            head.addView(sp0, new LinearLayout.LayoutParams(0, 1, 1f));
+            TextView ts = new TextView(a);
+            ts.setText(tsLine);
+            /* 点検时间参考实时状态页那条刷新时间（11sp）再降 2sp → 9sp 灰字 */
+            ts.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+            ts.setTextColor(Theme.disabled);
+            head.addView(ts);
+        }
         wrap.addView(head);
 
         LinearLayout box = new LinearLayout(a);

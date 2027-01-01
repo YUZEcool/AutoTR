@@ -1523,7 +1523,7 @@ public class MainActivity extends Activity {
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setPadding(0, dp(12), 0, dp(6));
-        String[] mt = {"一键挂机", "战备物资", "资料查询", "运行日志"};
+        String[] mt = {"一键挂机", "本丸内務", "资料查询", "运行日志"};
         for (int i = 0; i < 4; i++) {
             final int idx = i;
             LinearLayout col = new LinearLayout(this);
@@ -1562,9 +1562,11 @@ public class MainActivity extends Activity {
         SwipeBody body = new SwipeBody(this);
         body.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 战备物资 / 2 资料查询 / 3 日志 */
+        /* 顺序必须和上方 mt 一致：0 一键挂机 / 1 本丸内務 / 2 资料查询 / 3 日志 */
         body.addView(pageHangup());
-        body.addView(Ledger.page(this));
+        /* 第二个类别就是「本丸内務」：台账那套资源 / 貨幣 / 札 / 補給 收进它的物品页，
+           上面再加刀剑、刀装、状况三页，页首、在办条、刷新都在这一页里 */
+        body.addView(Neimu.page(this));
         body.addView(pageGuide());
         body.addView(pageLog());
         for (int i = 0; i < 4; i++) {
@@ -1771,7 +1773,7 @@ public class MainActivity extends Activity {
     private void switchMain(int idx, int slide, boolean anim) {
         curMain = idx;
         lastMainTab = idx;
-        String[] mt = {"一键挂机", "战备物资", "资料查询", "运行日志"};
+        String[] mt = {"一键挂机", "本丸内務", "资料查询", "运行日志"};
         for (int i = 0; i < 4; i++) {
             boolean on = i == idx;
             mainTabs[i].setText(mt[i]);
