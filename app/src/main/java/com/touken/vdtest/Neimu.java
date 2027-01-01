@@ -63,6 +63,7 @@ public class Neimu {
         scale = a.getResources().getDisplayMetrics().widthPixels / 1440f;
         Ledger.adopt(a);
         Ledger.afterScan = Neimu::repaint;
+        swLoad();          /* 覆盖安装 / 重开 App 后，先显示上次采集到的刀剑榜 */
 
         root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -110,7 +111,8 @@ public class Neimu {
                 .setMessage("清空已采集到的数据，四页都回到「未采集」：\n"
                         + "· 物品页：審神者、資源 / 貨幣 / 札 / 補給\n"
                         + "· 状况页：内番 / 锻刀 / 远征 / 手入、各部队状态\n"
-                        + "· 刀剑、刀装（还没接识别，现在本来就是空的）\n\n"
+                        + "· 刀剑页：已采集的刀名与数值（连本机缓存一起清）\n"
+                        + "· 刀装（还没接识别，现在本来就是空的）\n\n"
                         + "任务配置、左列排列顺序、到点提醒都不受影响。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("重置", (d, w) -> resetDo())
@@ -130,6 +132,7 @@ public class Neimu {
         ed.apply();
 
         Ledger.resetMemory();
+        swForget();               /* 刀剑页落盘也一起清，不然重开又冒出来 */
         busy = false;
         stLives.clear();          /* 在办条上挂着的倒计时行一并撤掉 */
         barNbAt = 0;
@@ -547,6 +550,97 @@ public class Neimu {
     /** 刀剑页当前持有的榜：每次刷新按读到的行重填（同名按顺序各占一行） */
     private static final java.util.List<Sw> swList = new java.util.ArrayList<>();
     private static int swHold = 0, swCap = 0;   /* 所持刀劍 分子/分母 */
+
+    /* ---------------- 刀剑页数据落盘 ----------------
+       抓一次要跑游戏界面，覆盖安装 / 重启 App 后内存就空了，用户还得再跑一遍。
+       所以每次读完把这一屏写到应用私有目录，下次打开直接读回来（跟 SharedPreferences 一样
+       属于本机数据，覆盖安装不丢；「重置」会一并清掉）。 */
+
+    private static final String SW_FILE = "sword_rows.tsv";
+    private static boolean swLoaded = false;
+    private static long swAt = 0L;             /* 上次采集时间（毫秒） */
+
+    private static java.io.File swFile() {
+        return act == null ? null : new java.io.File(act.getFilesDir(), SW_FILE);
+    }
+
+    /** 把当前榜写成一行一把刀；写失败不影响界面显示 */
+    private static synchronized void swSave() {
+        java.io.File f = swFile();
+        if (f == null) return;
+        try (java.io.PrintWriter w = new java.io.PrintWriter(new java.io.OutputStreamWriter(
+                new java.io.FileOutputStream(f), "UTF-8"))) {
+            swAt = System.currentTimeMillis();
+            w.println("#" + swAt + "\t" + swHold + "\t" + swCap);
+            for (Sw s : swList) {
+                StringBuilder b = new StringBuilder();
+                b.append(s.nm).append('\t').append(s.kd).append('\t').append(s.kyo)
+                        .append('\t').append(s.injK).append('\t').append(s.lv)
+                        .append('\t').append(s.rp).append('\t').append(s.mxLife)
+                        .append('\t').append(s.mxKi);
+                for (int i = 0; i < 9; i++) b.append('\t').append(s.v[i]);
+                for (int i = 0; i < 9; i++) b.append('\t').append(s.full[i] ? 1 : 0);
+                w.println(b);
+            }
+        } catch (Throwable e) {
+            try { VdService.detail("[刀剑] 存盘失败 " + e); } catch (Throwable ignored) { }
+        }
+    }
+
+    /** 打开本丸内務时读回上次采集的榜；没有文件就保持空的（仍然显示「未采集」） */
+    private static synchronized void swLoad() {
+        if (swLoaded || act == null) return;
+        swLoaded = true;
+        java.io.File f = swFile();
+        if (f == null || !f.exists()) return;
+        try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(
+                new java.io.FileInputStream(f), "UTF-8"))) {
+            String line = br.readLine();
+            if (line == null || !line.startsWith("#")) return;
+            String[] h = line.substring(1).split("\t");
+            swAt = Long.parseLong(h[0]);
+            swHold = h.length > 1 ? Integer.parseInt(h[1]) : 0;
+            swCap = h.length > 2 ? Integer.parseInt(h[2]) : 0;
+            java.util.List<Sw> read = new java.util.ArrayList<>();
+            while ((line = br.readLine()) != null) {
+                if (line.isEmpty()) continue;
+                String[] p = line.split("\t", -1);
+                if (p.length < 26) continue;
+                Sw s = new Sw();
+                s.nm = p[0];
+                s.kd = p[1];
+                s.kyo = p[2];
+                s.injK = Integer.parseInt(p[3]);
+                s.inj = s.injK >= 0 && s.injK < 4
+                        ? new String[]{"良好", "軽傷", "中傷", "重傷"}[s.injK] : "\u2014";
+                s.lv = Integer.parseInt(p[4]);
+                s.rp = Integer.parseInt(p[5]);
+                s.mxLife = Integer.parseInt(p[6]);
+                s.mxKi = Integer.parseInt(p[7]);
+                for (int i = 0; i < 9; i++) s.v[i] = Integer.parseInt(p[8 + i]);
+                for (int i = 0; i < 9; i++) s.full[i] = "1".equals(p[17 + i]);
+                read.add(s);
+            }
+            swList.clear();
+            swList.addAll(read);
+            try {
+                VdService.detail("[刀剑] 读回上次采集 " + read.size() + " 把 时间 " + swAt);
+            } catch (Throwable ignored) { }
+        } catch (Throwable e) {
+            try { VdService.detail("[刀剑] 读盘失败 " + e); } catch (Throwable ignored) { }
+        }
+    }
+
+    /** 重置时连落盘一起清，不然重开 App 又冒出来 */
+    private static void swForget() {
+        swList.clear();
+        swHold = 0;
+        swCap = 0;
+        swAt = 0L;
+        swLoaded = true;
+        java.io.File f = swFile();
+        if (f != null && f.exists()) f.delete();
+    }
 
     /** 认出来的一行 → 卡片数据；数值、刀种、伤情这些还没接识别，先按「没读到」占位 */
     private static Sw swOf(SwordBook.Row r) {
@@ -1376,6 +1470,7 @@ public class Neimu {
                     swList.clear();
                     for (SwordBook.Row r : frows) swList.add(swOf(r));
                     repaint();
+                    new Thread(Neimu::swSave, "sword-save").start();   /* 落盘，覆盖安装不丢 */
                     toast("读到 " + frows.size() + " 行");
                 });
             }, "sword-screen").start();
