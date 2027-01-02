@@ -36,7 +36,27 @@ public class VdCore {
     /* 测试产物统一放这里（内部存储根目录，和 Download 同级） */
     public static volatile String OUT_DIR = "/storage/emulated/0/AutoTR";
     public static final String SUB_LOG = "log";
-    public static final String SUB_SHOT = "shot";
+    /* 所有调试产物统一落在一个目录下：AutoTR/debug/
+       （整屏截图、刀剑页逐屏取证、地图标定图……），要发给开发排查就整个目录打包，
+       调试完把「保存调试取证」关掉或清缓存即可，不会再散落在几个目录里。 */
+    public static final String SUB_SHOT = "debug";
+    public static final String SUB_SHOT_IMG = "shot";           /* debug/shot：随手截的证据图 */
+    public static final String SUB_SHOT_SWORD = "sword";        /* debug/sword：刀剑页 */
+    public static final String SUB_SHOT_SWORD_SEQ = "sword/seq";/* debug/sword/seq：逐屏图 + rows.tsv */
+
+    /** 「保存调试取证」开关：关掉后不再往 debug/ 写新文件（日志照写） */
+    public static volatile boolean DBG_ON = true;
+
+    private static void mkdirs(String path) {
+        try { java.io.File d = new java.io.File(path); if (!d.exists()) d.mkdirs(); } catch (Throwable ignored) {}
+    }
+
+    /** debug/ 下某个子目录，顺带建好 */
+    public static String dbgDir(String sub) {
+        String p = OUT_DIR + "/" + SUB_SHOT + (sub == null || sub.isEmpty() ? "" : "/" + sub);
+        mkdirs(p);
+        return p;
+    }
 
     /** 从设置里读存储目录（默认 /storage/emulated/0/AutoTR） */
     public static void initOutDir(android.content.Context c) {
@@ -50,7 +70,10 @@ public class VdCore {
     }
 
     public static String logDir() { return OUT_DIR + "/" + SUB_LOG; }
-    public static String shotDir() { return OUT_DIR + "/" + SUB_SHOT; }
+    public static String shotDir() { return OUT_DIR + "/" + SUB_SHOT; }   /* 旧名字保留：debug/ */
+    public static String shotImgDir() { return dbgDir(SUB_SHOT_IMG); }
+    public static String swordDir() { return dbgDir(SUB_SHOT_SWORD); }
+    public static String swordSeqDir() { return dbgDir(SUB_SHOT_SWORD_SEQ); }
 
     /* 基准档：与实机 2772x1280、density 512 一致（比例 2.1656:1，锁定） */
     public static final int BASE_W = 2772;

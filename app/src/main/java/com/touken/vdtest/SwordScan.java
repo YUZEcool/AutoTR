@@ -30,7 +30,8 @@ public class SwordScan {
     /** 存一张证据图：入口判断失败时也存，方便照着图核对点击位置 */
     private static void saveShot(Bitmap f, String name) {
         try {
-            java.io.File dir = new java.io.File(VdCore.shotDir());
+            if (!VdCore.DBG_ON) return;
+            java.io.File dir = new java.io.File(VdCore.swordDir());
             if (!dir.exists()) dir.mkdirs();
             java.io.File out = new java.io.File(dir, name);
             try (java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
@@ -549,10 +550,46 @@ public class SwordScan {
     /** 抓一屏并读行，同时把这张图留给下一次量位移 */
     private static List<SwordBook.Row> lastRows = new java.util.ArrayList<>();
 
+    /** 本次刷新的取证目录：debug/sword/<时间>/，一次刷新一个文件夹，打包发人只用压这个 */
+    static String seqDir = "";
+
+    static String openSeqDir() {
+        if (!VdCore.DBG_ON) return "";
+        try {
+            String stamp = new java.text.SimpleDateFormat("MMdd_HHmmss", java.util.Locale.US)
+                    .format(new java.util.Date());
+            java.io.File base = new java.io.File(VdCore.swordDir());
+            java.io.File dir = new java.io.File(base, stamp);
+            if (!dir.exists()) dir.mkdirs();
+            /* 只留最近 3 次，免得攒一堆找不到这次的 */
+            java.io.File[] olds = base.listFiles();
+            if (olds != null && olds.length > 3) {
+                java.util.Arrays.sort(olds, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+                for (int i = 0; i + 3 < olds.length; i++) deleteTree(olds[i]);
+            }
+            seqDir = dir.getAbsolutePath();
+            log("本次取证目录 " + seqDir);
+        } catch (Throwable e) {
+            seqDir = VdCore.swordSeqDir();
+            log("建取证目录失败，退回 " + seqDir + "：" + e);
+        }
+        return seqDir;
+    }
+
+    private static void deleteTree(java.io.File f) {
+        try {
+            java.io.File[] kids = f.listFiles();
+            if (kids != null) for (java.io.File k : kids) deleteTree(k);
+            f.delete();
+        } catch (Throwable ignored) { }
+    }
+
     /** 逐屏证据：每屏存一张缩图 + 一份逐行 TSV，出问题直接照图核对，不用再靠猜 */
     static void auditShot(Bitmap f, int s) {
         try {
-            java.io.File dir = new java.io.File(VdCore.shotDir(), "sword_seq");
+            if (!VdCore.DBG_ON) return;
+            if (seqDir.isEmpty()) openSeqDir();
+            java.io.File dir = new java.io.File(seqDir);
             if (!dir.exists()) dir.mkdirs();
             java.io.File out = new java.io.File(dir, String.format("%03d.jpg", s));
             try (java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
@@ -563,7 +600,9 @@ public class SwordScan {
 
     static void auditRows(int s, List<SwordBook.Row> rows, float p, int[] tops) {
         try {
-            java.io.File dir = new java.io.File(VdCore.shotDir(), "sword_seq");
+            if (!VdCore.DBG_ON) return;
+            if (seqDir.isEmpty()) openSeqDir();
+            java.io.File dir = new java.io.File(seqDir);
             if (!dir.exists()) dir.mkdirs();
             java.io.File out = new java.io.File(dir, "rows.tsv");
             boolean fresh = !out.exists();
@@ -605,6 +644,8 @@ public class SwordScan {
      * 刀名/数值只用来填字段和写日志，不参与「算不算新的一把」的判断。
      */
     public static List<SwordBook.Row> scanAll(Context c, VdCore core, Prog prog) {
+        seqDir = "";
+        openSeqDir();
         List<SwordBook.Row> all = new java.util.ArrayList<>();
         Bitmap prev = null;
         int stuck = 0;

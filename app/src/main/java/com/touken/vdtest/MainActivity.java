@@ -136,6 +136,8 @@ public class MainActivity extends Activity {
     public static volatile MainActivity INSTANCE;
     public static final String KEY_AUTO_CLEAN = "auto_clean";
     public static final String KEY_MAP_DUMP = "map_dump";
+    /** 「保存调试取证」：debug/ 下的截图与逐屏取证，出问题才需要，平时可以关掉 */
+    public static final String KEY_DBG = "dbg_dump";
     public static final String KEY_AUTO_BOOT = "auto_boot";
     public static final String KEY_WAKE = "wake_on";
     /* 快捷选项里的自动设置 */
@@ -5023,7 +5025,7 @@ public class MainActivity extends Activity {
         try { stat = core == null ? "读取中…" : core.cacheStat(); } catch (Throwable ignored) {}
         new AlertDialog.Builder(this)
                 .setTitle("清除缓存？")
-                .setMessage("会把整个缓存目录清空：log/ 运行日志、shot/ 截图、\n"
+                .setMessage("会把整个缓存目录清空：log/ 运行日志、debug/ 调试取证（截图、逐屏取证）、\n"
                         + "maps/ 地图标定、guide/ 课表图、旧版留下的模板目录，全部删掉。\n"
                         + "只留 AutoTR 这个目录本身和挡住相册的隐藏标记。\n"
                         + "清完 7 天自动清理的倒计时会重新开始算。\n\n当前：" + stat
@@ -5121,7 +5123,7 @@ public class MainActivity extends Activity {
         refreshSettings();
         VdService.logS("缓存目录 · " + why + " → " + VdCore.OUT_DIR
                 + "（旧目录 " + oldDir + " " + del + "；"
-                + (r.contains("OK") ? "log/ 与 shot/ 已就绪" : "建目录结果：" + r) + "）");
+                + (r.contains("OK") ? "log/ 与 debug/ 已就绪" : "建目录结果：" + r) + "）");
         toast("缓存目录已改为\n" + VdCore.OUT_DIR);
     }
 
@@ -5505,6 +5507,40 @@ public class MainActivity extends Activity {
         al.addView(tvAutoCleanSub);
         autoRow.addView(al, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        /* 「保存调试取证」：所有调试产物都在 AutoTR/debug/ 下，一个目录打包就能发人排查 */
+        LinearLayout dbgRow = new LinearLayout(this);
+        dbgRow.setOrientation(LinearLayout.HORIZONTAL);
+        dbgRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout dl = new LinearLayout(this);
+        dl.setOrientation(LinearLayout.VERTICAL);
+        TextView dt = new TextView(this);
+        dt.setText("保存调试取证");
+        dt.setTextSize(14);
+        dt.setTextColor(C_TEXT);
+        TextView dsub = new TextView(this);
+        dsub.setTextSize(11);
+        dsub.setTextColor(C_SUB);
+        dsub.setText("全部放在 AutoTR/debug/ 一个目录里，排查时整包发人；"
+                + "\n关掉后不再写新文件（日志照写），已存的可到「存储与清理」里清掉");
+        dsub.setPadding(0, dp(3), 0, 0);
+        dl.addView(dt);
+        dl.addView(dsub);
+        dbgRow.addView(dl, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Switch swDbg = themeSwitch();
+        swDbg.setChecked(getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_DBG, true));
+        swDbg.setOnCheckedChangeListener((v, on) -> {
+            getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(KEY_DBG, on).apply();
+            VdCore.DBG_ON = on;
+            VdService.logS(on ? "调试取证已开 → " + VdCore.shotDir() + "/"
+                    : "调试取证已关，不再往 debug/ 写文件");
+            toast(on ? "会存调试文件（AutoTR/debug/）" : "不再存调试文件");
+        });
+        VdCore.DBG_ON = swDbg.isChecked();
+        dbgRow.addView(swDbg);
+        card1.addView(dbgRow);
+        card1.addView(divider());
+
         swAutoClean = themeSwitch();
         swAutoClean.setChecked(getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_AUTO_CLEAN, true));
         swAutoClean.setOnCheckedChangeListener((v, on) -> {

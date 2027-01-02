@@ -83,12 +83,22 @@ public class VdService extends Service {
      */
     public static synchronized void clearAllLogs() {
         ALL.setLength(0);
+        /* 调试取证一起清：debug/ 下都是排查用的临时文件，用户清日志就是"这些别留了" */
+        try { clearTree(new java.io.File(VdCore.shotDir())); } catch (Throwable ignored) {}
         VdService i = INSTANCE;
         if (i == null) return;
         try {
             java.io.File f = new java.io.File(i.getExternalFilesDir(null), "运行日志.txt");
             if (f.exists() && !f.delete()) f.renameTo(new java.io.File(f.getAbsolutePath() + ".old"));
         } catch (Throwable ignored) {}
+    }
+
+    private static void clearTree(java.io.File f) {
+        try {
+            java.io.File[] kids = f.listFiles();
+            if (kids != null) for (java.io.File k : kids) clearTree(k);
+            f.delete();
+        } catch (Throwable ignored) { }
     }
 
     /** 遮罩期间被电源键锁屏了没：锁了就先别抢唤醒，等用户解锁时自动解除遮罩 */
