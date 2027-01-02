@@ -145,7 +145,7 @@ public class SwordScan {
     private static final float[] P_KYOKU  = {897f, 800f};    /* 「極」 */
     private static final float[] P_HATSU  = {582f, 800f};    /* 「初」 */
     private static final float[] P_DECIDE = {1385f, 1138f};  /* 底部「決定」 */
-    private static final float[] P_SWORD  = {109f, 319f};   /* 本丸左上那颗「刀劍男士」斜标签：标签 y316~414、x0~236，取正中（贴着上沿会落到斜切角外） */
+    private static final float[] P_SWORD  = {109f, 319f};   /* 本丸左上「刀劍男士」斜标签实测 x0~218、y282~354，中心 (109,319)；只在模板没命中时兜底 */
     private static final float[] P_MENU   = {2676f, 64f};    /* 右上「目録」 */
     private static final float[] P_BACK   = {267f, 50f};     /* 一览页左上那颗返回箭头 */
 
@@ -289,9 +289,9 @@ public class SwordScan {
      * 再点左侧竖排的「刀劍男士」进去。和其他模块的入口是同一套。
      */
     /**
-     * 点「刀劍男士」那颗按钮。游戏在不同页面里这颗按钮长得不一样
-     * （本丸是左上那块斜标签，組織図页是左侧竖排），而且游戏画面在虚拟屏里会整体上下浮动几十像素，
-     * 写死坐标就会一会儿点到这颗、一会儿点到旁边「組織図」。所以先用模板找到它再点中心。
+     * 点「刀劍男士」那颗按钮。这颗按钮在不同页面形态完全不同：
+     * 本丸页是左上黑底斜标签（x0~218 / y282~354），組織図等内页是左侧深蓝竖块（x0~102 / y500~730）。
+     * 模板只裁按钮本体、不含周围背景，命中后点模板框中心（必落在按钮内）。
      */
     private static boolean tapTagByTpl(Context c, VdCore core, List<Matcher.Tpl> tpls) {
         if (tpls == null || tpls.isEmpty()) return false;
