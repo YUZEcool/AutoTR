@@ -297,7 +297,6 @@ public class MainActivity extends Activity {
         migrateEventParams(sp0);
         migratePagesV2(sp0);
         migratePagesV3(sp0);
-        Crash.reportLast(this);          /* 先把上一次的闪退原因打进日志和 AutoTR/上次崩溃.txt */
         try {
             setContentView(buildUi());
         } catch (Throwable t) {
@@ -311,42 +310,56 @@ public class MainActivity extends Activity {
             return;
         }
 
-        if (Build.VERSION.SDK_INT >= 33) {
-            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-        }
-        startForegroundService(new Intent(this, VdService.class));
-        core = VdService.init(this);
-
-        VdService.SINK = line -> ui.post(() -> appendLog(line));
-        attachPreview();
-        ivPreview.post(this::attachPreview);
-
-        VdService.logS("界面已连接常驻服务");
-        try { hideImagesFromGallery(); } catch (Throwable ignored) {}
-        try { purgeLegacyKeihyo(); } catch (Throwable ignored) {}       /* 课表图挪进私有目录，旧的从相册里清掉 */
-        try { purgeGalleryRecords(); } catch (Throwable ignored) {}     /* 老版本已经收进相册的图，删一次库记录 */
-        try { purgeCachedSwordImgs(); } catch (Throwable ignored) {}   /* 旧版本留的刀帐副本，开机就清掉 */
-        try { ensureKeihyoDaily(); } catch (Throwable ignored) {}
-        VdService.logS("机型 " + Build.MANUFACTURER + " " + Build.MODEL + " ｜ Android " + Build.VERSION.RELEASE);
-        VdService.logS("缓存目录 " + VdCore.OUT_DIR);
-
-        screenOffRx = new android.content.BroadcastReceiver() {
-            @Override
-            public void onReceive(Context cx, Intent it) {
-                if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_BG_MODE, true)) return;
-                if (Pilot.running) {
-                    Pilot.stop();
-                    VdService.logS("后台模式关闭：屏幕熄灭，已停止任务");
-                }
-            }
-        };
-        registerReceiver(screenOffRx, new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));
-
-        autoCleanIfDue();
-        autoBootOnce();
-        tick();
+        Crash.reportLast(this);          /* 上次的闪退原因写进日志，界面已经出来了，不挡首帧 */
         refreshHome();
         refreshSettings();
+        /* 界面已经建好：把剩下的初始化放到首帧之后再跑，别让启动时先黑一会儿才看到首页 */
+        getWindow().getDecorView().post(this::startupRest);
+    }
+
+    /** onCreate 剩下那半段：服务、预览、旧文件清理、自动建屏、状态刷新，都在首帧之后才执行 */
+    private void startupRest() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+            }
+            startForegroundService(new Intent(this, VdService.class));
+            core = VdService.init(this);
+
+            VdService.SINK = line -> ui.post(() -> appendLog(line));
+            attachPreview();
+            ivPreview.post(this::attachPreview);
+
+            VdService.logS("界面已连接常驻服务");
+            /* 清相册记录、搬课表图这类会走 shell 的活，全部丢到后台，不占首帧 */
+            runBg(() -> {
+                try { hideImagesFromGallery(); } catch (Throwable ignored) {}
+                try { purgeLegacyKeihyo(); } catch (Throwable ignored) {}
+                try { purgeGalleryRecords(); } catch (Throwable ignored) {}
+                try { purgeCachedSwordImgs(); } catch (Throwable ignored) {}
+                try { ensureKeihyoDaily(); } catch (Throwable ignored) {}
+            });
+            VdService.logS("机型 " + Build.MANUFACTURER + " " + Build.MODEL + " ｜ Android " + Build.VERSION.RELEASE);
+            VdService.logS("缓存目录 " + VdCore.OUT_DIR);
+
+            screenOffRx = new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(Context cx, Intent it) {
+                    if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_BG_MODE, true)) return;
+                    if (Pilot.running) {
+                        Pilot.stop();
+                        VdService.logS("后台模式关闭：屏幕熄灭，已停止任务");
+                    }
+                }
+            };
+            registerReceiver(screenOffRx, new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));
+
+            autoCleanIfDue();
+            autoBootOnce();
+            tick();
+        } catch (Throwable t) {
+            VdService.logS("启动初始化出错：" + t);
+        }
     }
 
     /* ======================= 自动清理：7 天一次 ======================= */

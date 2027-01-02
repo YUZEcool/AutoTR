@@ -184,12 +184,19 @@ public class VdService extends Service {
         log("===== 本次运行开始 =====");
         /* 屏幕常亮：只有任务在跑（或熄屏挂机）时才接管；没跑任务就只做一件事 ——
            把旧版本留下的「永不熄屏」修回正常值，别让用户待机时等不到自动锁屏。 */
-        if (Pilot.running) {
-            screenOn();
-        } else {
-            log("服务启动：没有任务在跑 → 不占屏幕常亮、不改自动锁屏时间");
-            repairStuckTimeout();
-        }
+        /* 这两件事都要走 shell（要 1～2 秒），放到后台线程，别卡着首页第一帧 */
+        new Thread(() -> {
+            try {
+                if (Pilot.running) {
+                    screenOn();
+                } else {
+                    log("服务启动：没有任务在跑 → 不占屏幕常亮、不改自动锁屏时间");
+                    repairStuckTimeout();
+                }
+            } catch (Throwable t) {
+                log("服务启动的屏幕设置出错：" + t);
+            }
+        }, "svc-screen").start();
         log("常驻服务已启动，端口 " + PORT);
         startServer();
         startHeartbeat();
@@ -524,7 +531,7 @@ public class VdService extends Service {
             String all = new String(buf, "UTF-8");
             String[] lines = all.split("\n");
             StringBuilder sb = new StringBuilder();
-            int from = Math.max(0, lines.length - 260);
+            int from = Math.max(0, lines.length - 40);   /* 只回填最后 40 行，够看就行，别拖慢启动 */
             for (int i = from; i < lines.length; i++) {
                 if (i == from && skip > 0) continue;        /* 第一行可能被切断，丢掉 */
                 sb.append(lines[i]).append("\n");
