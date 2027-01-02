@@ -1253,6 +1253,16 @@ public class VdCore {
      * 走 Android 11+ 的 input motionevent；这台机器不支持就退回 swipe，并在日志里说明。
      */
     public String dragAt(int x1, int y1, int x2, int y2, int holdMs, int steps, int stepMs) {
+        return dragAtHold(x1, y1, x2, y2, holdMs, steps, stepMs, 0);
+    }
+
+    /**
+     * 和 dragAt 一样，但走到终点先按住 endHoldMs 不抬手，之后才 UP。
+     * 抬手那一刻手指速度≈0，列表不会带着惯性再滑一段：截到的每一屏都是停稳的，
+     * 行位置前后屏能对上，比对 / 判到底才靠得住。翻列表页就用这一版。
+     */
+    public String dragAtHold(int x1, int y1, int x2, int y2, int holdMs, int steps, int stepMs,
+                             int endHoldMs) {
         if (displayId < 0) return "没建屏";
         long t = System.currentTimeMillis();
         String r = oneLine0(sh("input -d " + displayId + " motionevent DOWN " + x1 + " " + y1));
@@ -1266,6 +1276,7 @@ public class VdCore {
                 if (badInject(m)) { ok = false; L("  motionevent MOVE 失败：" + m); break; }
                 quiet(stepMs);
             }
+            if (ok && endHoldMs > 0) quiet(endHoldMs);   /* 到位后原地按住，等画面彻底停住 */
             if (ok) {
                 String u = oneLine0(sh("input -d " + displayId + " motionevent UP " + x2 + " " + y2));
                 if (badInject(u)) { ok = false; L("  motionevent UP 失败：" + u); }
@@ -1274,10 +1285,11 @@ public class VdCore {
         if (!ok) {
             L("  motionevent 走不通，退回 swipe 一次性拖");
             r = oneLine0(sh("input -d " + displayId + " swipe " + x1 + " " + y1 + " " + x2 + " " + y2
-                    + " " + (holdMs + steps * stepMs)));
+                    + " " + (holdMs + steps * stepMs + Math.max(0, endHoldMs))));
         }
         L("注入 drag(" + x1 + "," + y1 + ")→(" + x2 + "," + y2 + ") 按住 " + holdMs
-                + "ms " + (ok ? "分 " + steps + " 步" : "swipe") + "，耗时 " + (System.currentTimeMillis() - t) + "ms");
+                + "ms " + (ok ? "分 " + steps + " 步·终点停 " + endHoldMs + "ms" : "swipe")
+                + "，耗时 " + (System.currentTimeMillis() - t) + "ms");
         return r;
     }
 

@@ -161,14 +161,15 @@ public class SwordScan {
                    Math.round(p[1] * core.curHeight() / (float) BH));
     }
 
-    /** 往下翻：慢拖，松手速度低所以几乎没有惯性，落点可预期 */
+    /** 往下翻：慢拖，到位后先按住不放、停稳了再抬手，落点可预期、没有惯性 */
     private static void swipePage(VdCore core) {
-        /* 慢拖：先按住 700ms 再匀速走 36 步，合计约 1.85 秒走 0.46 屏高（约 3.5 行）。
-           之前那版走得太快，松手还有惯性，一甩就滑过一整屏，中间的行既没被读到、
-           也和上一屏接不上，最后两轮只凑出 165 把（持有 380）。 */
+        /* 慢拖 24 步 × 45ms（约 1.1 秒）走 0.46 屏高（约 3 行），
+           到终点先按住 500ms 再抬手 —— 手指是停着抬起来的，松手速度≈0，
+           列表不会因为惯性再滑一段。这样每屏都停在同一个落点，行能和上一屏对上，
+           判重叠、判到底、去重都靠得住。 */
         int x = Math.round(0.55f * core.curWidth());
         int h = core.curHeight();
-        core.dragAt(x, Math.round(0.86f * h), x, Math.round(0.40f * h), 700, 16, 40);
+        core.dragAtHold(x, Math.round(0.86f * h), x, Math.round(0.40f * h), 200, 24, 45, 500);
     }
 
     /** 往上翻回顶部：切筛选后列表本来会回顶，这一步是给「第一轮」兜底的 */
@@ -176,8 +177,8 @@ public class SwordScan {
         int x = Math.round(0.55f * core.curWidth());
         int h = core.curHeight();
         for (int i = 0; i < 10; i++) {
-            core.dragAt(x, Math.round(0.20f * h), x, Math.round(0.90f * h), 240, 14, 26);
-            sleep(260);
+            core.dragAtHold(x, Math.round(0.20f * h), x, Math.round(0.90f * h), 150, 16, 30, 350);
+            sleep(200);
         }
     }
 
@@ -227,26 +228,25 @@ public class SwordScan {
             if (rows == null) { log("第 " + s + " 屏截图失败，停"); break; }
             if (rows.isEmpty()) { log("第 " + s + " 屏连读三次都没行 → 停在这里"); break; }
             int[] tops = SwordBook.lastSegTops;
+            boolean unmoved = sameTops(prevTops, tops);   /* 名字段位置没变 = 这一下真的没滚 */
             List<String> sig = keys(rows);
-            int fresh;
             if (prev == null) {
                 all.addAll(rows);
-                fresh = rows.size();
             } else {
                 int ov = overlap(prev, sig);
                 if (ov >= rows.size()) {
-                    log("第 " + s + " 屏整屏都在上一屏里");
-                    fresh = 0;
+                    /* 内容全在上一屏里。可能是真的没滚（滚到底了），也可能是好几把
+                       同名同值刀撞在一起 —— 两种情况分开记，别把同名刀当成「到底」 */
+                    log("第 " + s + " 屏整屏都在上一屏里" + (unmoved ? "（画面没滚）" : "（画面滚了，疑似同名同值刀）"));
                 } else {
                     all.addAll(rows.subList(ov, rows.size()));
-                    fresh = rows.size() - ov;
                 }
             }
             prev = sig;
             if (prog != null) prog.step(s, all.size());
-            /* 到底 = 滑动之后名字段还是原地不动（没得滚了），或者连着两屏都没读到新行。
-               单看名字序列会把「好几把同名同值的刀」当成没动，误判到底。 */
-            if (sameTops(prevTops, tops) || fresh == 0) {
+            /* 到底只看「名字段位置一动不动」：同名同值的刀虽然内容一样，但滚动之后
+               位置一定变，靠位置判就不会被同名刀骗到底。 */
+            if (unmoved) {
                 if (++stuck >= 2) {
                     log("第 " + s + " 屏起滚不动了 → 到底，共 " + all.size() + " 把");
                     break;
@@ -254,7 +254,7 @@ public class SwordScan {
             } else stuck = 0;
             prevTops = tops;
             swipePage(core);
-            sleep(700);
+            sleep(400);
         }
         /* 顶部「所持刀劍 a/b」能读到的话，拿总数核一下：差太多就是没读全，立刻写在日志里 */
         if (SwordBook.lastHold > 0 && all.size() < SwordBook.lastHold - 3)

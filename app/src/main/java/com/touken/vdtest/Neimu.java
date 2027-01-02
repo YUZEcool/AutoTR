@@ -50,10 +50,20 @@ public class Neimu {
     private static TextView tsView, rfBtn, countView;
     private static LinearLayout swCard;   /* 刀剑页那张卡：搜索时只重填它 */
     private static LinearLayout pageRowView;   /* 页级那一行：状况页整行收起，刷新挪进内番卡右上 */
+    private static LinearLayout filterBtn;     /* 刀剑页搜索框右边那颗筛选小按钮 */
+    private static FunnelView funnelIcon;      /* 漏斗图标：自绘，颜色跟主题走 */
 
     private static int cur = 0;      /* 停在刀剑页：这页刚按定稿做完 */
     private static String q = "";    /* 物品页搜索词 */
     private static boolean busy;     /* 这一轮读取还没回来 */
+
+    /* ---------------- 刀剑页筛选（只影响这一页怎么显示，不动采集到的数据） ----------------
+       三类各自独立：刀种可多选（点几个都算），极化、状态各自单选（点第二次取消）。
+       空集合 / -1 都表示这一类「不限制」。 */
+    private static final java.util.LinkedHashSet<String> fKd = new java.util.LinkedHashSet<>();
+    private static int fPol = -1;    /* -1 全部 / 0 初 / 1 極 */
+    private static int fInj = -1;    /* -1 全部 / 0 良好 / 1 軽傷 / 2 中傷 / 3 重傷 / 4 遠征 */
+    private static final String[] F_KD = {"短", "脇", "打", "太", "大", "薙", "槍", "弓", "銃"};
 
 
     /* ==============================  页面  ============================== */
@@ -309,21 +319,29 @@ public class Neimu {
         try { tsView.setFontFeatureSettings("tnum"); } catch (Throwable ignored) {}
 
         /* 用同一套字量一遍：按钮最宽的是「采集中…」，点检最宽的是「点检 00:00」 */
-        android.text.TextPaint tp = new android.text.TextPaint();
-        tp.setTextSize(spToPx(12));
-        tp.setTypeface(Typeface.DEFAULT);
-        int rfMax = (int) Math.ceil(tp.measureText(Ledger.BUSY_TEXT)) + dpLs(24);
-        int tsMax = (int) Math.ceil(tp.measureText("\u70b9\u68c0 00:00")) + dpLs(4);
+        int tsMax = textMax("\u70b9\u68c0 00:00") + dpLs(4);
 
-        int avail = a.getResources().getDisplayMetrics().widthPixels - 2 * sx(30) - 2 * sx(6);
-        /* 搜索框不用占满：搜物品最多也就几个字，给到 150dp 就够，
+        /* 搜索框不用占满：宽度按「刀剑页要让出筛选按钮 / 别的页不用让」统一算，
            剩下的宽度留给中间的空白，刷新和点检照旧贴右边 */
-        int searchW = Math.max(dpLs(110),
-                Math.min(dpLs(150), avail - rfMax - tsMax - dpLs(14)));
+        int searchW = searchWidthFor(cur);
 
         searchHolder = new LinearLayout(a);
         searchHolder.setOrientation(LinearLayout.VERTICAL);
         r.addView(searchHolder, new LinearLayout.LayoutParams(searchW, ROW_H));
+
+        /* 筛选按钮：漏斗图标 + 淡底小方框，紧贴搜索框右侧（8dp 空档走 margin，
+           收起时连空档一起消失）。只有刀剑页用得上，别的页在 paintFilterBtn 里藏起来。 */
+        filterBtn = new LinearLayout(a);
+        filterBtn.setOrientation(LinearLayout.HORIZONTAL);
+        filterBtn.setGravity(Gravity.CENTER);
+        funnelIcon = new FunnelView(a);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dpLs(15), dpLs(15));
+        ilp.gravity = Gravity.CENTER;
+        filterBtn.addView(funnelIcon, ilp);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ROW_H, ROW_H);
+        flp.leftMargin = dpLs(8);
+        r.addView(filterBtn, flp);
+        Ledger.press(filterBtn, Neimu::openFilter);
 
         View sp = new View(a);
         r.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -343,6 +361,300 @@ public class Neimu {
                 act.getResources().getDisplayMetrics());
     }
 
+    /* ---------------- 刀剑页：筛选按钮 + 弹出的选择框 ---------------- */
+
+    /** 漏斗图标：系统字库里没有这个字形，自己画一个描边漏斗，颜色跟主题走 */
+    private static final class FunnelView extends View {
+        private final android.graphics.Paint p =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+
+        FunnelView(Activity a) {
+            super(a);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            p.setStrokeWidth(dpLs(1.6f));
+            p.setColor(Theme.primaryD);
+        }
+
+        void setIconColor(int c) {
+            if (p.getColor() != c) {
+                p.setColor(c);
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float s = Math.min(getWidth(), getHeight()) * 0.62f / 2f;   /* 图标占方框六成 */
+            path.reset();
+            path.moveTo(cx - s * 0.92f, cy - s * 0.86f);
+            path.lineTo(cx + s * 0.92f, cy - s * 0.86f);
+            path.lineTo(cx + s * 0.14f, cy + s * 0.06f);
+            path.lineTo(cx + s * 0.14f, cy + s * 0.88f);
+            path.lineTo(cx - s * 0.14f, cy + s * 0.88f);
+            path.lineTo(cx - s * 0.14f, cy + s * 0.06f);
+            path.close();
+            cv.drawPath(path, p);
+        }
+    }
+
+
+    /** 三类里有一类不动就算「不限制」，全都空着才是「没有筛选」 */
+    private static boolean filterOn() {
+        return !fKd.isEmpty() || fPol >= 0 || fInj >= 0;
+    }
+
+    /** 一把刀过不过当前筛选。没读到的字段（刀种空、极化 -1、伤情 -1）只在对应项不限制时才放行 */
+    private static boolean swMatch(Sw s) {
+        if (!fKd.isEmpty()) {
+            String k = s.kd == null ? "" : s.kd;
+            if (k.isEmpty() || !fKd.contains(k.substring(0, 1))) return false;
+        }
+        if (fPol >= 0 && s.pol != fPol) return false;
+        if (fInj >= 0 && s.injK != fInj) return false;
+        return true;
+    }
+
+    /** 页级行里那颗按钮：只有刀剑页露出来，筛选生效时换成实心主色 */
+    private static void paintFilterBtn() {
+        if (filterBtn == null || act == null || searchHolder == null) return;
+        filterBtn.setVisibility(cur == 0 ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) searchHolder.getLayoutParams();
+        int want = searchWidthFor(cur);
+        if (slp != null && slp.width != want) {
+            slp.width = want;
+            searchHolder.setLayoutParams(slp);
+        }
+        boolean on = filterOn();
+        filterBtn.setBackground(round(on ? Theme.primary : Theme.soft2, dpLs(9),
+                Math.max(1, dpLs(1)), Theme.line));
+        if (funnelIcon != null) funnelIcon.setIconColor(on ? Theme.onPrimary : Theme.primaryD);
+    }
+
+    /** 12sp 那档字量一段文字有多宽：页级行里几件东西的宽度都按它定 */
+    private static int textMax(String s) {
+        android.text.TextPaint tp = new android.text.TextPaint();
+        tp.setTextSize(spToPx(12));
+        tp.setTypeface(Typeface.DEFAULT);
+        return (int) Math.ceil(tp.measureText(s));
+    }
+
+    /** 搜索框该多宽：刀剑页要给右边的筛选按钮让位 */
+    private static int searchWidthFor(int tab) {
+        if (act == null) return dpLs(132);
+        int avail = act.getResources().getDisplayMetrics().widthPixels - 2 * sx(30) - 2 * sx(6);
+        int rfMax = textMax(Ledger.BUSY_TEXT) + dpLs(24);
+        int tsMax = textMax("\u70b9\u68c0 00:00") + dpLs(4);
+        int filtSpace = tab == 0 ? dpLs(24) + dpLs(8) : 0;
+        int w = Math.max(dpLs(110),
+                Math.min(dpLs(150), avail - rfMax - tsMax - dpLs(14) - filtSpace));
+        if (tab == 0) w = Math.max(dpLs(100), Math.min(dpLs(132), w));
+        return w;
+    }
+
+    /** 点漏斗：底部弹出一张选择框，分刀种 / 极化 / 状态三类，选完点「完成」收起 */
+    private static void openFilter() {
+        if (act == null) return;
+        final android.app.Dialog d = new android.app.Dialog(act,
+                android.R.style.Theme_Translucent_NoTitleBar);
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setGravity(Gravity.BOTTOM);
+        wrap.setPadding(dpLs(14), 0, dpLs(14), dpLs(18));
+
+        final LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(round(Theme.card, dpLs(14), Math.max(1, dpLs(1)), Theme.line));
+        box.setPadding(dpLs(16), dpLs(14), dpLs(16), dpLs(12));
+        fillFilterBox(box);
+        wrap.addView(box, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        d.setContentView(wrap, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        d.setCanceledOnTouchOutside(true);
+        android.view.Window win = d.getWindow();
+        if (win != null) {
+            win.setGravity(Gravity.BOTTOM);
+            win.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            android.view.WindowManager.LayoutParams wl = win.getAttributes();
+            wl.dimAmount = 0.35f;
+            win.setAttributes(wl);
+        }
+        d.show();
+    }
+
+    /** 选择框内容每次点选都整块重画：选中状态、当前命中数都跟着变 */
+    private static void fillFilterBox(final LinearLayout box) {
+        box.removeAllViews();
+
+        /* 顶行：左边标题，最右边那颗「全選択」图标 —— 点一下把所有勾撤掉，回到全部 */
+        LinearLayout head = new LinearLayout(act);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = new TextView(act);
+        t.setText("絞り込み");
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(Theme.title);
+        t.setIncludeFontPadding(false);
+        head.addView(t);
+        View hp = new View(act);
+        head.addView(hp, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        LinearLayout allBtn = new LinearLayout(act);
+        allBtn.setOrientation(LinearLayout.HORIZONTAL);
+        allBtn.setGravity(Gravity.CENTER);
+        allBtn.setBackground(round(Theme.soft, dpLs(9), Math.max(1, dpLs(1)), Theme.line));
+        LinearLayout.LayoutParams alip = new LinearLayout.LayoutParams(dpLs(16), dpLs(16));
+        alip.gravity = Gravity.CENTER;
+        allBtn.addView(new ResetView(act), alip);
+        LinearLayout.LayoutParams ablp = new LinearLayout.LayoutParams(dpLs(26), dpLs(26));
+        ablp.leftMargin = dpLs(6);
+        head.addView(allBtn, ablp);
+        Ledger.press(allBtn, () -> {
+            fKd.clear();
+            fPol = -1;
+            fInj = -1;
+            refreshFilter(box);
+        });
+        box.addView(head);
+
+        /* 刀种：游戏里那一排刀种全列出来，一个都不选就等于是全部；可多选，点一下开再点一下关 */
+        box.addView(groupLabel("刀种（不选＝全部）"));
+        box.addView(hscroll(kdRow(new String[]{"短", "脇", "打", "太", "大"}, false, box)));
+        box.addView(hscroll(kdRow(new String[]{"薙", "槍", "弓", "銃"}, false, box)));
+
+        /* 极化：就「初」「極」两颗，互斥；再点一次取消，回到全部 */
+        box.addView(groupLabel("極・初"));
+        LinearLayout pol = new LinearLayout(act);
+        pol.setOrientation(LinearLayout.HORIZONTAL);
+        pol.setGravity(Gravity.CENTER_VERTICAL);
+        pol.addView(fChip("初", fPol == 0, () -> { fPol = fPol == 0 ? -1 : 0; refreshFilter(box); }), chipLp(0));
+        pol.addView(fChip("極", fPol == 1, () -> { fPol = fPol == 1 ? -1 : 1; refreshFilter(box); }), chipLp(6));
+        box.addView(hscroll(pol));
+
+        /* 底部：完成 */
+        TextView done = new TextView(act);
+        done.setText("完成");
+        done.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        done.setTextColor(Theme.primaryD);
+        done.setGravity(Gravity.CENTER);
+        done.setIncludeFontPadding(false);
+        done.setPadding(0, dpLs(8), 0, dpLs(8));
+        done.setBackground(round(Theme.soft, dpLs(9), Math.max(1, dpLs(1)), Theme.line));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        dlp.topMargin = dpLs(14);
+        box.addView(done, dlp);
+        Ledger.press(done, () -> {
+            android.view.ViewParent vp = box.getParent();
+            while (vp != null && !(vp instanceof android.app.Dialog)) vp = vp.getParent();
+            if (vp != null) ((android.app.Dialog) vp).dismiss();
+        });
+    }
+
+    /** 点一下 chip 之后的统一收尾：重画选择框、重填列表、更新命中数和按钮配色 */
+    private static void refreshFilter(LinearLayout box) {
+        fillFilterBox(box);
+        fillSwordCard();
+        paintCount();
+        paintFilterBtn();
+    }
+
+    /** 「全選択」图标：一个顺时针的回头箭头，点一下把选择框里的勾全撤了 */
+    private static final class ResetView extends View {
+        private final android.graphics.Paint p =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF r = new android.graphics.RectF();
+        private final android.graphics.Path tip = new android.graphics.Path();
+
+        ResetView(Activity a) {
+            super(a);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            p.setStrokeWidth(dpLs(1.6f));
+            p.setColor(Theme.sub);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float rad = Math.min(getWidth(), getHeight()) * 0.30f;
+            r.set(cx - rad, cy - rad, cx + rad, cy + rad);
+            cv.drawArc(r, -50f, 280f, false, p);
+            /* 箭头画在弧的起点 (-50°) 上，指向切线方向 */
+            double a = Math.toRadians(-50);
+            float ax = cx + rad * (float) Math.cos(a), ay = cy + rad * (float) Math.sin(a);
+            float w = rad * 0.55f;
+            tip.reset();
+            tip.moveTo(ax - w * 0.15f, ay - w * 0.55f);
+            tip.lineTo(ax + w * 0.85f, ay - w * 0.10f);
+            tip.lineTo(ax - w * 0.15f, ay + w * 0.40f);
+            cv.drawPath(tip, p);
+        }
+    }
+
+    /** 刀种一行：每个字点一下开 / 关（一个都不选就等于是全部） */
+    private static LinearLayout kdRow(String[] kds, boolean withAll, final LinearLayout box) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        for (final String k : kds) {
+            row.addView(fChip(k, fKd.contains(k), () -> {
+                if (!fKd.remove(k)) fKd.add(k);
+                refreshFilter(box);
+            }), chipLp(row.getChildCount() == 0 ? 0 : 6));
+        }
+        return row;
+    }
+
+    /** 一颗可选小方块：选中是实心主色，未选中是淡底细描边 */
+    private static TextView fChip(String label, boolean on, Runnable onClick) {
+        TextView c = new TextView(act);
+        c.setText(label);
+        c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        c.setIncludeFontPadding(false);
+        c.setSingleLine(true);
+        c.setGravity(Gravity.CENTER);
+        c.setPadding(dpLs(11), dpLs(6), dpLs(11), dpLs(6));
+        c.setTextColor(on ? Theme.onPrimary : Theme.text);
+        c.setBackground(round(on ? Theme.primary : Theme.soft, dpLs(9),
+                Math.max(1, dpLs(1)), on ? Theme.primary : Theme.line));
+        if (onClick != null) Ledger.press(c, onClick);
+        return c;
+    }
+
+    private static LinearLayout.LayoutParams chipLp(int leftDp) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.leftMargin = dpLs(leftDp);
+        return p;
+    }
+
+    /** 类别标题：刀种 / 极化 / 状态 */
+    private static TextView groupLabel(String s) {
+        TextView t = new TextView(act);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        t.setTextColor(Theme.sub);
+        t.setIncludeFontPadding(false);
+        t.setPadding(0, dpLs(12), 0, dpLs(6));
+        return t;
+    }
+
+    /** 一行 chip 套横向滚动：窄屏放不下就左右滑，绝不被裁掉 */
+    private static android.widget.HorizontalScrollView hscroll(View row) {
+        android.widget.HorizontalScrollView h = new android.widget.HorizontalScrollView(act);
+        h.setHorizontalScrollBarEnabled(false);
+        h.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        h.addView(row);
+        return h;
+    }
+
     /* ---------------- 内容区：四页各自一块 ---------------- */
 
     private static void paintPage() {
@@ -356,6 +668,8 @@ public class Neimu {
         boolean needSearch = cur != 2;
         searchHolder.setVisibility(needSearch ? View.VISIBLE : View.GONE);
         if (needSearch) searchHolder.addView(buildSearch(hintOf(cur)));
+        /* 筛选只服务刀剑页：别的页那颗连空档一起收起，搜索框回到原来的宽度 */
+        paintFilterBtn();
         switch (cur) {
             case 0: paintSword(); break;
             case 1: paintEquip(); break;
@@ -405,8 +719,9 @@ public class Neimu {
                 return;
             }
             int hit = 0;
-            for (Sw s : src) if (key.isEmpty() || s.nm.contains(key)) hit++;
-            countView.setText(key.isEmpty() ? ("共 " + hit + " 振")
+            for (Sw s : src) if ((key.isEmpty() || s.nm.contains(key)) && swMatch(s)) hit++;
+            boolean pure = key.isEmpty() && !filterOn();
+            countView.setText(pure ? ("共 " + hit + " 振")
                     : ("命中 " + hit + " / " + src.size()));
             return;
         }
@@ -740,6 +1055,7 @@ public class Neimu {
         java.util.List<Sw> src = SW_DEMO ? java.util.Arrays.asList(DEMO_SW) : swList;
         for (Sw s : src) {
             if (key.length() > 0 && !s.nm.contains(key)) continue;
+            if (!swMatch(s)) continue;
             card.addView(swItem(s, shown == 0));
             shown++;
         }
