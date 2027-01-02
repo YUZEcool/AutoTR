@@ -515,6 +515,21 @@ public class SwordScan {
         return g;
     }
 
+    /** 这一行在整册里的绝对位置 → 取整成位置槽；同一条刀在不同屏都落进同一个槽 */
+    private static int slotOf(float curs, int phi, int y0, int rh) {
+        return Math.round((curs + y0 - phi) / (float) rh);
+    }
+
+    /** 同一个槽再次出现：名字没认出来的让位给认出来的，数值缺的补上 */
+    private static void putSlot(java.util.TreeMap<Integer, SwordBook.Row> slots,
+                                java.util.HashMap<Integer, Integer> hits, int sl, SwordBook.Row r) {
+        hits.put(sl, hits.containsKey(sl) ? hits.get(sl) + 1 : 1);
+        SwordBook.Row old = slots.get(sl);
+        if (old == null) { slots.put(sl, r); return; }
+        if ("?".equals(old.name) && !"?".equals(r.name)) { slots.put(sl, r); return; }
+        if (old.hpMax <= 1 && r.hpMax > 1) { slots.put(sl, r); }
+    }
+
     /** 只留落在行网格上的段：一屏行距固定，偏出网格的都是碎片 */
     private static List<SwordBook.Row> gridSnap(List<SwordBook.Row> rows, int rh) {
         if (rows.size() < 2 || rh < 60) return rows;
@@ -674,6 +689,17 @@ public class SwordScan {
     public static List<SwordBook.Row> scanAll(Context c, VdCore core, Prog prog) {
         seqDir = "";
         openSeqDir();
+        /* 全局坐标法：把每屏每行的 y 换成「整册里的绝对位置」，同一条刀在不同屏会落进同一个
+           位置槽，槽的数量就是刀的数量。跟「这一屏该收最后几行」无关，所以不管一下翻 2.6 行
+           还是 3.4 行都不会多算少算 —— 之前按 k 取整，差了 1 行就多认 1 把、17 屏就多出 5 把。 */
+        float curs = 0;            /* 到现在为止画面整体往上挪了多少像素 */
+        int phi = -1;              /* 第一屏第一行在屏上的 y，给整册当基准 */
+        java.util.TreeMap<Integer, SwordBook.Row> slots = new java.util.TreeMap<>();
+        java.util.HashMap<Integer, Integer> hits = new java.util.HashMap<>();
+        java.util.ArrayList<Float> ratios = new java.util.ArrayList<>();
+        float p0 = -1, range = -1;
+        int rh = 174;              /* 虚拟屏固定 2772×1280，一行 174px */
+
         List<SwordBook.Row> all = new java.util.ArrayList<>();
         Bitmap prev = null;
         int stuck = 0;
@@ -713,19 +739,21 @@ public class SwordScan {
 
             /* 行距按屏高钉死。以前是每屏现算中位数，一屏只认出 3 行或有两段黏在一起时，
                中位数会算成 347、523 这类鬼值，紧接着「挪了 456px ÷ 523 = 1 行」就少收两把。 */
-            int rh = Math.round(174f * cur.getHeight() / 1280f);
+            if (cur.getHeight() != 1280) rh = Math.round(174f * cur.getHeight() / 1280f);
 
             /* 行网格吸附：一屏的行距是固定的，落在网格之外的段都是碎片
                （同一行的名字被切成两段的 222/284、行间冒出来的 803 那种）。 */
             kept = gridSnap(kept, rh);
 
             if (prev == null) {
-                all.addAll(kept);
+                phi = kept.get(0).y0;
+                p0 = SwordBook.lastScrollP;
+                for (SwordBook.Row r : kept) putSlot(slots, hits, slotOf(curs, phi, r.y0, rh), r);
+                all = new java.util.ArrayList<>(slots.values());
                 lastPartial = new java.util.ArrayList<>(all);
                 if (prog != null) prog.step(s, all.size());
-                log("第 1 屏：屏上 " + kept.size() + " 行，先全收 " + all.size() + " 把");
+                log("第 1 屏：屏上 " + kept.size() + " 行，基准 y=" + phi + "，先收 " + all.size() + " 把");
                 prev = cur;
-                if (SwordBook.lastScrollP >= 0.985f) { log("滚动条到底（" + Math.round(SwordBook.lastScrollP * 100) + "%）→ 读完"); break; }
                 swipePage(core);
                 sleep(400);
                 continue;
@@ -760,30 +788,63 @@ public class SwordScan {
                 continue;
             }
             stuck = 0;
-            /* 位移 2.6 个行距时，第 3 行新行其实已经露出大半（名字看得见、也会被认出来），
-               所以取 round(dy/rh + 0.35) 这种偏向「多收一行」的算法；
-               真没露出的话那行不会出现在 kept 里，下面还有 k > kept.size() 的夹子兜住。 */
-            int k = (int) Math.round((float) dy / rh + 0.35f);
-            if (k < 1) k = 1;
-            if (k > kept.size()) k = kept.size();
+            /* 累积坐标。度量本身误差 ±6px（离线 0/6/173/346/519/600/768px 全部量准），
+               但一百多屏累积下来会漂，所以用游戏自己的滚动条做绝对基准：
+               先用「位移 ÷ 滚动条增量」估出整册的可滚范围，之后滚动条给的进度就是无漂移的坐标。 */
+            float dp = SwordBook.lastScrollP - p0;
+            if (dp > 0.0005f && ratios.size() < 40) ratios.add(dy / dp);
+            if (ratios.size() >= 3) {
+                java.util.ArrayList<Float> r2 = new java.util.ArrayList<>(ratios);
+                java.util.Collections.sort(r2);
+                range = r2.get(r2.size() / 2);
+            }
+            curs += dy;
+            if (range > 0 && SwordBook.lastScrollP >= 0) {
+                float cs = (SwordBook.lastScrollP - p0) * range;
+                if (Math.abs(cs - curs) > 70) {
+                    log("第 " + s + " 屏：坐标漂了，按滚动条校正 " + Math.round(curs) + " → " + Math.round(cs) + "px");
+                    curs = cs;
+                }
+            }
 
-            List<SwordBook.Row> fresh = new java.util.ArrayList<>(
-                    kept.subList(kept.size() - k, kept.size()));
-            all.addAll(fresh);
+            int fresh = 0;
+            for (SwordBook.Row r : kept) {
+                int sl = slotOf(curs, phi, r.y0, rh);
+                boolean isNew = !slots.containsKey(sl);
+                putSlot(slots, hits, sl, r);
+                if (isNew) fresh++;
+            }
+            all = new java.util.ArrayList<>(slots.values());
             lastPartial = new java.util.ArrayList<>(all);
             if (prog != null) prog.step(s, all.size());
-            log("第 " + s + " 屏：屏上 " + kept.size() + " 行，画面往上挪了 " + dy + "px ≈ " + k
-                    + " 个行距（行距 " + rh + "），新收 " + fresh.size() + " 把，已收 " + all.size() + " 把");
+            log("第 " + s + " 屏：屏上 " + kept.size() + " 行，往上挪了 " + dy + "px，坐标 " + Math.round(curs)
+                    + "px，新占 " + fresh + " 个槽，已收 " + all.size() + " 把");
             prev.recycle();
             prev = cur;
-            if (SwordBook.lastScrollP >= 0.985f) {
-                log("滚动条已经到底（" + Math.round(SwordBook.lastScrollP * 100) + "%）→ 读完");
-                break;
+            /* 以前这里看「滚动条 ≥98.5% 就收工」。滚动条是按像素读出来的，读高两三个百分点，
+               整轮就在还差 18 行的地方提前停了（0.748 就这么少了 20 把，合计永远凑不满 380）。
+               现在只有「连着三下真的拖不动」才算到底，滚动条只当日志参考。 */
+            if (SwordBook.lastScrollP >= 0.999f) {
+                log("滚动条读到底（" + Math.round(SwordBook.lastScrollP * 100) + "%），再拖一下确认");
             }
             swipePage(core);
             sleep(400);
         }
         if (prev != null) prev.recycle();
+        /* 只露过一屏、名字又没认出来的槽，多半是半截碎片而不是一条刀，剔掉 */
+        int lonely = 0;
+        java.util.Iterator<java.util.Map.Entry<Integer, SwordBook.Row>> it = slots.entrySet().iterator();
+        while (it.hasNext()) {
+            java.util.Map.Entry<Integer, SwordBook.Row> e = it.next();
+            Integer h = hits.get(e.getKey());
+            if (h != null && h == 1 && "?".equals(e.getValue().name) && slots.size() > 3) {
+                it.remove();
+                lonely++;
+            }
+        }
+        if (lonely > 0) log("剔掉 " + lonely + " 个只露一屏又没认出来的半截槽");
+        all = new java.util.ArrayList<>(slots.values());
+        log("位置槽一共 " + all.size() + " 个");
         if (SwordBook.lastHold > 0 && all.size() < SwordBook.lastHold - 3)
             log("注意：只读到 " + all.size() + " 把，游戏里持有一共 " + SwordBook.lastHold
                     + " 把 → 这一轮没读全，差 " + (SwordBook.lastHold - all.size()) + " 把");
