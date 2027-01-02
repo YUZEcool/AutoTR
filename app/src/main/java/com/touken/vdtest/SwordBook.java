@@ -210,32 +210,17 @@ public class SwordBook {
                 }
                 if (r.name == null) {
                     /* 名字认不出也要留这一行：整行丢掉的话整册数量永远凑不齐（380 只能读到 200 出头）。
-                       界面把它显示成「未识别」，等字库补上再认；只有和上一行数值完全一样才当重复丢掉。 */
-                    String sig0 = r.numDetail == null ? "" : r.numDetail;
-                    if (sig0.equals(lastUnnamed)) {
-                        dropped++;
-                        det.append(" | y").append(sg[0]).append("-").append(sg[1])
-                                .append(" 未识别且与上一行重复，丢弃");
-                        lastY = sg[0];
-                        continue;
-                    }
-                    lastUnnamed = sig0;
+                       界面把它显示成「未识别」，等字库补上再认。
+                       注意：以前这里有一条「数值与上一行完全一样就当重复丢掉」，那是错的 ——
+                       一册里本来就有九把数值一模一样的骨喰藤四郎、六把今剣，会被一口气折成一把。
+                       行的身份只由位置决定，不看清内容。 */
+                    lastUnnamed = r.numDetail == null ? "" : r.numDetail;
                     r.kd = "";
                     lastY = sg[0];
                     res.add(r);
                     det.append(" | y").append(sg[0]).append("-").append(sg[1])
                             .append(" 未识别（保留占位）").append(" 值[").append(r.numDetail).append("]");
                     continue;
-                }
-                if (near && !res.isEmpty()) {
-                    Row up = res.get(res.size() - 1);
-                    if (r.name.equals(up.name) && r.numDetail.equals(up.numDetail)) {
-                        dropped++;
-                        det.append(" | y").append(sg[0]).append("-").append(sg[1])
-                                .append(" 行距过近且与上一行重复，丢弃");
-                        lastY = sg[0];
-                        continue;
-                    }
                 }
                 if (near) det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 行距过近但内容不同，保留");
                 boolean bad = badRow(r);

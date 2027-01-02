@@ -515,6 +515,20 @@ public class SwordScan {
         return g;
     }
 
+    /** 一屏各行相对整册网格的相位残差（取中位数）：这就是坐标现在偏了多少 */
+    private static float gridResidual(List<SwordBook.Row> rows, float curs, int phi, int rh) {
+        if (rows.isEmpty()) return 0;
+        float[] v = new float[rows.size()];
+        for (int i = 0; i < rows.size(); i++) {
+            float d = (curs + rows.get(i).y0 - phi) % rh;
+            if (d < 0) d += rh;
+            if (d > rh / 2f) d -= rh;
+            v[i] = d;
+        }
+        java.util.Arrays.sort(v);
+        return v[v.length / 2];
+    }
+
     /** 这一行在整册里的绝对位置 → 取整成位置槽；同一条刀在不同屏都落进同一个槽 */
     private static int slotOf(float curs, int phi, int y0, int rh) {
         return Math.round((curs + y0 - phi) / (float) rh);
@@ -554,7 +568,8 @@ public class SwordScan {
     }
 
     /** 上一屏的画面这一屏整体往上挪了多少像素；返回 -1 表示没量出来（换屏、缩放之类） */
-    private static int measureShift(Bitmap prev, Bitmap cur) {
+    /** hint<0 时全范围搜；否则只在 hint±96px 内搜，避开「一模一样的相邻行」给出的假零点 */
+    private static int measureShift(Bitmap prev, Bitmap cur, int hint) {
         if (prev == null || cur == null) return -1;
         int W = cur.getWidth(), H = cur.getHeight();
         if (prev.getWidth() != W || prev.getHeight() != H) return -1;
@@ -566,9 +581,14 @@ public class SwordScan {
         int cols = Math.max(1, (ex - sx) / stepX);
         int rows = Math.max(1, (y1 - y0) / stepY);
         int maxR = rows - 10;
+        int lo = 0, hi = maxR;
+        if (hint > 0) {
+            lo = Math.max(0, hint - 96) / stepY;
+            hi = Math.min(maxR, (hint + 96) / stepY);
+        }
         double best = 1e18;
         int bestR = -1;
-        for (int r0 = 0; r0 <= maxR; r0++) {
+        for (int r0 = lo; r0 <= hi; r0++) {
             long sum = 0;
             int n = 0;
             for (int r = r0; r < rows; r++) {
@@ -579,8 +599,12 @@ public class SwordScan {
             /* 重叠不足三分之一时这个偏移不算数，否则空白区会给出假的最小值 */
             if (n < cols * (rows / 4)) continue;
             double avg = sum / (double) n;
+            /* 轻微偏好接近预期位移的那个：一排一模一样的行（九把骨喰藤四郎）会让
+               正好偏 3 行、2 行的偏移同样像，只有这个惩罚项能把它压下去 */
+            if (hint > 0) avg += Math.abs(r0 * stepY - hint) * 0.05;
             if (avg < best) { best = avg; bestR = r0; }
         }
+        if (bestR < 0 && hint > 0) return measureShift(prev, cur, -1);
         if (bestR < 0) return -1;
         return bestR * stepY;
     }
@@ -696,9 +720,9 @@ public class SwordScan {
         int phi = -1;              /* 第一屏第一行在屏上的 y，给整册当基准 */
         java.util.TreeMap<Integer, SwordBook.Row> slots = new java.util.TreeMap<>();
         java.util.HashMap<Integer, Integer> hits = new java.util.HashMap<>();
-        java.util.ArrayList<Float> ratios = new java.util.ArrayList<>();
-        float p0 = -1, range = -1;
-        int rh = 174;              /* 虚拟屏固定 2772×1280，一行 174px */
+        float p0 = -1;
+        int rh = 174;
+        int hint = 462;            /* 一次拖 3 行的预期位移，量位移时只在这个附近找 */              /* 虚拟屏固定 2772×1280，一行 174px */
 
         List<SwordBook.Row> all = new java.util.ArrayList<>();
         Bitmap prev = null;
@@ -759,7 +783,7 @@ public class SwordScan {
                 continue;
             }
 
-            int dy = measureShift(prev, cur);
+            int dy = measureShift(prev, cur, hint);
             if (dy < 0) {
                 dy = 0;
                 log("第 " + s + " 屏：位移量不出来，按没滑动处理");
@@ -788,23 +812,17 @@ public class SwordScan {
                 continue;
             }
             stuck = 0;
-            /* 累积坐标。度量本身误差 ±6px（离线 0/6/173/346/519/600/768px 全部量准），
-               但一百多屏累积下来会漂，所以用游戏自己的滚动条做绝对基准：
-               先用「位移 ÷ 滚动条增量」估出整册的可滚范围，之后滚动条给的进度就是无漂移的坐标。 */
-            float dp = SwordBook.lastScrollP - p0;
-            if (dp > 0.0005f && ratios.size() < 40) ratios.add(dy / dp);
-            if (ratios.size() >= 3) {
-                java.util.ArrayList<Float> r2 = new java.util.ArrayList<>(ratios);
-                java.util.Collections.sort(r2);
-                range = r2.get(r2.size() / 2);
-            }
+            /* 累积坐标。度量本身误差 ±6px，一百多屏会漂，但绝对不要拿滚动条来校正 ——
+               滚动条是「按像素估出来的百分比」，900 那一档被它按回去过一次，整册所有行挤进
+               11 个槽，合计只剩 11 把。现在只用「每屏自己的行顶相对整册网格的相位」锁相：
+               一屏里的行本来就排在同一组 174px 网格上，它们的相位残差就是坐标误差的精确值。 */
+            if (dy > 0) hint = Math.round(hint * 0.7f + dy * 0.3f);
             curs += dy;
-            if (range > 0 && SwordBook.lastScrollP >= 0) {
-                float cs = (SwordBook.lastScrollP - p0) * range;
-                if (Math.abs(cs - curs) > 70) {
-                    log("第 " + s + " 屏：坐标漂了，按滚动条校正 " + Math.round(curs) + " → " + Math.round(cs) + "px");
-                    curs = cs;
-                }
+            float res = gridResidual(kept, curs, phi, rh);
+            if (Math.abs(res) > 4) {
+                curs -= res;
+                // 锁相只在日志留痕，不再按残差改写别的东西
+                if (s % 20 == 0) log("第 " + s + " 屏：网格锁相 " + Math.round(res) + "px，坐标 " + Math.round(curs));
             }
 
             int fresh = 0;
