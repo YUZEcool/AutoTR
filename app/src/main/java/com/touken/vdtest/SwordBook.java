@@ -34,8 +34,8 @@ public class SwordBook {
     private static final float HR0 = 25f / 1280f, HR1 = 42f / 1280f, YMIN = 215f / 1280f;
 
     /** 顶部「所持刀劍 分子/分母」窗口（2772x1280 基准，右侧那颗计数） */
-    private static final float HX0 = 1935f / 2772f, HX1 = 2190f / 2772f;
-    private static final float HY0 = 15f / 1280f, HY1 = 82f / 1280f;
+    private static final float HX0 = 1960f / 2772f, HX1 = 2170f / 2772f;
+    private static final float HY0 = 20f / 1280f, HY1 = 80f / 1280f;
 
     /** 最近一次扫描读到的「所持刀劍」分子/分母；读不到就留 0，界面照旧显示「—/—」 */
     public static int lastHold = 0, lastCap = 0;
@@ -222,6 +222,18 @@ public class SwordBook {
                     }
                 }
                 if (near) det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 行距过近但内容不同，保留");
+                boolean bad = badRow(r);
+                if (bad && r.name == null) {
+                    dropped++;
+                    det.append(" | y").append(sg[0]).append("-").append(sg[1])
+                            .append(" 数值不合理且名字未识别，丢弃 值[").append(r.numDetail).append(']');
+                    lastY = sg[0];
+                    continue;
+                }
+                if (bad) {
+                    det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 名字认得但数值不合理，数值作废");
+                    clearNums(r);
+                }
                 r.kd = kindOf(r.name);
                 lastY = sg[0];
                 res.add(r);
@@ -509,7 +521,27 @@ public class SwordBook {
         } catch (Throwable ignored) { return null; }
     }
 
-    /** A row is suspect when the name did not resolve or the stat grid came back as 1-digit noise. */
+    /**
+     只看属性那八格（生存 打撃 統率 機動 衝力 偵察 隠蔽 必殺）：刀剑不可能八项大半是个位数，
+     出现这种情况就说明属性行的锚点歪了、切字切碎了，这一行数值一律不认。
+     等级 / 乱舞 / 气力不参与判断——乱舞本来就是 1..10 的个位数，不能拿个位数去否它。
+     */
+    private static boolean badRow(Row r) {
+        int got = 0, small = 0;
+        for (int i = 0; i < 8; i++) {
+            if (r.v[i] >= 0) { got++; if (r.v[i] <= 9) small++; }
+        }
+        if (got < 5) return true;          // 八格里读到的不到一半，锚点本身就是歪的
+        return small >= 5;                 // 过半是个位数：不可能是真的属性
+    }
+
+    /** 数值判成不可信时清空，界面照旧显示「—」，绝不显示假数 */
+    private static void clearNums(Row r) {
+        r.lv = r.rp = r.hp = r.hpMax = r.ki = r.kiMax = r.inj = -1;
+        for (int i = 0; i < 8; i++) { r.v[i] = -1; r.full[i] = false; }
+        r.numDetail = "数值不合理已作废";
+    }
+
     private static boolean suspect(Row r) {
         int good = 0;
         for (int i = 0; i < 8; i++) if (r.v[i] >= 10) good++;
@@ -627,7 +659,13 @@ public class SwordBook {
         if (s == null) return;
         int p = s.indexOf('/');
         if (p < 0) return;
-        int a = val(s.substring(0, p)), b = val(s.substring(p + 1));
+        String sa = s.substring(0, p);
+        int a = val(sa), b = val(s.substring(p + 1));
+        /* 标签边框偶尔混进窗口，被当成「1」读成 11380/380 —— 前面那几位是噪声，按后缀裁掉 */
+        while (a > b && b >= 0 && sa.length() > 1) {
+            sa = sa.substring(1);
+            a = val(sa);
+        }
         if (b > 0 && a >= 0 && a <= b) {
             lastHold = a;
             lastCap = b;
