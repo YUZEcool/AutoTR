@@ -54,6 +54,10 @@ public class SwordBook {
     private static String[] names;      // 基础刀名（模板按这个顺序渲，每名 per 张）
     private static String[] tplName;    // 每张模板各自对应的刀名（长度 = 模板数）
     private static float[][] vec;
+    /** 每张刀名模板按字数切成若干段后的单位向量（逐字比对用；照 MAA「先定位再识别」的思路，
+        不再拿整串一次比 —— 整串比时一个字歪一点整串就废） */
+    private static float[][][] segVec;
+    private static int[] segK;
     private static volatile boolean loading;
 
     public static class Row {
@@ -72,6 +76,8 @@ public class SwordBook {
         public String numDetail = "";                       // 数值识别明细（后台日志用）
         public int inj = -1;                                // 伤情：-1 没读到 / 0 良好 / 1 軽傷 / 2 中傷 / 3 重傷
         public int pol = -1;                                // 极化：-1 未知 / 0 初 / 1 極（靠絞り込み分两轮读出来）
+        public float segScore = -9f;                        // 逐字通道最高分（后台日志用）
+        public boolean bySeg;                               // 名字是不是逐字通道认出来的
     }
 
     public static boolean ready() { return vec != null && vec.length > 0; }
@@ -95,21 +101,30 @@ public class SwordBook {
 
             List<float[]> out = new ArrayList<>();
             List<String> outName = new ArrayList<>();
+            List<float[][]> outSeg = new ArrayList<>();
+            List<Integer> outK = new ArrayList<>();
             int per = Math.max(1, meta[2] > 0 ? meta[2] : 3);   // 每个名字几张
             int i = 0;
             for (int n = 0; n < names.length; n++) {
                 for (int k = 0; k < per; k++, i++) {
                     int ox = (i % COLS) * TW, oy = (i / COLS) * TH;
                     if (oy + TH > at.getHeight() || ox + TW > at.getWidth()) break;
-                    float[] v = unit(tile(at, ox, oy));
+                    float[] raw = tile(at, ox, oy);
+                    float[] v = unit(raw.clone());
                     if (v == null) continue;
                     out.add(v);
                     outName.add(names[n]);
+                    int kk = names[n].length();
+                    outSeg.add(cuts(raw, kk));
+                    outK.add(kk);
                 }
             }
             at.recycle();
             vec = out.toArray(new float[0][]);
             tplName = outName.toArray(new String[0]);
+            segVec = outSeg.toArray(new float[0][][]);
+            segK = new int[outK.size()];
+            for (int q = 0; q < segK.length; q++) segK[q] = outK.get(q);
         } catch (Throwable e) {
             vec = null;
         } finally {
@@ -241,6 +256,7 @@ public class SwordBook {
                         .append(" 字").append(r.chars)
                         .append(" 分").append(fmt(r.score)).append("/").append(fmt(r.second))
                         .append(" → ").append(r.name == null ? "未识别" : r.name)
+                        .append(r.bySeg ? "（逐字通道）" : "")
                         .append(" 值[").append(r.numDetail).append("]");
             } else {
                 det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 太窄/无墨，跳过");
@@ -317,6 +333,19 @@ public class SwordBook {
         r.score = top[0];
         r.second = top[1];
         r.name = (bi >= 0 && top[0] >= MIN && top[0] - top[1] >= MARGIN) ? names[bi] : null;
+
+        /* 逐字通道：整串没认出来、或认得太勉强时，按这一行的字数切段再比一次。
+           要求它比整串分高出 0.04 以上、且自己也有把握（>=0.55）、且领先次高足够多，才改用它。 */
+        float[] top2 = new float[2];
+        int bi2 = matchSeg(q, r.chars, top2);
+        r.segScore = top2[0];
+        if (bi2 >= 0 && top2[0] >= 0.55f && top2[0] - top2[1] >= MARGIN
+                && top2[0] >= top[0] + 0.04f) {
+            r.name = names[bi2];
+            r.score = top2[0];
+            r.second = top2[1];
+            r.bySeg = true;
+        }
         return r;
     }
 
@@ -714,6 +743,65 @@ public class SwordBook {
     private static String kindOf(String name) {
         if (name == null) return null;
         return KIND.get(name);
+    }
+
+    /** 把一张 160x32 的灰度块按字数 k 横切成 k 段，每段各自归一化 */
+    private static float[][] cuts(float[] raw, int k) {
+        if (k < 1 || k > 8) return null;
+        int w = TW / k;
+        if (w < 8) return null;
+        float[][] out = new float[k][];
+        for (int i = 0; i < k; i++) {
+            int x0 = i * w, x1 = (i == k - 1) ? TW : x0 + w;
+            int ww = x1 - x0;
+            float[] v = new float[ww * TH];
+            for (int y = 0; y < TH; y++) {
+                for (int x = x0; x < x1; x++) v[y * ww + (x - x0)] = raw[y * TW + x];
+            }
+            float[] u = unit(v);
+            if (u == null) return null;
+            out[i] = u;
+        }
+        return out;
+    }
+
+    /**
+     逐字比对：把这一行按字数 k 切段，跟模板同样切段后逐段算相似度取平均。
+     整串比是「一个字歪整串废」，逐字比只废那一个字，剩下的还能救回来。
+     */
+    private static int matchSeg(float[] raw, int k, float[] out) {
+        if (segVec == null || k < 1 || k > 8) return -1;
+        float[][] qs = cuts(raw, k);
+        if (qs == null) return -1;
+        int m = names.length;
+        float[] bestPer = new float[m];
+        java.util.Arrays.fill(bestPer, -9f);
+        for (int i = 0; i < vec.length && i < segVec.length; i++) {
+            if (segK == null || segK[i] != k || segVec[i] == null) continue;
+            float sum = 0;
+            float[][] ts = segVec[i];
+            for (int j = 0; j < k; j++) {
+                float[] t = ts[j], q = qs[j];
+                if (t == null || t.length != q.length) { sum = -9f; break; }
+                float dot = 0;
+                for (int z = 0; z < t.length; z++) dot += t[z] * q[z];
+                sum += dot;
+            }
+            if (sum < -8f) continue;
+            float sc = sum / k;
+            int ni = nameIndex(i);
+            if (sc > bestPer[ni]) bestPer[ni] = sc;
+        }
+        int bi = 0;
+        float b1 = -9f, b2 = -9f;
+        for (int i = 0; i < m; i++) {
+            float v = bestPer[i];
+            if (v > b1) { b2 = b1; b1 = v; bi = i; }
+            else if (v > b2) { b2 = v; }
+        }
+        out[0] = b1;
+        out[1] = b2;
+        return b1 > -8f ? bi : -1;
     }
 
     /** 跟全部模板比一遍，按名字归并后返回最高分的名字下标，out[0]=最高分 out[1]=次高（不同名字） */
