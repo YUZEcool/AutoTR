@@ -493,31 +493,34 @@ public class EnshuPilot {
 
     /** 点「演練開始!!」红钮：确认是红的才点，点完页面必须真的换页 */
     private static boolean startDrill(Pilot.Cb cb) {
-        String page = pageName();
-        if (!"部隊選択".equals(page)) {
-            VdService.detail("  ↳ 现在不是「部隊選択」页（" + page + "）→ 不点开始，停手存图");
-            saveShot("演练开始前页不对");
-            return false;
+        sleep(1500);                 /* 换队长是拖拽，刚拖完立刻点容易点空，先停一下 */
+        for (int i = 1; i <= 3 && Pilot.running; i++) {
+            String page = pageName();
+            if (!"部隊選択".equals(page)) {
+                VdService.detail("  ↳ 现在不是「部隊選択」页（" + page + "）→ 不点开始，停手存图");
+                saveShot("演练开始前页不对");
+                return false;
+            }
+            Bitmap f = norm(CORE.snapshot());
+            if (f == null) { sleep(500); continue; }
+            int c = at(f, RED_X, RED_Y);
+            f.recycle();
+            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+            if (!(r > 140 && g < 90 && b < 90)) {
+                VdService.detail("  ↳ 「演練開始!!」不是红底（" + hex(c) + "）→ 不点，存图停手");
+                saveShot("演练开始按钮不红");
+                return false;
+            }
+            tap(RED_X, RED_Y);
+            VdService.detail("  ↳ 第 " + i + " 次点「演練開始!!」(" + RED_X + "," + RED_Y + ")");
+            String p = waitPage(5000, "会話", "戦闘結果", "相手選択");
+            VdService.detail("  ↳ 点后页面：" + p);
+            if (!"部隊選択".equals(p)) return true;         /* 已经开出去了 */
+            /* 还停在部隊選択页：多半是这一下点空了（跟选行那次一样），再点一次。
+               只在确认仍是部隊選択页时才补点，所以不会开成两场。 */
         }
-        Bitmap f = norm(CORE.snapshot());
-        if (f == null) return false;
-        int c = at(f, RED_X, RED_Y);
-        f.recycle();
-        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-        if (!(r > 140 && g < 90 && b < 90)) {
-            VdService.detail("  ↳ 「演練開始!!」不是红底（" + hex(c) + "）→ 不点，存图停手");
-            saveShot("演练开始按钮不红");
-            return false;
-        }
-        tap(RED_X, RED_Y);
-        VdService.detail("  ↳ 点「演練開始!!」(" + RED_X + "," + RED_Y + ")，只点这一下");
-        String p = waitPage(8000, "会話", "戦闘結果", "相手選択");
-        VdService.detail("  ↳ 点后页面：" + p);
-        if ("部隊選択".equals(p)) {
-            saveShot("演练开始没反应");
-            return false;
-        }
-        return true;
+        saveShot("演练开始没反应");
+        return false;
     }
 
     /**
