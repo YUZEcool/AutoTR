@@ -288,7 +288,46 @@ public class SwordScan {
      * 站到「刀劍男士一覽」上：已经在一览就不动；不在就先点右侧「目録」退回本丸，
      * 再点左侧竖排的「刀劍男士」进去。和其他模块的入口是同一套。
      */
+    /**
+     * 点「刀劍男士」那颗按钮。游戏在不同页面里这颗按钮长得不一样
+     * （本丸是左上那块斜标签，組織図页是左侧竖排），而且游戏画面在虚拟屏里会整体上下浮动几十像素，
+     * 写死坐标就会一会儿点到这颗、一会儿点到旁边「組織図」。所以先用模板找到它再点中心。
+     */
+    private static boolean tapTagByTpl(Context c, VdCore core, List<Matcher.Tpl> tpls) {
+        if (tpls == null || tpls.isEmpty()) return false;
+        Bitmap f = Ledger.grab(core);
+        if (f == null) return false;
+        Matcher.Hit best = null;
+        try {
+            List<Matcher.Hit> hits = Matcher.allIn(f, tpls, 2, 0.0, 0.04, 0.42, 0.62);
+            for (Matcher.Hit h : hits) if (h.score >= 0.78 && (best == null || h.score > best.score)) best = h;
+        } catch (Throwable e) {
+            log("模板匹配出错 " + e);
+        }
+        int bw = f.getWidth();
+        f.recycle();
+        if (best == null) return false;
+        int cx = best.x + best.tw / 2, cy = best.y + best.th / 2;
+        log("模板认出「" + best.name + "」分 " + String.format(java.util.Locale.US, "%.2f", best.score)
+                + " → 点它中心 (" + cx + "," + cy + ")");
+        core.tapAt(cx, cy);
+        return true;
+    }
+
+    private static void tapTag(Context c, VdCore core, List<Matcher.Tpl> tpls) {
+        if (!tapTagByTpl(c, core, tpls)) {
+            log("模板没找到那颗按钮 → 退回固定坐标 (" + P_SWORD[0] + "," + P_SWORD[1] + ")");
+            tapP(core, P_SWORD);
+        }
+    }
+
     private static boolean gotoList(Context c, VdCore core) {
+        java.util.List<Matcher.Tpl> tagTpls = new java.util.ArrayList<>();
+        try {
+            for (Matcher.Tpl t : Matcher.loadAll(c, null)) if (t.name.startsWith("刀剑男士")) tagTpls.add(t);
+        } catch (Throwable e) {
+            log("载入「刀劍男士」模板失败 " + e);
+        }
         /* ① 已经在一览：不跳转，直接读 */
         if (inList(c, core)) { log("入口①：已站在一览页，直接开始读"); return true; }
 
@@ -297,10 +336,10 @@ public class SwordScan {
               （在本丸点目録会打开面板，反而把左边那排按钮盖住） */
         if (home) {
             log("入口②：不在一览、当前在本丸 → 点左侧「刀劍男士」");
-            tapP(core, P_SWORD);
+            tapTag(c, core, tagTpls);
             if (waitList(c, core, 8000)) { log("入口②：进到一览了"); return true; }
             log("入口②：等 8 秒还没进到一览，再点一次");
-            tapP(core, P_SWORD);
+            tapTag(c, core, tagTpls);
             if (waitList(c, core, 8000)) { log("入口②：第二次进去了"); return true; }
             log("入口②：本丸这条路没走通，降到入口③兜底");
         } else {
@@ -321,7 +360,7 @@ public class SwordScan {
         }
         if (back) {
             log("入口③：已回到本丸 → 点左侧「刀劍男士」（一览要加载，最长等 10 秒）");
-            tapP(core, P_SWORD);
+            tapTag(c, core, tagTpls);
             if (waitList(c, core, 10000)) { log("入口③：进到一览了"); return true; }
             Bitmap after = Ledger.grab(core);
             if (after != null) {
@@ -329,7 +368,7 @@ public class SwordScan {
                 after.recycle();
                 log("入口③：等 10 秒还没进到一览，画面已存 sword_after_tag.png，再点一次");
             }
-            tapP(core, P_SWORD);
+            tapTag(c, core, tagTpls);
             if (waitList(c, core, 10000)) { log("入口③：第二次进去了"); return true; }
         } else {
             log("入口③：没能归位到本丸（游戏可能不在前台）");
