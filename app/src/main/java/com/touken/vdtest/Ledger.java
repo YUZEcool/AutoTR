@@ -1355,14 +1355,14 @@ public class Ledger {
         String nm = (K_TS_SUP.equals(tsKey) ? "sup" : "card") + "_" + idx + ".jpg";
         try {
             Context ctx = act;
-            File dir = ctx.getExternalFilesDir(null);
-            if (dir == null) dir = ctx.getFilesDir();
-            File tmp = new File(dir, nm);
+            File tmp = core.tmpFile(nm);
             FileOutputStream fo = new FileOutputStream(tmp);
             b.compress(Bitmap.CompressFormat.JPEG, 70, fo);
             fo.flush();
             fo.close();
-            log("· 存图 " + nm + "：" + core.publish(tmp, "ledger", nm));
+            String where = core.publish(tmp, "ledger", nm);
+            try { tmp.delete(); } catch (Throwable ignored) {}   /* 正式那份已在 AutoTR/ledger/，中间这份不留 */
+            log("· 存图 " + nm + "：" + where);
         } catch (Throwable t) {
             log("· 存图失败 " + nm + "：" + t);
         }

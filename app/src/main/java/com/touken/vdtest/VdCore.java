@@ -604,9 +604,7 @@ public class VdCore {
             }
             out = out.copy(Bitmap.Config.ARGB_8888, false);
 
-            File dir = act.getExternalFilesDir(null);
-            if (dir == null) dir = act.getFilesDir();
-            File f = new File(dir, name);
+            File f = tmpFile(name);
             FileOutputStream fo = new FileOutputStream(f);
             out.compress(Bitmap.CompressFormat.PNG, 100, fo);
             fo.close();
@@ -680,6 +678,9 @@ public class VdCore {
                     + "rm -rf \"$D/log\"/* \"$D/shot\"/* 2>/dev/null; "
                     + (keepMaps ? "" : "find \"$D\" -mindepth 1 -maxdepth 1 ! -name '.nomedia' -exec rm -rf {} + 2>/dev/null; "
                         + "mkdir -p \"$D\" \"$D/log\" \"$D/shot\"; touch \"$D/.nomedia\"; ")
+                    + (keepMaps ? "" : ("TMP='" + tmpLegacyDir() + "'; "
+                        + "if [ -n \"$TMP\" ] && [ -d \"$TMP\" ]; then "
+                        + "rm -f \"$TMP\"/*.png \"$TMP\"/*.jpg \"$TMP\"/*.jpeg 2>/dev/null; fi; "))
                     + "left=$(ls -1A \"$D\" 2>/dev/null | tr '\\n' '|'); "
                     + "echo \"CLEANED:$n:$m:$sz:$left\"";
             String r = sh(cmd);
@@ -705,6 +706,14 @@ public class VdCore {
         }
     }
 
+    /** 旧版把中间帧丢在 App 外部私有目录里，这里给清理和统计用（没有就返回空串） */
+    private String tmpLegacyDir() {
+        try {
+            File d = (act == null) ? null : act.getExternalFilesDir(null);
+            return d == null ? "" : d.getAbsolutePath();
+        } catch (Throwable t) { return ""; }
+    }
+
     /** 设置页显示用：缓存目录下所有文件（.nomedia 那个标记不算）有几个、几张贴图、共多大 */
     public String cacheStat() {
         if (!shizukuReady()) return "Shizuku 未连接";
@@ -713,7 +722,9 @@ public class VdCore {
                     + "n=$(find \"$D\" -type f ! -name '.nomedia' 2>/dev/null | wc -l); "
                     + "m=$(find \"$D\" -type f -name '*.png' 2>/dev/null | wc -l); "
                     + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
-                    + "echo \"STAT:$n:$m:$sz\"";
+                    + "T='" + tmpLegacyDir() + "'; "
+                    + "ez=0; if [ -n \"$T\" ] && [ -d \"$T\" ]; then ez=$(du -sk \"$T\" 2>/dev/null | awk '{print $1+0}'); fi; "
+                    + "echo \"STAT:$n:$m:$sz:$ez\"";
             String r = sh(cmd);
             if (r == null) return "读取失败";
             int i = r.indexOf("STAT:");
@@ -722,8 +733,11 @@ public class VdCore {
             int n = parseInt(v.length > 0 ? v[0] : "0");
             int m = parseInt(v.length > 1 ? v[1] : "0");
             int kb = parseInt(v.length > 2 ? v[2] : "0");
-            String sz = kb >= 1024 ? String.format(java.util.Locale.US, "%.1f MB", kb / 1024f) : (kb + " KB");
-            return "文件 " + n + " 个 · 截图 " + m + " 张 · " + sz;
+            int extra = parseInt(v.length > 3 ? v[3] : "0");
+            int total = kb + extra;
+            String sz = total >= 1024 ? String.format(java.util.Locale.US, "%.1f MB", total / 1024f) : (total + " KB");
+            String more = extra > 0 ? " · 另有旧版中间图 " + extra + " KB（清除时一起清）" : "";
+            return "文件 " + n + " 个 · 截图 " + m + " 张 · " + sz + more;
         } catch (Throwable t) {
             return "读取失败：" + t;
         }
@@ -731,6 +745,18 @@ public class VdCore {
 
     private static int parseInt(String s) {
         try { return Integer.parseInt(s.trim()); } catch (Throwable t) { return 0; }
+    }
+
+    /**
+     * 中间帧一律写系统缓存目录（App 自己的 cache/）：
+     * 系统能自动回收，手机里「清除缓存」也能清掉，不再堆在 Android/data/.../files/ 里越积越大。
+     */
+    public File tmpFile(String name) {
+        File dir = (act == null) ? null : act.getCacheDir();
+        if (dir == null && act != null) dir = act.getFilesDir();
+        if (dir == null) dir = new File("/data/local/tmp");
+        if (!dir.exists()) dir.mkdirs();
+        return new File(dir, name);
     }
 
     /** 把 App 私有目录里的文件复制到缓存目录（OUT_DIR）或它的子目录，用 shell 身份写 */
@@ -912,9 +938,7 @@ public class VdCore {
         if (displayId < 0 || act == null) return snapshot();
         File f = null;
         try {
-            File dir = act.getExternalFilesDir(null);
-            if (dir == null) dir = act.getFilesDir();
-            f = new File(dir, "cap_now.png");
+            f = tmpFile("cap_now.png");
             String r = sh("screencap -d " + displayId + " " + f.getAbsolutePath());
             if (!r.startsWith("[0]") || !f.exists() || f.length() < 1024) return snapshot();
             Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
@@ -959,15 +983,15 @@ public class VdCore {
     public String saveFrame(Bitmap b, String name) {
         if (b == null) return "没有帧";
         try {
-            File appDir = act.getExternalFilesDir(null);
-            if (appDir == null) appDir = act.getFilesDir();
             /* 尺寸不缩放，保持原生 2772×1280；只用 JPEG 压小体积，方便手机上发出去 */
             String ascii = shotName(name);            /* 纯英文文件名，中文名有些地方传不上去 */
-            File tmp = new File(appDir, ascii);
+            File tmp = tmpFile(ascii);
             FileOutputStream fo = new FileOutputStream(tmp);
             b.compress(Bitmap.CompressFormat.JPEG, 90, fo);
             fo.close();
             String where = publish(tmp, SUB_SHOT, ascii);
+            /* 正式那份已经在 AutoTR/shot/ 里了，中间这份不删就会一直堆在应用数据里 */
+            try { tmp.delete(); } catch (Throwable ignored) {}
             long kb = tmp.length() / 1024;
             return "已存图 " + ascii + "（" + kb + " KB）→ " + where;
         } catch (Throwable t) {
