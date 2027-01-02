@@ -592,9 +592,14 @@ public class SwordScan {
             java.io.File dir = new java.io.File(seqDir);
             if (!dir.exists()) dir.mkdirs();
             java.io.File out = new java.io.File(dir, String.format("%03d.jpg", s));
+            /* 缩到六成再压：一张约 100KB，一整轮 90 屏也就 10MB 上下，
+               行位置和刀名还看得清，够核对了 */
+            Bitmap small = Bitmap.createScaledBitmap(f,
+                    Math.max(1, f.getWidth() * 6 / 10), Math.max(1, f.getHeight() * 6 / 10), true);
             try (java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
-                f.compress(Bitmap.CompressFormat.JPEG, 72, fo);
+                small.compress(Bitmap.CompressFormat.JPEG, 70, fo);
             }
+            if (small != f) small.recycle();
         } catch (Throwable e) { log("存逐屏图失败 " + e); }
     }
 
