@@ -413,6 +413,28 @@ public class SwordScan {
      * 行号跳号就是中间漏了行 —— 立刻能发现，往回滑一小段补读，不会少认。
      * 第一次读到的字段是「—」、第二次读到了，两边互补，顺带把「—」也减少一批。
      */
+    /* 数值越界的项一律作废，不让它冒充读数 */
+    private static void sanitize(SwordBook.Row r) {
+        if (r.hpMax < 1 || r.hpMax > 250) { r.hpMax = -1; r.hp = -1; }
+        if (r.hp < 0 || (r.hpMax > 0 && r.hp > r.hpMax)) { r.hp = -1; }
+        if (r.ki < 0 || r.ki > 100) r.ki = -1;
+        if (r.kiMax != -1 && (r.kiMax < 1 || r.kiMax > 100)) r.ki = r.kiMax = -1;
+        if (r.lv < 1 || r.lv > 199) r.lv = -1;
+        if (r.rp < 0 || r.rp > 10) r.rp = -1;
+        for (int i = 0; i < 8; i++) if (r.v[i] < 0 || r.v[i] > 200) r.v[i] = -1;
+    }
+
+    /* 这一段到底是不是一行真的刀：没认出名字的，必须数值站得住才算，
+       否则就是从滚动中/空白处/边框上切下来的碎片 —— 它们正是"未识别"那些条目和多数重复的来源。 */
+    private static boolean looksReal(SwordBook.Row r) {
+        if (r.name != null) return true;
+        if (r.hpMax < 10 || r.hp < 0 || r.hp > r.hpMax) return false;
+        if (r.lv < 1 || r.lv > 199) return false;
+        int ok = 0;
+        for (int i = 0; i < 8; i++) if (r.v[i] >= 10 && r.v[i] <= 200) ok++;
+        return ok >= 5;
+    }
+
     /* 一行的身份 = 内容指纹（刀名 + 已读到的数值）。绝对行号那套一旦位移判错，
        同一行就被当成新的一行"另存到末尾"，多认就是这么来的。
        改成按内容去重：同一把刀第二次出现只补空字段，不再往列表里加。 */
@@ -484,6 +506,21 @@ public class SwordScan {
                     rows = again;
                 }
             }
+            /* 先清洗，再把不像真行的段丢掉 */
+            int junk = 0;
+            List<SwordBook.Row> kept = new java.util.ArrayList<>();
+            for (SwordBook.Row r : rows) {
+                sanitize(r);
+                if (looksReal(r)) kept.add(r); else junk++;
+            }
+            if (junk > 0) log("第 " + s + " 屏丢掉 " + junk + " 段不像真行的碎片");
+            if (kept.isEmpty()) {
+                if (++stuckNew >= 2) { log("第 " + s + " 屏起连着 " + stuckNew + " 屏没有有效行 → 到底，共 " + all.size() + " 把"); break; }
+                swipePage(core);
+                sleep(400);
+                continue;
+            }
+            rows = kept;
             int n = rows.size();
             float pNow = SwordBook.lastScrollP;
 
