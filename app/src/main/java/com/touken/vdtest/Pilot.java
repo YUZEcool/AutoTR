@@ -722,6 +722,8 @@ public class Pilot {
     /** 这一页有没有执行器。现在只有 1=部队出阵；其余页等各自的流程接上后再返回 true */
     private static boolean hasRunner(int pageIdx) {
         if (pageIdx == 1) return true;
+        /* 战场演练：独立模块 EnshuPilot（目録→演練→选对手→部隊選択→演練開始→回表→下一场） */
+        if (pageIdx == 3) return true;
         /* 限时活动：本版只接了「催物連隊戦」这一个活动（独立模块 EventPilot），其余活动还是占位 */
         if (pageIdx == 2) return EV_ON;
         /* 报酬领取：任務一覧里按四个页签点「一括受取」 */
@@ -751,7 +753,13 @@ public class Pilot {
                 + "（站在本丸就能做完，出陣不用先跑）=====");
         if (pos > 0) VdService.TASK_NOW = pos;
         PLAN_POS++;                      /* 这一项做完，指针移到下一项；跑不通也不卡在这一项上无限重试 */
-        if (due == 5) {
+        if (due == 3) {
+            try {
+                EnshuPilot.run(core, ctx, tpls, cb);
+            } catch (Throwable t) {
+                dt(cb, "战场演练模块出错：" + t);
+            }
+        } else if (due == 5) {
             rwDoneRound = true;
             rewardClaim(core, cb);
         } else if (due == 2) {

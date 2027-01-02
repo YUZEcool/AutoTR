@@ -1,0 +1,453 @@
+package com.touken.vdtest;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 战场演练（演練）独立模块。
+ *
+ * 流程（一把 = 一场）：
+ *   本丸 → 右上目録 → 目録里「演練」→ 演練相手表選択 → 点第一个还能申込的对手
+ *   → 演練相手情報 → 部隊選択 → （按参数切部队 / 换队长）→ 演練開始!!
+ *   → 战斗（演習不打伤，只推演出）→ 戦闘結果 → 回演練相手表選択 → 下一场
+ *
+ * 与别的模块的边界：参数键 ens_*、卡片键 ens、坐标与判定全部本模块私有；
+ * 只共享底座（VdCore 建屏注入、Matcher 模板、VdService 卡片/通知、Fatigue 读気力）。
+ */
+public class EnshuPilot {
+
+    static final String K_TEAM = "ens_team", K_CNT = "ens_cnt",
+            K_CHG = "ens_chg_cap", K_EVERY = "ens_chg_every";
+    static final String CARD = "ens";
+
+    static int TEAM = 0;        /* 0..4 */
+    static int CNT = 3;         /* 打几场 1..5 */
+    static int EVERY = 1;       /* 每刷几次演练换一次 1..5 */
+    static boolean CHG_ON = true;
+
+    private static VdCore CORE;
+    private static List<Matcher.Tpl> TPLS = new ArrayList<>();
+    private static List<Matcher.Tpl> RESULT_TPL = new ArrayList<>();   /* 戦闘結果 */
+    private static List<Matcher.Tpl> CONV_TPL = new ArrayList<>();     /* 会話 */
+    private static int DONE = 0;                                       /* 已经打完几场，换队长按它算 */
+
+    /* ===== 坐标（2772x1280 真机实测） ===== */
+    private static final int MENU_X = 2676, MENU_Y = 38;               /* 本丸右上「目録」 */
+    private static final int ENSHU_MENU_X = 640, ENSHU_MENU_Y = 706;    /* 目録里「演練」红字中心 */
+    private static final int[] TAB_X = {532, 756, 972, 1188, 1404};     /* 部隊選択五个页签 */
+    private static final int TAB_Y = 166;
+    private static final int RED_X = 2382, RED_Y = 1114;                /* 相手情報「部隊選択」/ 部隊選択「演練開始!!」 */
+    private static final int APPLY_X = 2432;                            /* 相手表選択每行右边「申込」黑框 */
+    private static final int[] ROW_Y = {321, 516, 714, 909, 1104};
+    private static final int BACK_X = 250, BACK_Y = 55;                 /* 左上「戻る」 */
+
+    private static final int S = 4;
+    private static final double TH = 0.62;
+    private static final long WAIT_MS = 90_000;                          /* 一场最多等多久回到相手表選択 */
+
+    public static void run(VdCore core, Context ctx, List<Matcher.Tpl> tpls, Pilot.Cb cb) {
+        CORE = core;
+        TPLS = tpls;
+        RESULT_TPL.clear();
+        CONV_TPL.clear();
+        for (Matcher.Tpl t : tpls) {
+            if ("戦闘結果".equals(t.name)) RESULT_TPL.add(t);
+            if ("会話".equals(t.name)) CONV_TPL.add(t);
+        }
+        readParams(ctx);
+
+        VdService.cardOpen(CARD, "战场演练 · 准备出击");
+        VdService.cardLine(CARD, "部队 第 " + (TEAM + 1) + " 队 · 打 " + CNT + " 场");
+        VdService.cardLine(CARD, "自动更换队长 " + (CHG_ON ? "开（每 " + EVERY + " 次演练换一次）" : "关"));
+        VdService.notifySub("战场演练 · 准备出击");
+        VdService.detail("战场演练开始：部队 第 " + (TEAM + 1) + " 队｜打 " + CNT + " 场｜换队长 "
+                + (CHG_ON ? "开（每 " + EVERY + " 次换）" : "关"));
+
+        int done = 0;
+        DONE = 0;
+        String end = null;
+        try {
+            while (Pilot.running && done < CNT) {
+                int round = done + 1;
+                VdService.cardReopen(CARD, "第 " + round + "/" + CNT + " 场 · 选对手");
+                VdService.detail("===== 战场演练 第 " + round + "/" + CNT + " 场 =====");
+
+                if (!gotoOpponentList(cb)) {
+                    end = "回不到「演練相手表選択」（已存图）";
+                    break;
+                }
+                int row = pickOpponent(cb);
+                if (row < 0) {
+                    end = "五个对手都已经打过（找不到还能申込的）→ 停手";
+                    break;
+                }
+                VdService.detail("  ↳ 选对手：第 " + (row + 1) + " 行（从上往下第一个还能申込的）");
+                tap(APPLY_X, ROW_Y[row]);
+                sleep(1200);
+
+                if (!toTeamPage(cb)) {
+                    end = "点了「申込」没进「演練相手情報 / 部隊選択」（已存图）";
+                    break;
+                }
+                ensureTeam(cb);
+                maybeChangeLeader(cb);
+
+                if (!startDrill(cb)) {
+                    end = "「演練開始!!」点不动或页面认不出（已存图）";
+                    break;
+                }
+                if (!waitBackToList(cb)) {
+                    if (!Pilot.running) break;
+                    end = "这一场打完没回到相手表選択（等 " + (WAIT_MS / 1000) + " 秒超时，已存图）";
+                    break;
+                }
+                done++;
+                DONE = done;
+                VdService.cardDone(CARD, "第 " + done + "/" + CNT + " 场完成");
+                VdService.detail("===== 第 " + done + " 场完成 =====");
+                VdService.notifySub("战场演练 · 第 " + done + "/" + CNT + " 场完成");
+                if (done < CNT) sleep(600);
+            }
+        } catch (Throwable t) {
+            VdService.detail("战场演练出错：" + t);
+        } finally {
+            String head;
+            if (end != null) head = "已停止：" + end;
+            else if (done >= CNT) head = "已完成：打满 " + CNT + " 场";
+            else head = "你点了停止";
+            VdService.cardDone(CARD, head + " · 完成 " + done + " 场");
+            VdService.notifySub("战场演练 " + head);
+            VdService.detail("战场演练结束：" + head + "（完成 " + done + " 场）");
+        }
+    }
+
+    /* ================= 各阶段 ================= */
+
+    /** 把画面弄到「演練相手表選択」 */
+    private static boolean gotoOpponentList(Pilot.Cb cb) {
+        for (int i = 0; i < 10 && Pilot.running; i++) {
+            String p = pageName();
+            VdService.detail("  ↳ 当前页面：" + p);
+            if ("相手選択".equals(p)) return true;
+            if ("本丸".equals(p)) { tap(MENU_X, MENU_Y); sleep(800); continue; }
+            if ("目録".equals(p)) { tap(ENSHU_MENU_X, ENSHU_MENU_Y); sleep(1000); continue; }
+            if ("相手情報".equals(p) || "部隊選択".equals(p)) { tap(BACK_X, BACK_Y); sleep(900); continue; }
+            if ("戦闘結果".equals(p) || "会話".equals(p)) { tapBottom(); sleep(900); continue; }
+            /* 未知页：只推一下演出，不猜按钮 */
+            tapBottom();
+            sleep(900);
+        }
+        saveShot("回不到相手表選択");
+        return false;
+    }
+
+    /** 选对手：从上往下第一个「申込」黑框还在的行；全没了返回 -1 */
+    private static int pickOpponent(Pilot.Cb cb) {
+        Bitmap f = norm(CORE.snapshot());
+        if (f == null) return -1;
+        int hit = -1;
+        for (int i = 0; i < ROW_Y.length; i++) {
+            int c = at(f, APPLY_X, ROW_Y[i]);
+            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+            VdService.detail("  ↳ 第 " + (i + 1) + " 行申込按钮颜色 " + hex(c));
+            if (r < 80 && g < 80 && b < 80) { hit = i; break; }
+        }
+        f.recycle();
+        return hit;
+    }
+
+    /** 相手情報 → 点红色「部隊選択」，确认真的到了部隊選択页 */
+    private static boolean toTeamPage(Pilot.Cb cb) {
+        for (int i = 0; i < 4 && Pilot.running; i++) {
+            String p = pageName();
+            VdService.detail("  ↳ 点部隊選択前页面：" + p);
+            if ("部隊選択".equals(p)) return true;
+            if (!"相手情報".equals(p)) {
+                /* 已经在别的页（相手表選択 / 戦闘結果 过场）：再等一等，不乱点 */
+                sleep(800);
+                continue;
+            }
+            tap(RED_X, RED_Y);
+            VdService.detail("  ↳ 点「部隊選択」(" + RED_X + "," + RED_Y + ")");
+            sleep(1000);
+        }
+        String p = pageName();
+        if ("部隊選択".equals(p)) return true;
+        saveShot("没到部队页");
+        return false;
+    }
+
+    /** 部隊選択页：页签不是参数那一队就点过去 */
+    private static void ensureTeam(Pilot.Cb cb) {
+        int sel = selectedTab();
+        if (sel < 0) {
+            VdService.detail("  ↳ 部队核对：看不准当前选中哪一队 → 不乱点页签");
+            return;
+        }
+        if (sel == TEAM) {
+            VdService.detail("  ↳ 部队核对：当前就是第 " + (sel + 1) + " 队");
+            return;
+        }
+        tap(TAB_X[TEAM], TAB_Y);
+        VdService.detail("  ↳ 部队核对：当前第 " + (sel + 1) + " 队 → 点第 " + (TEAM + 1)
+                + " 队页签 (" + TAB_X[TEAM] + "," + TAB_Y + ")");
+        sleep(800);
+        int after = selectedTab();
+        VdService.detail("  ↳ 部队核对结果：" + (after == TEAM ? "已切到第 " + (TEAM + 1) + " 队"
+                : "还是第 " + (after < 0 ? "看不准" : String.valueOf(after + 1)) + " 队"));
+    }
+
+    /** 五个页签取色：选中态灰、未选中红；返回选中下标，看不准返回 -1 */
+    private static int selectedTab() {
+        Bitmap f = norm(CORE.snapshot());
+        if (f == null) return -1;
+        int sel = -1, red = 0;
+        for (int i = 0; i < TAB_X.length; i++) {
+            int c = at(f, TAB_X[i], TAB_Y);
+            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+            boolean grey = Math.abs(r - g) < 16 && Math.abs(g - b) < 20 && r > 160 && r < 225;
+            boolean isRed = r > 140 && g < 80 && b < 80;
+            if (grey) sel = i;
+            if (isRed) red++;
+        }
+        f.recycle();
+        if (red < 3) return -1;
+        return sel;
+    }
+
+    /**
+     * 自动更换队长：参数开着才做；第 1 次必换，之后每 EVERY 次换一次。
+     * 口径同部队出阵：读六行気力，把気力最低（最累）的拖到队长位；读不出就跳过，绝不乱拖。
+     */
+    private static void maybeChangeLeader(Pilot.Cb cb) {
+        if (!CHG_ON) {
+            VdService.detail("  ↳ 换队长：开关关着 → 不换");
+            return;
+        }
+        int round = doneCount() + 1;
+        boolean due = (round == 1) || (EVERY > 0 && (round - 1) % EVERY == 0);
+        if (!due) {
+            VdService.detail("  ↳ 换队长：这次是第 " + round + " 次，按参数每 " + EVERY + " 次换一次 → 本次不换");
+            return;
+        }
+        sleep(400);
+        Bitmap b = norm(CORE.snapshot());
+        if (b == null) { VdService.detail("  ↳ 换队长：抓帧失败，跳过"); return; }
+        StringBuilder d = new StringBuilder();
+        int[] v = Fatigue.read(b, d, Fatigue.MODE_MAIN);
+        int unread = 0;
+        for (int x : v) if (x < 0) unread++;
+        if (unread > 4) {
+            StringBuilder d2 = new StringBuilder();
+            int[] v2 = Fatigue.read(b, d2, Fatigue.MODE_RADAR);
+            int un2 = 0;
+            for (int x : v2) if (x < 0) un2++;
+            if (un2 <= 4) { v = v2; VdService.detail("  ↳ 六行気力（雷达页几何）：" + Fatigue.show(v2)); }
+        } else {
+            VdService.detail("  ↳ 六行気力：" + Fatigue.show(v));
+        }
+        b.recycle();
+        if (v == null) return;
+        int best = -1, bv = Integer.MAX_VALUE;
+        for (int i = 0; i < v.length; i++) if (v[i] >= 0 && v[i] < bv) { bv = v[i]; best = i; }
+        if (best < 0) { VdService.detail("  ↳ 换队长：一把気力都没读出来 → 本次不换"); return; }
+        if (best == 0) { VdService.detail("  ↳ 换队长：気力最低的已经在队长位（" + bv + "），不用换"); return; }
+        int x = (int) Math.round(Fatigue.PORTRAIT_X * 2772.0);
+        int sy = (int) Math.round(Fatigue.ROW_Y[best] * 1280.0);
+        int dy = (int) Math.round(Fatigue.ROW_Y[0] * 1280.0);
+        VdService.detail("  ↳ 换队长：把第 " + (best + 1) + " 行（気力 " + bv + "）拖到队长位");
+        CORE.dragAt(X(x), Y(sy), X(x), Y(dy), 700, 12, 45);
+        sleep(1400);
+    }
+
+    private static int doneCount() { return DONE; }
+
+    /** 点「演練開始!!」红钮：确认是红的才点，点完页面必须真的换页 */
+    private static boolean startDrill(Pilot.Cb cb) {
+        for (int i = 0; i < 3 && Pilot.running; i++) {
+            Bitmap f = norm(CORE.snapshot());
+            if (f == null) { sleep(400); continue; }
+            int c = at(f, RED_X, RED_Y);
+            f.recycle();
+            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+            boolean red = r > 140 && g < 90 && b < 90;
+            if (!red) {
+                VdService.detail("  ↳ 「演練開始!!」不是红底（" + hex(c) + "）→ 不点，存图停手");
+                saveShot("演练开始按钮不红");
+                return false;
+            }
+            tap(RED_X, RED_Y);
+            VdService.detail("  ↳ 第 " + i + " 次点「演練開始!!」(" + RED_X + "," + RED_Y + ")");
+            sleep(1200);
+            String p = pageName();
+            VdService.detail("  ↳ 点后页面：" + p);
+            if (!"部隊選択".equals(p) && !"相手情報".equals(p)) return true;
+        }
+        saveShot("演练开始没反应");
+        return false;
+    }
+
+    /** 战斗段：推演出直到回到相手表選択（连续两次确认），超时算失败 */
+    private static boolean waitBackToList(Pilot.Cb cb) {
+        long t0 = System.currentTimeMillis();
+        long lastTap = 0;
+        long seenSince = 0;
+        boolean resultSeen = false;
+        while (Pilot.running && System.currentTimeMillis() - t0 < WAIT_MS) {
+            Bitmap f = norm(CORE.snapshot());
+            if (f == null) { sleep(300); continue; }
+            String p = pageOf(f);
+            if ("相手選択".equals(p)) {
+                f.recycle();
+                if (seenSince == 0) { seenSince = System.currentTimeMillis(); sleep(300); continue; }
+                if (System.currentTimeMillis() - seenSince >= 1200 && resultSeen) {
+                    VdService.detail("  ↳ 已回到相手表選択（连看两次）→ 这一场打完");
+                    return true;
+                }
+                if (System.currentTimeMillis() - seenSince >= 6000) {
+                    VdService.detail("  ↳ 相手表選択连续 6 秒 → 按收尾处理");
+                    return true;
+                }
+                sleep(300);
+                continue;
+            }
+            seenSince = 0;
+            if ("戦闘結果".equals(p)) resultSeen = true;
+            f.recycle();
+            if (System.currentTimeMillis() - lastTap > 900) {
+                lastTap = System.currentTimeMillis();
+                tapBottom();
+            }
+            sleep(200);
+        }
+        saveShot("演练战斗超时");
+        return false;
+    }
+
+    /* ================= 识别 ================= */
+
+    private static final int BASE_W = 2772, BASE_H = 1280;
+
+    private static Bitmap norm(Bitmap f) {
+        if (f == null) return null;
+        int w = f.getWidth(), h = f.getHeight();
+        if (w == BASE_W && h == BASE_H) return f;
+        try {
+            Bitmap o = Bitmap.createScaledBitmap(f, BASE_W, BASE_H, true);
+            if (o != null && o != f) { f.recycle(); return o; }
+        } catch (Throwable ignored) {}
+        return f;
+    }
+
+    private static String pageName() {
+        Bitmap f = norm(CORE.snapshot());
+        if (f == null) return "未知";
+        String p = pageOf(f);
+        f.recycle();
+        return p;
+    }
+
+    /** 页面判定：只看固定坐标的颜色，不看文字、不用模板（模板只用来认 戦闘結果/会話） */
+    private static String pageOf(Bitmap f) {
+        int w = f.getWidth(), h = f.getHeight();
+        if (w <= 0 || h <= 0) return "未知";
+        /* 本丸：右上「目録」绿块 */
+        if (isGreen(at(f, MENU_X, MENU_Y)) && isGreen(at(f, MENU_X - 60, MENU_Y))
+                && isGreen(at(f, MENU_X + 60, MENU_Y))) return "本丸";
+        /* 目録弹窗：顶部大面积米白 + 第三行「演練」红字 */
+        if (lum(at(f, 1000, 120)) > 225 && isRed(at(f, ENSHU_MENU_X, ENSHU_MENU_Y))) return "目録";
+        /* 相手表選択：右边「申込」黑框在（两行同时黑才算） */
+        if (isDark(at(f, APPLY_X, ROW_Y[0])) && isDark(at(f, APPLY_X, ROW_Y[1]))) return "相手選択";
+        /* 部队页 / 相手情報：右下红钮都在，用页签带区分 */
+        if (isRed(at(f, RED_X, RED_Y))) {
+            int redTabs = 0;
+            for (int x : TAB_X) if (isRed(at(f, x, TAB_Y))) redTabs++;
+            int greyTabs = 0;
+            for (int x : TAB_X) if (isGrey(at(f, x, TAB_Y))) greyTabs++;
+            if (redTabs + greyTabs >= 3) return "部隊選択";
+            return "相手情報";
+        }
+        /* 战斗结算 / 会话：这两页只靠模板（各自页面特征不明显） */
+        if (matchAny(f, RESULT_TPL)) return "戦闘結果";
+        if (matchAny(f, CONV_TPL)) return "会話";
+        return "未知";
+    }
+
+    private static boolean matchAny(Bitmap f, List<Matcher.Tpl> tpls) {
+        if (tpls.isEmpty()) return false;
+        try {
+            List<Matcher.Hit> hits = Matcher.all(f, tpls, S);
+            for (Matcher.Hit h : hits) if (h.score >= TH) return true;
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static int at(Bitmap f, int nx, int ny) {
+        int w = f.getWidth(), h = f.getHeight();
+        int x = (int) Math.round(nx * w / (double) BASE_W);
+        int y = (int) Math.round(ny * h / (double) BASE_H);
+        if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+        try { return f.getPixel(x, y); } catch (Throwable t) { return 0; }
+    }
+
+    private static int lum(int c) { return (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) / 3; }
+
+    private static boolean isRed(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return r > 140 && g < 90 && b < 90;
+    }
+
+    private static boolean isGreen(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return g > 110 && (g - b) > 50 && r < 190;
+    }
+
+    private static boolean isDark(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return r < 80 && g < 80 && b < 80;
+    }
+
+    private static boolean isGrey(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        return Math.abs(r - g) < 16 && Math.abs(g - b) < 20 && r > 160 && r < 225;
+    }
+
+    private static String hex(int c) { return String.format(Locale.US, "#%06X", c & 0xFFFFFF); }
+
+    /* ================= 工具 ================= */
+
+    private static int X(int nx) { return (int) Math.round(nx * CORE.curWidth() / (double) BASE_W); }
+
+    private static int Y(int ny) { return (int) Math.round(ny * CORE.curHeight() / (double) BASE_H); }
+
+    private static void tap(int nx, int ny) { CORE.tapAt(X(nx), Y(ny)); }
+
+    private static void tapBottom() { tap((int) (0.5 * BASE_W), (int) (0.93 * BASE_H)); }
+
+    private static void saveShot(String why) {
+        try {
+            Bitmap f = CORE.snapshot();
+            if (f == null) return;
+            String nm = "enshu_" + new SimpleDateFormat("MMdd_HHmmss", Locale.US).format(new Date()) + ".jpg";
+            VdService.detail("  ↳ 已存图：" + CORE.saveFrame(f, why));
+        } catch (Throwable ignored) {}
+    }
+
+    private static void sleep(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException ignored) {}
+    }
+
+    private static void readParams(Context ctx) {
+        android.content.SharedPreferences sp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
+        TEAM = Math.max(0, Math.min(4, Pilot.gi(sp, K_TEAM, 0)));
+        CNT = Math.max(1, Math.min(5, Pilot.gi(sp, K_CNT, 3)));
+        CHG_ON = Pilot.gb(sp, K_CHG, true);
+        EVERY = Math.max(1, Math.min(5, Pilot.gi(sp, K_EVERY, 1)));
+    }
+}
