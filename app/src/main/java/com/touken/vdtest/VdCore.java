@@ -669,6 +669,11 @@ public class VdCore {
      */
     public String cleanOutput(boolean keepMaps) {
         if (!shizukuReady()) return "自动清理跳过：Shizuku 未授权";
+        /* 手动清除时把后台日志也清掉：日志写在 App 内部目录里（读图/注入明细），不清就永远占着 */
+        if (!keepMaps && act != null) {
+            try { new java.io.FileOutputStream(new File(act.getFilesDir(), "运行日志.txt")).close(); }
+            catch (Throwable ignored) {}
+        }
         try {
             String cmd = "D='" + OUT_DIR + "'; "
                     + "mkdir -p \"$D/log\" \"$D/shot\"; "
@@ -680,7 +685,7 @@ public class VdCore {
                         + "mkdir -p \"$D\" \"$D/log\" \"$D/shot\"; touch \"$D/.nomedia\"; ")
                     + (keepMaps ? "" : ("TMP='" + tmpLegacyDir() + "'; "
                         + "if [ -n \"$TMP\" ] && [ -d \"$TMP\" ]; then "
-                        + "rm -f \"$TMP\"/*.png \"$TMP\"/*.jpg \"$TMP\"/*.jpeg 2>/dev/null; fi; "))
+                        + "rm -rf \"$TMP\"/* 2>/dev/null; fi; "))
                     + "left=$(ls -1A \"$D\" 2>/dev/null | tr '\\n' '|'); "
                     + "echo \"CLEANED:$n:$m:$sz:$left\"";
             String r = sh(cmd);

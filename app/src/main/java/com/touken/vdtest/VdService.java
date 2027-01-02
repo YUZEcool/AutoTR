@@ -175,9 +175,10 @@ public class VdService extends Service {
             log("唤醒锁失败：" + t);
         }
 
-        /* 每次启动清空旧日志，避免越攒越大 */
+        /* 每次启动清空旧日志：外部目录那份（旧版遗留）+ 内部目录这份（本版）都清，避免越攒越大 */
+        dropLegacyLog();
         try {
-            java.io.File lf = new java.io.File(getExternalFilesDir(null), "运行日志.txt");
+            java.io.File lf = new java.io.File(getFilesDir(), "运行日志.txt");
             if (lf.exists()) lf.delete();
             ALL.setLength(0);
         } catch (Throwable ignored) {}
@@ -481,6 +482,14 @@ public class VdService extends Service {
 
     public void log(String s) { logTo(s, true); }
 
+    /* 后台日志上限：超过 4 MB 就把最老的截掉只留最近 2 MB，绝不让它无限长。
+       以前是按行往 Android/data/.../files/运行日志.txt 一直追加、从不回收，
+       挂久了就几百 MB 且「清除缓存」清不到（系统把它算应用数据）。 */
+    private static final long LOG_CAP = 4L * 1024 * 1024;
+    private static final long LOG_KEEP = 2L * 1024 * 1024;
+    private static final long LOG_PUB_MS = 5000;   /* 往缓存目录同步一份，最多 5 秒一次 */
+    private long logPubAt = 0;
+
     private void logTo(String s, boolean toPanel) {
         String line = "[" + new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + "] " + s;
         ALL.append(line).append("\n");
@@ -489,11 +498,52 @@ public class VdService extends Service {
         Sink sk = toPanel ? SINK : null;
         if (sk != null) try { sk.line(line); } catch (Throwable ignored) {}
         try {
-            File f = new File(getExternalFilesDir(null), "运行日志.txt");
+            /* 写在 App 自己的内部目录（不是 Android/data，系统不把它算成可清的缓存） */
+            File f = new File(getFilesDir(), "运行日志.txt");
             FileOutputStream fo = new FileOutputStream(f, true);
             fo.write((line + "\n").getBytes("UTF-8"));
             fo.close();
-            if (core != null) core.publish(f, VdCore.SUB_LOG, "运行日志.txt");
+            if (f.length() > LOG_CAP) trimLog(f);
+            long now = System.currentTimeMillis();
+            if (now - logPubAt >= LOG_PUB_MS) {
+                logPubAt = now;
+                if (core != null) core.publish(f, VdCore.SUB_LOG, "运行日志.txt");
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** 日志超上限：只留文件尾部最近 LOG_KEEP 那段，原文件写回 */
+    private void trimLog(File f) {
+        try {
+            long len = f.length();
+            long skip = Math.max(0, len - LOG_KEEP);
+            java.io.RandomAccessFile rf = new java.io.RandomAccessFile(f, "rw");
+            byte[] buf = new byte[(int) (len - skip)];
+            rf.seek(skip);
+            rf.readFully(buf);
+            rf.setLength(0);
+            rf.seek(0);
+            rf.write(buf);
+            rf.close();
+            /* 从中间截出来的第一行可能是半行，丢掉它免得日志一开头是乱码 */
+            int nl = 0;
+            while (nl < buf.length && buf[nl] != '\n') nl++;
+            if (nl > 0 && nl < buf.length - 1) {
+                java.io.RandomAccessFile rf2 = new java.io.RandomAccessFile(f, "rw");
+                byte[] rest = new byte[buf.length - nl - 1];
+                System.arraycopy(buf, nl + 1, rest, 0, rest.length);
+                rf2.setLength(0);
+                rf2.write(rest);
+                rf2.close();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** 旧版把整份日志写在 App 外部私有目录里，越写越大、清缓存也清不到 —— 启动时删掉 */
+    private void dropLegacyLog() {
+        try {
+            File f = new File(getExternalFilesDir(null), "运行日志.txt");
+            if (f.exists() && f.delete()) log("已删除旧版日志副本（原来堆在应用数据目录，清缓存清不到）");
         } catch (Throwable ignored) {}
     }
 
