@@ -1026,8 +1026,9 @@ public class Pilot {
         /* 页面识别用的模板：剔掉「旗」「旗_全屏」。旗子是地图上的标记，不是页面，
            留在页面集合里会出现“旗子认出来了但流程表没动作 → 停机”这种情况（v0.241 实测踩过）。 */
         List<Matcher.Tpl> pageTpls = new ArrayList<>();
+        /* 「演練相手選択」只给战场演练模块用（标题横幅），别混进部队出阵的页面集合 */
         for (Matcher.Tpl t : tpls) if (!t.name.startsWith("旗") && !t.name.startsWith("连_")
-                && !"帰城确认".equals(t.name)) pageTpls.add(t);
+                && !"帰城确认".equals(t.name) && !"演練相手選択".equals(t.name)) pageTpls.add(t);
         dt(cb, "快速识别：战斗链 " + prioTpls.size() + " 张优先匹配，不够再跑全套 " + pageTpls.size() + " 张");
         dt(cb, "自动驾驶开始：模板 " + tpls.size() + " 个，阈值 " + TH
                     + "，不限时（跑到设定轮数或你点停止为止）");

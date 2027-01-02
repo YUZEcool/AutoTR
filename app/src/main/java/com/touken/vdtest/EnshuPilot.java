@@ -35,6 +35,7 @@ public class EnshuPilot {
     private static List<Matcher.Tpl> TPLS = new ArrayList<>();
     private static List<Matcher.Tpl> RESULT_TPL = new ArrayList<>();   /* 戦闘結果 */
     private static List<Matcher.Tpl> CONV_TPL = new ArrayList<>();     /* 会話 */
+    private static List<Matcher.Tpl> OPP_TPL = new ArrayList<>();      /* 演練相手選択 标题横幅 */
     private static int DONE = 0;                                       /* 已经打完几场，换队长按它算 */
 
     /* ===== 坐标（2772x1280 真机实测） ===== */
@@ -43,7 +44,7 @@ public class EnshuPilot {
     private static final int[] TAB_X = {532, 756, 972, 1188, 1404};     /* 部隊選択五个页签 */
     private static final int TAB_Y = 166;
     private static final int RED_X = 2382, RED_Y = 1114;                /* 相手情報「部隊選択」/ 部隊選択「演練開始!!」 */
-    private static final int APPLY_X = 2432;                            /* 相手表選択每行右边「申込」黑框 */
+    private static final int APPLY_X = 2432;                            /* 相手表選択每行右边「申込」按钮框中心 */
     private static final int[] ROW_Y = {321, 516, 714, 909, 1104};
     private static final int BACK_X = 250, BACK_Y = 55;                 /* 左上「戻る」 */
     private static final int SKIP_X = 1386, SKIP_Y = 780;               /* 戦闘結果页点屏幕跳过（屏幕中央偏上） */
@@ -57,9 +58,11 @@ public class EnshuPilot {
         TPLS = tpls;
         RESULT_TPL.clear();
         CONV_TPL.clear();
+        OPP_TPL.clear();
         for (Matcher.Tpl t : tpls) {
             if ("戦闘結果".equals(t.name)) RESULT_TPL.add(t);
             if ("会話".equals(t.name)) CONV_TPL.add(t);
+            if ("演練相手選択".equals(t.name)) OPP_TPL.add(t);
         }
         readParams(ctx);
 
@@ -149,19 +152,37 @@ public class EnshuPilot {
         return false;
     }
 
-    /** 选对手：从上往下第一个「申込」黑框还在的行；全没了返回 -1 */
+    /**
+     * 选对手：从第一行往下依次看「申込」按钮在不在，第一个还在的那行就点进去；
+     * 按钮没了就代表这行已经打过，跳过往下一行；五行都没了就返回 -1（都打过了 → 停手）。
+     * 判「按钮在不在」不用单点取色（容易碰到印章或背景），在按钮框内取 3x3 个点，多数深色才算在。
+     */
     private static int pickOpponent(Pilot.Cb cb) {
         Bitmap f = norm(CORE.snapshot());
         if (f == null) return -1;
         int hit = -1;
         for (int i = 0; i < ROW_Y.length; i++) {
-            int c = at(f, APPLY_X, ROW_Y[i]);
-            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-            VdService.detail("  ↳ 第 " + (i + 1) + " 行申込按钮颜色 " + hex(c));
-            if (r < 80 && g < 80 && b < 80) { hit = i; break; }
+            boolean has = hasApply(f, ROW_Y[i]);
+            VdService.detail("  ↳ 第 " + (i + 1) + " 行「申込」按钮：" + (has ? "在 → 点这行"
+                    : "不在 → 打过，跳过"));
+            if (has && hit < 0) hit = i;
         }
         f.recycle();
+        if (hit < 0) VdService.detail("  ↳ 五行都没有「申込」按钮 → 全都打过了");
         return hit;
+    }
+
+    /** 某一行「申込」按钮还在不在：按钮框内 3x3 取点，5 个以上深色算在 */
+    private static boolean hasApply(Bitmap f, int rowY) {
+        int dark = 0;
+        for (int dx = -44; dx <= 44; dx += 40) {
+            for (int dy = -26; dy <= 26; dy += 26) {
+                int c = at(f, APPLY_X + dx, rowY + dy);
+                int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                if (r < 80 && g < 80 && b < 80) dark++;
+            }
+        }
+        return dark >= 5;
     }
 
     /** 相手情報 → 点红色「部隊選択」，确认真的到了部隊選択页 */
@@ -382,8 +403,10 @@ public class EnshuPilot {
                 && isGreen(at(f, MENU_X + 60, MENU_Y))) return "本丸";
         /* 目録弹窗：顶部大面积米白 + 第三行「演練」红字 */
         if (lum(at(f, 1000, 120)) > 225 && isRed(at(f, ENSHU_MENU_X, ENSHU_MENU_Y))) return "目録";
-        /* 相手表選択：右边「申込」黑框在（两行同时黑才算） */
-        if (isDark(at(f, APPLY_X, ROW_Y[0])) && isDark(at(f, APPLY_X, ROW_Y[1]))) return "相手選択";
+        /* 相手表選択：先认顶部标题「演練相手選択」横幅（五行都打完后申込按钮会全没，标题还在） */
+        if (matchAny(f, OPP_TPL)) return "相手選択";
+        /* 兜底：右边「申込」按钮还在（两行同时有按钮才算） */
+        if (hasApply(f, ROW_Y[0]) && hasApply(f, ROW_Y[1])) return "相手選択";
         /* 部队页 / 相手情報：右下红钮都在，用页签带区分 */
         if (isRed(at(f, RED_X, RED_Y))) {
             int redTabs = 0;
