@@ -701,7 +701,7 @@ public class VdCore {
             String keep = left.isEmpty() ? "" : "；目录里剩下的：" + left;
             String mapsNote = keepMaps ? "（maps/ 里的标定图保留）" : "";
             if (!keepMaps) {
-                return "清除完成：整个缓存目录已清空，原占用 " + kb + " KB" + keep;
+                return "清除完成，原占用 " + kb + " KB";
             }
             if (n == 0 && m == 0) return "自动清理：log/ 和 shot/ 本来就是空的" + mapsNote + keep;
             return "自动清理完成：日志 " + n + " 个、截图 " + m + " 张，原占用 " + kb + " KB"
@@ -741,8 +741,7 @@ public class VdCore {
             int extra = parseInt(v.length > 3 ? v[3] : "0");
             int total = kb + extra;
             String sz = total >= 1024 ? String.format(java.util.Locale.US, "%.1f MB", total / 1024f) : (total + " KB");
-            String more = extra > 0 ? " · 另有旧版中间图 " + extra + " KB（清除时一起清）" : "";
-            return "文件 " + n + " 个 · 截图 " + m + " 张 · " + sz + more;
+            return "占用 " + sz;
         } catch (Throwable t) {
             return "读取失败：" + t;
         }

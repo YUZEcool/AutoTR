@@ -5056,11 +5056,8 @@ public class MainActivity extends Activity {
         try { stat = core == null ? "读取中…" : core.cacheStat(); } catch (Throwable ignored) {}
         new AlertDialog.Builder(this)
                 .setTitle("清除缓存？")
-                .setMessage("会把整个缓存目录清空：log/ 运行日志、debug/ 调试取证（截图、逐屏取证）、\n"
-                        + "maps/ 地图标定、guide/ 课表图、旧版留下的模板目录，全部删掉。\n"
-                        + "只留 AutoTR 这个目录本身和挡住相册的隐藏标记。\n"
-                        + "清完 7 天自动清理的倒计时会重新开始算。\n\n当前：" + stat
-                        + "\n\n识图模板随安装包走、设置存在 App 里，都不在这个目录，清缓存不影响。")
+                .setMessage("会删掉运行日志、出错截图、地图标定图和课表图。\n"
+                        + "采集数据和设置不受影响。\n\n当前占用：" + stat)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确认清除", (d, w) -> {
                     runBg(() -> {
