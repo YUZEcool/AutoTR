@@ -39,6 +39,7 @@ public class EnshuPilot {
     private static List<Matcher.Tpl> HOME_TPL = new ArrayList<>();     /* 目録面板里那颗「本丸」绿格 */
     private static List<Matcher.Tpl> APPLY_TPL = new ArrayList<>();    /* 相手表選択每行的「申込」按钮本体 */
     private static List<Matcher.Tpl> TEAM_TPL = new ArrayList<>();     /* 部隊選択页标题（红底白字） */
+    private static List<Matcher.Tpl> OPPINFO_TPL = new ArrayList<>();  /* 「演練相手情報」标题 */
     private static int DONE = 0;                                       /* 已经打完几场，换队长按它算 */
 
     /* ===== 坐标（2772x1280 真机实测） ===== */
@@ -65,6 +66,7 @@ public class EnshuPilot {
         HOME_TPL.clear();
         APPLY_TPL.clear();
         TEAM_TPL.clear();
+        OPPINFO_TPL.clear();
         for (Matcher.Tpl t : tpls) {
             if ("戦闘結果".equals(t.name)) RESULT_TPL.add(t);
             if ("会話".equals(t.name)) CONV_TPL.add(t);
@@ -72,6 +74,7 @@ public class EnshuPilot {
             if ("目録本丸".equals(t.name)) HOME_TPL.add(t);
             if ("申込按钮".equals(t.name)) APPLY_TPL.add(t);
             if ("部隊選択".equals(t.name)) TEAM_TPL.add(t);
+            if ("演練相手情報".equals(t.name)) OPPINFO_TPL.add(t);
         }
         readParams(ctx);
 
@@ -410,21 +413,34 @@ public class EnshuPilot {
                 : "还是第 " + (after < 0 ? "看不准" : String.valueOf(after + 1)) + " 队"));
     }
 
-    /** 五个页签取色：选中态灰、未选中红；返回选中下标，看不准返回 -1 */
+    /**
+     * 五个页签判定：选中的那一个是灰底，其余是红底。
+     * 按每个页签的方块数像素（单点取色会落在「部隊二」的白色字上，不可靠）。
+     * 返回选中下标，看不准返回 -1。
+     */
     private static int selectedTab() {
         Bitmap f = norm(CORE.snapshot());
         if (f == null) return -1;
-        int sel = -1, red = 0;
+        int sel = -1;
+        int redTabs = 0;
         for (int i = 0; i < TAB_X.length; i++) {
-            int c = at(f, TAB_X[i], TAB_Y);
-            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-            boolean grey = Math.abs(r - g) < 16 && Math.abs(g - b) < 20 && r > 160 && r < 225;
-            boolean isRed = r > 140 && g < 80 && b < 80;
-            if (grey) sel = i;
-            if (isRed) red++;
+            int x0 = TAB_X[i] - 60, x1 = TAB_X[i] + 60;
+            int y0 = 140, y1 = 196;
+            int red = 0, grey = 0;
+            for (int y = y0; y < y1; y += 3) {
+                for (int x = x0; x < x1; x += 3) {
+                    int c = at(f, x, y);
+                    int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                    if (r > 140 && g < 90 && b < 90) red++;
+                    else if (Math.abs(r - g) < 20 && Math.abs(g - b) < 20 && r > 160 && r < 240) grey++;
+                }
+            }
+            boolean isRedTab = red > grey;
+            if (isRedTab) redTabs++;
+            else if (grey > 20) sel = i;
         }
         f.recycle();
-        if (red < 3) return -1;
+        if (redTabs < 3) return -1;
         return sel;
     }
 
@@ -634,13 +650,18 @@ public class EnshuPilot {
         int w = f.getWidth(), h = f.getHeight();
         if (w <= 0 || h <= 0) return "未知";
         if (blankFrame(f)) return "黑屏";
+        /* 部隊選択：页签带（x300-1150, y80-150）五颗页签是大片红/灰，别的页面这里没有红。
+           必须排在「相手選択」之前：这页每行还有黑色「装備」「入替」小按钮，整屏比对会被当成「申込」。 */
+        if (redBoxCount(f, 300, 80, 1150, 150) >= 400) return "部隊選択";
         /* 相手表選択：必须先于「本丸」判——这一页右上角也有那颗绿色「目録」按钮，
            先判本丸会把对手列表当成主界面，然后一直点目録，永远进不去。 */
         if (matchAny(f, OPP_TPL)) return "相手選択";
-        if (matchAny(f, APPLY_TPL)) return "相手選択";
+        if (matchAnyRight(f, APPLY_TPL)) return "相手選択";
         /* 目録弹窗：面板大面积米白 + 「演練」按钮那片红字（按红像素数判，单点会落在字缝上取到粉边） */
         if (lum(at(f, 1000, 120)) > 225 && redBoxCount(f, 440, 640, 840, 775) >= 500) return "目録";
-        /* 部隊選択：认这页红底白字的标题，比取色看页签稳 */
+        /* 相手情報：认页面标题「演練相手情報」 */
+        if (matchAny(f, OPPINFO_TPL)) return "相手情報";
+        /* 兜底：右下那颗红钮（部隊選択页也有红钮，但它已由上面的页签带判掉了） */
         if (matchAny(f, TEAM_TPL)) return "部隊選択";
         /* 部队页 / 相手情報：右下红钮都在，用页签带区分。
            必须排在「本丸」之前——这几页右上角都有那颗绿「目録」，先判本丸会把它们全当主界面。 */
@@ -659,6 +680,17 @@ public class EnshuPilot {
         if (matchAny(f, RESULT_TPL)) return "戦闘結果";
         if (matchAny(f, CONV_TPL)) return "会話";
         return "未知";
+    }
+
+    /** 只在画面右侧那一列找模板（避免把部队页左边那些黑色小按钮当成「申込」） */
+    private static boolean matchAnyRight(Bitmap f, List<Matcher.Tpl> tpls) {
+        if (tpls.isEmpty()) return false;
+        try {
+            for (Matcher.Hit h : Matcher.allIn(f, tpls, S, 0.78, 0.15, 1.0, 1.0)) {
+                if (h.score >= TH) return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     private static boolean matchAny(Bitmap f, List<Matcher.Tpl> tpls) {
