@@ -349,6 +349,14 @@ public class SwordScan {
         saveShot(f, "diag_" + tag + ".png");
         f.recycle();
         log(sb.toString());
+        /* 顺手把「目録」面板存一张下来：面板里那颗「刀劍男士」格是最稳的入口，
+           要给它做模板就得有一张面板的整屏图 */
+        try {
+            tapP(core, P_MENU);
+            sleep(1300);
+            Bitmap pf = Ledger.grab(core);
+            if (pf != null) { saveShot(pf, "panel.png"); pf.recycle(); log("「目録」面板整屏已存 panel.png"); }
+        } catch (Throwable e) { log("存面板图出错 " + e); }
     }
 
     /** 当前停在「組織図」页（该页左侧那颗灰底竖块是它独有的标记） */
