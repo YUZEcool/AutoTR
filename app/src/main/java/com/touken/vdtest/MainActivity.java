@@ -3327,8 +3327,7 @@ public class MainActivity extends Activity {
                     break;
             case 2: buildEventPanel(p);
                     break;
-            case 3:
-                    p.addView(subNote("演练场对局：出击、选对手、打完回本丸。参数（对手选择、是否连胜循环）等你定。"));
+            case 3: buildEnshuPanel(p);
                     break;
             case 4:
                     p.addView(subNote("派遣远征、安排内番、到点收回与再派。参数（队伍、目的地、时长）等你定。"));
@@ -3390,6 +3389,25 @@ public class MainActivity extends Activity {
             return box;
         }
         return p;
+    }
+
+    /* ==================== 战场演练参数页 ==================== */
+
+    /** 战场演练：演练场对局，选对手打完回本丸。参数页按现有口径逐张加 */
+    private void buildEnshuPanel(LinearLayout p) {
+        final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        p.addView(subNote("演练场对局：出击、选对手、打完回本丸。"));
+
+        /* 卡：选择部队（1–5，五格单选，写法与「部队出阵」「限时活动」同款） */
+        LinearLayout cTeam = subCard();
+        cTeam.addView(cardTitle("选择部队"));
+        final String[] teams = {"一", "二", "三", "四", "五"};
+        cTeam.addView(chipGrid(teams, 5, Math.max(0, Math.min(4, sp.getInt("ens_team", 0))),
+                i -> {
+                    sp.edit().putInt("ens_team", i).apply();
+                    VdService.logS("战场演练 · 选择部队 = 部队" + teams[i]);
+                }));
+        p.addView(cTeam);
     }
 
     /* ==================== 一振刷花参数页 ==================== */
