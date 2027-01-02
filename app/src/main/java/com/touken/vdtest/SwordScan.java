@@ -174,7 +174,9 @@ public class SwordScan {
         return d[d.length / 2];
     }
 
-    private static void swipePage(VdCore core) {
+    private static void swipePage(VdCore core) { swipePage(core, 1f); }
+
+    private static void swipePage(VdCore core, float factor) {
         /* 慢拖 24 步 × 45ms（约 1.1 秒）走 0.46 屏高（约 3 行），
            到终点先按住 500ms 再抬手 —— 手指是停着抬起来的，松手速度≈0，
            列表不会因为惯性再滑一段。这样每屏都停在同一个落点，行能和上一屏对上，
@@ -184,6 +186,10 @@ public class SwordScan {
         /* 距离用 swipePx（按实测滚动量实时校准），没校准过就用 0.46 屏高。
            起点固定在 0.88 屏高处，保证往下拖的距离不够时也还在列表里。 */
         int px = swipePx > 0 ? Math.round(swipePx * h / H_REF) : Math.round(0.46f * h);
+        px = Math.round(px * factor);
+        int cap = Math.round(0.50f * h);
+        if (px > cap) px = cap;
+        if (px < Math.round(0.18f * h)) px = Math.round(0.18f * h);
         int y1 = Math.round(0.88f * h);
         int y2 = y1 - px;
         if (y2 < Math.round(0.20f * h)) y2 = Math.round(0.20f * h);
@@ -484,29 +490,104 @@ public class SwordScan {
         if (to.pol < 0) to.pol = from.pol;
     }
 
+    /* ---------- 位置基准：直接量「这一屏比上一屏往上挪了多少像素」 ----------
+     * 内容指纹治不了「同样的刀有好几把」：初轮里一把今剣站六行、数值一字不差，
+     * 按内容去重就把它们折成一把，然后判「没有新的了」提前收工（只读 155 把）。
+     * 所以改成量像素位移：位移 ÷ 行距 = 这一下翻了几行，新行就是屏幕最下面那几行。
+     * 跟刀名认没认出来、数值读没读到都无关，同名的刀各算各的。
+     */
+    private static int[] grayCols(Bitmap b, int sx, int ex, int y0, int y1, int stepX, int stepY) {
+        int W = b.getWidth();
+        int cols = Math.max(1, (ex - sx) / stepX);
+        int rows = Math.max(1, (y1 - y0) / stepY);
+        int[] g = new int[rows * cols];
+        int[] buf = new int[W];
+        for (int r = 0; r < rows; r++) {
+            int y = y0 + r * stepY;
+            b.getPixels(buf, 0, W, 0, y, W, 1);
+            int o = r * cols;
+            for (int i = 0; i < cols; i++) {
+                int p = buf[sx + i * stepX];
+                g[o + i] = ((p >> 16 & 0xff) * 77 + (p >> 8 & 0xff) * 150 + (p & 0xff) * 29) >> 8;
+            }
+        }
+        return g;
+    }
+
+    /** 上一屏的画面这一屏整体往上挪了多少像素；返回 -1 表示没量出来（换屏、缩放之类） */
+    private static int measureShift(Bitmap prev, Bitmap cur) {
+        if (prev == null || cur == null) return -1;
+        int W = cur.getWidth(), H = cur.getHeight();
+        if (prev.getWidth() != W || prev.getHeight() != H) return -1;
+        int sx = Math.round(520f * W / 2772f), ex = Math.round(1100f * W / 2772f);
+        int y0 = Math.round(230f * H / 1280f), y1 = Math.round(1252f * H / 1280f);
+        final int stepX = 6, stepY = 6;
+        int[] a = grayCols(prev, sx, ex, y0, y1, stepX, stepY);
+        int[] b = grayCols(cur, sx, ex, y0, y1, stepX, stepY);
+        int cols = Math.max(1, (ex - sx) / stepX);
+        int rows = Math.max(1, (y1 - y0) / stepY);
+        int maxR = rows - 10;
+        double best = 1e18;
+        int bestR = -1;
+        for (int r0 = 0; r0 <= maxR; r0++) {
+            long sum = 0;
+            int n = 0;
+            for (int r = r0; r < rows; r++) {
+                int oa = r * cols, ob = (r - r0) * cols;
+                for (int i = 0; i < cols; i++) sum += Math.abs(a[oa + i] - b[ob + i]);
+                n += cols;
+            }
+            /* 重叠不足三分之一时这个偏移不算数，否则空白区会给出假的最小值 */
+            if (n < cols * (rows / 4)) continue;
+            double avg = sum / (double) n;
+            if (avg < best) { best = avg; bestR = r0; }
+        }
+        if (bestR < 0) return -1;
+        return bestR * stepY;
+    }
+
+    /** 抓一屏并读行，同时把这张图留给下一次量位移 */
+    private static List<SwordBook.Row> lastRows = new java.util.ArrayList<>();
+
+    private static Bitmap grab(Context c, VdCore core, int s) {
+        SwordBook.load(c);
+        Bitmap f = still(core);
+        if (f == null) { log("第 " + s + " 屏截屏失败：snapshot 返回 null"); return null; }
+        SwordBook.scrollP(f);
+        lastRows = SwordBook.scan(f);
+        log("第 " + s + " 屏 截屏 " + f.getWidth() + "x" + f.getHeight() + " 认到 " + lastRows.size()
+                + " 行，滚动条 " + Math.round(SwordBook.lastScrollP * 100) + "%");
+        log(SwordBook.lastDetail);
+        return f;
+    }
+
+    /**
+     * 一屏一屏翻着把「刀劍男士一覽」读全。
+     * 记数只认位置：每翻一下量出画面实际往上挪了几个行距，就收最下面那几行。
+     * 刀名/数值只用来填字段和写日志，不参与「算不算新的一把」的判断。
+     */
     public static List<SwordBook.Row> scanAll(Context c, VdCore core, Prog prog) {
         List<SwordBook.Row> all = new java.util.ArrayList<>();
-        java.util.HashMap<String, Integer> have = new java.util.HashMap<>();
-        int stuckNew = 0, backs = 0;
+        Bitmap prev = null;
+        int stuck = 0;
         for (int s = 1; s <= 400; s++) {
-            List<SwordBook.Row> rows = readScreen(c, core, true);
-            for (int k = 0; k < 2 && (rows == null || rows.isEmpty()); k++) {
-                log("第 " + s + " 屏没读到行，等 1 秒重读（" + (k + 1) + "/2）");
-                sleep(1000);
-                rows = readScreen(c, core, true);
+            Bitmap cur = null;
+            List<SwordBook.Row> rows = null;
+            for (int k = 0; k < 3; k++) {
+                cur = grab(c, core, s);
+                if (cur == null) { sleep(800); continue; }
+                rows = new java.util.ArrayList<>(lastRows);
+                if (!rows.isEmpty()) break;
+                log("第 " + s + " 屏没读到行，重读（" + (k + 1) + "/3）");
+                if (k < 2) { cur.recycle(); cur = null; }
+                sleep(800);
             }
-            if (rows == null) { log("第 " + s + " 屏截图失败，停"); break; }
-            if (rows.isEmpty()) { log("第 " + s + " 屏连读三次都没行 → 停在这里"); break; }
-            int dropped = SwordBook.lastDropped;
-            if (dropped > 0 && s > 1) {
-                List<SwordBook.Row> again = readScreen(c, core, true);
-                if (again != null && again.size() > rows.size()) {
-                    log("第 " + s + " 屏有 " + dropped + " 段没认到，重读一次拿到 " + again.size()
-                            + " 行（原 " + rows.size() + " 行）");
-                    rows = again;
-                }
+            if (cur == null) { log("第 " + s + " 屏反复截屏失败 → 停，已收 " + all.size() + " 把"); break; }
+            if (rows == null || rows.isEmpty()) {
+                log("第 " + s + " 屏怎么读都没有行 → 停，已收 " + all.size() + " 把");
+                cur.recycle();
+                break;
             }
-            /* 先清洗，再把不像真行的段丢掉 */
             int junk = 0;
             List<SwordBook.Row> kept = new java.util.ArrayList<>();
             for (SwordBook.Row r : rows) {
@@ -515,72 +596,81 @@ public class SwordScan {
             }
             if (junk > 0) log("第 " + s + " 屏丢掉 " + junk + " 段不像真行的碎片");
             if (kept.isEmpty()) {
-                if (++stuckNew >= 2) { log("第 " + s + " 屏起连着 " + stuckNew + " 屏没有有效行 → 到底，共 " + all.size() + " 把"); break; }
+                log("第 " + s + " 屏全是碎片，重翻一屏");
+                cur.recycle();
+                if (++stuck >= 3) { log("连着 3 屏全是碎片 → 停，已收 " + all.size() + " 把"); break; }
                 swipePage(core);
                 sleep(400);
                 continue;
             }
-            rows = kept;
-            int n = rows.size();
-            float pNow = SwordBook.lastScrollP;
 
-            /* 本屏逐行走一遍：先看指纹有没有余量，再退一步按"可合并"找同一把刀 */
-            java.util.HashMap<String, Integer> seen = new java.util.HashMap<>();
-            boolean[] used = new boolean[all.size()];
-            List<SwordBook.Row> fresh = new java.util.ArrayList<>();
-            int dup = 0;
-            for (SwordBook.Row r : rows) {
-                String k = rowKey(r);
-                int cnt = seen.containsKey(k) ? seen.get(k) + 1 : 1;
-                seen.put(k, cnt);
-                int hv = have.containsKey(k) ? have.get(k) : 0;
-                if (cnt <= hv) {                      /* 这行前面已经有了 */
-                    dup++;
-                    continue;
-                }
-                int hit = -1;
-                for (int i = 0; i < all.size(); i++) {
-                    if (used[i]) continue;
-                    if (mergeable(all.get(i), r)) { hit = i; break; }
-                }
-                if (hit >= 0) {
-                    used[hit] = true;
-                    fillBlanks(all.get(hit), r);
-                    dup++;
-                    continue;
-                }
-                fresh.add(r);
-            }
-            int added = fresh.size();
+            int rh = rowH(SwordBook.segTops(cur));
+            if (rh < 60) rh = Math.round(173f * cur.getHeight() / 1280f);
 
-            /* 整屏一把都对不上 = 这一下滚过头了，中间有行没读到 → 往回滑补读，先别收 */
-            if (s > 1 && !all.isEmpty() && dup == 0 && backs < 3) {
-                backs++;
-                log("第 " + s + " 屏 " + n + " 行全是没见过的（前面 " + all.size()
-                        + " 把一把都没对上）→ 疑心滚过头，往回滑补读（第 " + backs + " 次）");
-                scrollBack(core);
+            if (prev == null) {
+                all.addAll(kept);
+                lastPartial = new java.util.ArrayList<>(all);
+                if (prog != null) prog.step(s, all.size());
+                log("第 1 屏：屏上 " + kept.size() + " 行，先全收 " + all.size() + " 把");
+                prev = cur;
+                if (SwordBook.lastScrollP >= 0.985f) { log("滚动条到底（" + Math.round(SwordBook.lastScrollP * 100) + "%）→ 读完"); break; }
+                swipePage(core);
                 sleep(400);
                 continue;
             }
 
-            all.addAll(fresh);
-            for (SwordBook.Row r : fresh) {
-                String k = rowKey(r);
-                have.put(k, (have.containsKey(k) ? have.get(k) : 0) + 1);
+            int dy = measureShift(prev, cur);
+            if (dy < 0) {
+                dy = 0;
+                log("第 " + s + " 屏：位移量不出来，按没滑动处理");
             }
+            /* 没滑动（不到半行）→ 这一下拖空了，加大力度重拖 */
+            if (dy < rh * 0.5f) {
+                if (++stuck >= 3) {
+                    if (SwordBook.lastScrollP >= 0.90f) {
+                        log("连三次滑不动，滚动条在 " + Math.round(SwordBook.lastScrollP * 100)
+                                + "% → 到底，共 " + all.size() + " 把");
+                    } else {
+                        log("连三次滑不动，滚动条只有 " + Math.round(SwordBook.lastScrollP * 100)
+                                + "% → 停（没读全），共 " + all.size() + " 把");
+                    }
+                    cur.recycle();
+                    break;
+                }
+                log("第 " + s + " 屏：只挪了 " + dy + "px（不足半个行距）→ 列表没滑动，加大力度重拖（"
+                        + stuck + "/3）");
+                prev.recycle();
+                prev = cur;
+                swipePage(core, 1.3f + 0.3f * stuck);
+                sleep(500);
+                continue;
+            }
+            stuck = 0;
+            int k = Math.round((float) dy / rh);
+            swipePx = k * rh;        /* 拖动距离校准成整行倍数：以后每一下都正好翻 k 行，不会再落半行 */
+            if (k < 1) k = 1;
+            if (k > kept.size()) k = kept.size();
+
+            List<SwordBook.Row> fresh = new java.util.ArrayList<>(
+                    kept.subList(kept.size() - k, kept.size()));
+            all.addAll(fresh);
             lastPartial = new java.util.ArrayList<>(all);
             if (prog != null) prog.step(s, all.size());
-            log("第 " + s + " 屏：屏上 " + n + " 行，新增 " + added + " 把，重复 " + dup
-                    + " 行，已收 " + all.size() + " 把");
-            if (added == 0) {
-                if (++stuckNew >= 2) { log("第 " + s + " 屏起连着 "+stuckNew+" 屏没有新的 → 到底，共 " + all.size() + " 把"); break; }
-            } else stuckNew = 0;
-            if (pNow >= 0.985f) { log("滚动条已经到底（" + Math.round(pNow * 100) + "%）→ 读完"); break; }
+            log("第 " + s + " 屏：屏上 " + kept.size() + " 行，画面往上挪了 " + dy + "px ≈ " + k
+                    + " 个行距（行距 " + rh + "），新收 " + fresh.size() + " 把，已收 " + all.size() + " 把");
+            prev.recycle();
+            prev = cur;
+            if (SwordBook.lastScrollP >= 0.985f) {
+                log("滚动条已经到底（" + Math.round(SwordBook.lastScrollP * 100) + "%）→ 读完");
+                break;
+            }
             swipePage(core);
             sleep(400);
         }
+        if (prev != null) prev.recycle();
         if (SwordBook.lastHold > 0 && all.size() < SwordBook.lastHold - 3)
-            log("注意：只读到 " + all.size() + " 把，游戏里持有一共 " + SwordBook.lastHold + " 把 → 这一轮没读全");
+            log("注意：只读到 " + all.size() + " 把，游戏里持有一共 " + SwordBook.lastHold
+                    + " 把 → 这一轮没读全，差 " + (SwordBook.lastHold - all.size()) + " 把");
         return all;
     }
 
