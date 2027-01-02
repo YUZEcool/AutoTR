@@ -38,6 +38,7 @@ public class EnshuPilot {
     private static List<Matcher.Tpl> OPP_TPL = new ArrayList<>();      /* 演練相手選択 标题横幅 */
     private static List<Matcher.Tpl> HOME_TPL = new ArrayList<>();     /* 目録面板里那颗「本丸」绿格 */
     private static List<Matcher.Tpl> APPLY_TPL = new ArrayList<>();    /* 相手表選択每行的「申込」按钮本体 */
+    private static List<Matcher.Tpl> TEAM_TPL = new ArrayList<>();     /* 部隊選択页标题（红底白字） */
     private static int DONE = 0;                                       /* 已经打完几场，换队长按它算 */
 
     /* ===== 坐标（2772x1280 真机实测） ===== */
@@ -63,12 +64,14 @@ public class EnshuPilot {
         OPP_TPL.clear();
         HOME_TPL.clear();
         APPLY_TPL.clear();
+        TEAM_TPL.clear();
         for (Matcher.Tpl t : tpls) {
             if ("戦闘結果".equals(t.name)) RESULT_TPL.add(t);
             if ("会話".equals(t.name)) CONV_TPL.add(t);
             if ("演練相手選択".equals(t.name)) OPP_TPL.add(t);
             if ("目録本丸".equals(t.name)) HOME_TPL.add(t);
             if ("申込按钮".equals(t.name)) APPLY_TPL.add(t);
+            if ("部隊選択".equals(t.name)) TEAM_TPL.add(t);
         }
         readParams(ctx);
 
@@ -363,23 +366,25 @@ public class EnshuPilot {
 
     /** 相手情報 → 点红色「部隊選択」，确认真的到了部隊選択页 */
     private static boolean toTeamPage(Pilot.Cb cb) {
-        /* 点完申込先等「演練相手情報」画出来（最多 6 秒） */
+        /* 点完申込后可能出现两页：演練相手情報（还要再点右下红钮）或直接是部隊選択。
+           用「部隊選択」标题模板分清楚，谁先出现就走谁。 */
         String p = waitPage(6000, "相手情報", "部隊選択");
         VdService.detail("  ↳ 点完申込：" + p);
+        if ("部隊選択".equals(p)) {
+            VdService.detail("  ↳ 申込直接到了「部隊選択」→ 不用再点红钮");
+            return true;
+        }
+        if (!"相手情報".equals(p)) return false;
+        tap(RED_X, RED_Y);
+        VdService.detail("  ↳ 点「部隊選択」(" + RED_X + "," + RED_Y + ")");
+        p = waitPage(5000, "部隊選択");
         if ("部隊選択".equals(p)) return true;
-        for (int i = 0; i < 3 && Pilot.running; i++) {
-            if (!"相手情報".equals(p)) {
-                VdService.detail("  ↳ 没进相手情報（当前 " + p + "）");
-                return false;
-            }
-            tap(RED_X, RED_Y);
-            VdService.detail("  ↳ 点「部隊選択」(" + RED_X + "," + RED_Y + ")");
-            /* 只等「部隊選択」出现。注意：部隊選択页右下那颗「演練開始!!」跟这里坐标完全一样，
-               所以要等到页面真变了才允许再点，否则会连点两下，第二下直接把演练开出去。 */
-            p = waitPage(4000, "部隊選択");
+        /* 只点这一下：那颗红钮在部隊選択页上就是「演練開始!!」，补点会把演练直接开出去 */
+        VdService.detail("  ↳ 没翻到部隊選択（当前 " + p + "）→ 不再补点，等它");
+        for (int i = 0; i < 6 && Pilot.running; i++) {
+            sleep(700);
+            p = pageName();
             if ("部隊選択".equals(p)) return true;
-            VdService.detail("  ↳ 点完部隊選択：" + p);
-            if ("会話".equals(p) || "戦闘結果".equals(p)) return false;   /* 已经打起来了 */
         }
         saveShot("没到部队页");
         return false;
@@ -472,27 +477,31 @@ public class EnshuPilot {
 
     /** 点「演練開始!!」红钮：确认是红的才点，点完页面必须真的换页 */
     private static boolean startDrill(Pilot.Cb cb) {
-        for (int i = 0; i < 3 && Pilot.running; i++) {
-            Bitmap f = norm(CORE.snapshot());
-            if (f == null) { sleep(400); continue; }
-            int c = at(f, RED_X, RED_Y);
-            f.recycle();
-            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
-            boolean red = r > 140 && g < 90 && b < 90;
-            if (!red) {
-                VdService.detail("  ↳ 「演練開始!!」不是红底（" + hex(c) + "）→ 不点，存图停手");
-                saveShot("演练开始按钮不红");
-                return false;
-            }
-            tap(RED_X, RED_Y);
-            VdService.detail("  ↳ 第 " + i + " 次点「演練開始!!」(" + RED_X + "," + RED_Y + ")");
-            sleep(1200);
-            String p = pageName();
-            VdService.detail("  ↳ 点后页面：" + p);
-            if (!"部隊選択".equals(p) && !"相手情報".equals(p)) return true;
+        String page = pageName();
+        if (!"部隊選択".equals(page)) {
+            VdService.detail("  ↳ 现在不是「部隊選択」页（" + page + "）→ 不点开始，停手存图");
+            saveShot("演练开始前页不对");
+            return false;
         }
-        saveShot("演练开始没反应");
-        return false;
+        Bitmap f = norm(CORE.snapshot());
+        if (f == null) return false;
+        int c = at(f, RED_X, RED_Y);
+        f.recycle();
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        if (!(r > 140 && g < 90 && b < 90)) {
+            VdService.detail("  ↳ 「演練開始!!」不是红底（" + hex(c) + "）→ 不点，存图停手");
+            saveShot("演练开始按钮不红");
+            return false;
+        }
+        tap(RED_X, RED_Y);
+        VdService.detail("  ↳ 点「演練開始!!」(" + RED_X + "," + RED_Y + ")，只点这一下");
+        String p = waitPage(8000, "会話", "戦闘結果", "相手選択");
+        VdService.detail("  ↳ 点后页面：" + p);
+        if ("部隊選択".equals(p)) {
+            saveShot("演练开始没反应");
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -631,6 +640,8 @@ public class EnshuPilot {
         if (matchAny(f, APPLY_TPL)) return "相手選択";
         /* 目録弹窗：面板大面积米白 + 「演練」按钮那片红字（按红像素数判，单点会落在字缝上取到粉边） */
         if (lum(at(f, 1000, 120)) > 225 && redBoxCount(f, 440, 640, 840, 775) >= 500) return "目録";
+        /* 部隊選択：认这页红底白字的标题，比取色看页签稳 */
+        if (matchAny(f, TEAM_TPL)) return "部隊選択";
         /* 部队页 / 相手情報：右下红钮都在，用页签带区分。
            必须排在「本丸」之前——这几页右上角都有那颗绿「目録」，先判本丸会把它们全当主界面。 */
         if (isRed(at(f, RED_X, RED_Y))) {
