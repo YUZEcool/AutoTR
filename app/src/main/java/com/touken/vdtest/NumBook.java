@@ -30,6 +30,7 @@ public class NumBook {
     private static final float NARROW = 0.34f;   // 宽高比小于这个 = 「1」
     private static final float TH_F = 0.55f;     // 二值化位置
     private static final float EDGE = 0.75f;     // 边缘整列/整行墨密度超过这个 = 表格线
+    private static final float MIN_DOT = 0.72f; // 单字跟字模的相似度下限：低于这个宁可不认，也不硬猜
 
     private static float[][] vec;      // 每张字模一个单位向量
     private static int[] cls;          // 每张字模的类别下标
@@ -146,13 +147,37 @@ public class NumBook {
             if (cnt > h * EDGE) for (int y = 0; y < h; y++) ink[y * w + x] = false;
         }
 
+        /* 纵向按行投影切成若干「墨迹带」，只留穿过窗口中心的那一带：
+           数字行上下各有空白，窗口开大一点也不会把上一行/下一行的半个字读进来。 */
         int iy0 = h, iy1 = -1;
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                if (ink[y * w + x]) {
-                    if (y < iy0) iy0 = y;
-                    if (y > iy1) iy1 = y;
-                    break;
+        int mid0 = -1, mid1 = -1;
+        int bandStart = -1, bandEnd = -1;
+        int center = h / 2;
+        for (int y = 0; y <= h; y++) {
+            boolean has = false;
+            if (y < h) {
+                for (int x = 0; x < w; x++) {
+                    if (ink[y * w + x]) { has = true; break; }
+                }
+            }
+            if (has) {
+                if (bandStart < 0) bandStart = y;
+                bandEnd = y;
+                if (bandStart <= center && y >= center && mid0 < 0) { mid0 = bandStart; mid1 = y; }
+            } else if (bandStart >= 0) {
+                if (bandStart <= center && bandEnd >= center) { mid0 = bandStart; mid1 = bandEnd; }
+                bandStart = -1;
+            }
+        }
+        if (mid0 >= 0) { iy0 = mid0; iy1 = mid1; }
+        if (iy1 < 0) {
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    if (ink[y * w + x]) {
+                        if (y < iy0) iy0 = y;
+                        if (y > iy1) iy1 = y;
+                        break;
+                    }
                 }
             }
         }
@@ -226,7 +251,7 @@ public class NumBook {
             for (int k = 0; k < qv.length; k++) dot += t[k] * qv[k];
             if (dot > best) { best = dot; bi = i; }
         }
-        if (bi < 0) return 0;
+        if (bi < 0 || best < MIN_DOT) return 0;
         return label[cls[bi]];
     }
 

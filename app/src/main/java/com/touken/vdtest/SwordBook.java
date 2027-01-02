@@ -333,8 +333,8 @@ public class SwordBook {
     /** 左侧四行小字（刀剑 Lv / 乱舞 Lv / 生存 / 気力）的 x 窗口与 y 偏移：右界都取数字右侧空白前 */
     private static final float LX0 = 1032f, LX1 = 1160f;
     private static final float[] SX = {1090f, 1110f, 1032f, 1032f};
-    private static final float[] SY0 = {-110f, -71f, -35f, 4f};
-    private static final float[] SY1 = {-80f, -41f, -2f, 38f};
+    private static final float[] SY0 = {-118f, -78f, -37f, 3f};
+    private static final float[] SY1 = {-77f, -37f, 3f, 43f};
 
     /** 一行里把 Lv / 乱舞 / 生存 / 気力 与八格属性全读掉，读不到的留 -1 */
     private static void fillNums(Bitmap f, int seg0, Row r) {
