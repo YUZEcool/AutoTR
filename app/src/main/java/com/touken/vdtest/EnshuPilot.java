@@ -36,6 +36,7 @@ public class EnshuPilot {
     private static List<Matcher.Tpl> RESULT_TPL = new ArrayList<>();   /* 戦闘結果 */
     private static List<Matcher.Tpl> CONV_TPL = new ArrayList<>();     /* 会話 */
     private static List<Matcher.Tpl> OPP_TPL = new ArrayList<>();      /* 演練相手選択 标题横幅 */
+    private static List<Matcher.Tpl> HOME_TPL = new ArrayList<>();     /* 目録面板里那颗「本丸」绿格 */
     private static int DONE = 0;                                       /* 已经打完几场，换队长按它算 */
 
     /* ===== 坐标（2772x1280 真机实测） ===== */
@@ -59,10 +60,12 @@ public class EnshuPilot {
         RESULT_TPL.clear();
         CONV_TPL.clear();
         OPP_TPL.clear();
+        HOME_TPL.clear();
         for (Matcher.Tpl t : tpls) {
             if ("戦闘結果".equals(t.name)) RESULT_TPL.add(t);
             if ("会話".equals(t.name)) CONV_TPL.add(t);
             if ("演練相手選択".equals(t.name)) OPP_TPL.add(t);
+            if ("目録本丸".equals(t.name)) HOME_TPL.add(t);
         }
         readParams(ctx);
 
@@ -76,6 +79,7 @@ public class EnshuPilot {
         int done = 0;
         DONE = 0;
         String end = null;
+        boolean goHome = false;
         try {
             while (Pilot.running && done < CNT) {
                 int round = done + 1;
@@ -88,7 +92,8 @@ public class EnshuPilot {
                 }
                 int row = pickOpponent(cb);
                 if (row < 0) {
-                    end = "五个对手都已经打过（找不到还能申込的）→ 停手";
+                    end = "五个对手都已经打过（找不到还能申込的）";
+                    goHome = true;                 /* 申込都没有了 → 收尾回本丸主界面 */
                     break;
                 }
                 VdService.detail("  ↳ 选对手：第 " + (row + 1) + " 行（从上往下第一个还能申込的）");
@@ -125,9 +130,62 @@ public class EnshuPilot {
             if (end != null) head = "已停止：" + end;
             else if (done >= CNT) head = "已完成：打满 " + CNT + " 场";
             else head = "你点了停止";
+            if (done >= CNT) goHome = true;        /* 打满设定场次 → 收尾回本丸主界面 */
             VdService.cardDone(CARD, head + " · 完成 " + done + " 场");
             VdService.notifySub("战场演练 " + head);
             VdService.detail("战场演练结束：" + head + "（完成 " + done + " 场）");
+            if (goHome) backHome();
+        }
+    }
+
+    /**
+     * 收尾：把画面送回本丸主界面（打满设定场次、或对手列表里已经没有「申込」时都走这里）。
+     * 走法：点右上「目録」→ 面板里用「目録本丸」模板找那颗「本丸」绿格 → 点它中心 → 确认回到本丸。
+     * 不盲点死坐标：面板没认出来就再点一次目録，最多试 4 次，认不出就停手留证。
+     */
+    private static void backHome() {
+        VdService.detail("  ↳ 收尾：点右上「目録」→「本丸」回本丸主界面");
+        if (HOME_TPL.isEmpty()) {
+            VdService.detail("  ↳ 包里没找到「目録本丸」模板 → 这一版只能停在这儿");
+            return;
+        }
+        for (int i = 1; i <= 4; i++) {
+            try {
+                if (Ledger.atHome(CORE)) { VdService.detail("  ↳ 已回到本丸主界面"); return; }
+            } catch (Throwable ignored) {}
+            tap(MENU_X, MENU_Y);
+            VdService.detail("  ↳ 第 " + i + " 次点「目録」(" + MENU_X + "," + MENU_Y + ")");
+            sleep(1000);
+            Bitmap f = norm(CORE.snapshot());
+            if (f == null) continue;
+            Matcher.Hit best = null;
+            double top = 0;
+            try {
+                for (Matcher.Hit h : Matcher.all(f, HOME_TPL, S)) {
+                    if (h.score > top) top = h.score;
+                    if (h.score >= 0.80 && (best == null || h.score > best.score)) best = h;
+                }
+            } catch (Throwable ignored) {}
+            f.recycle();
+            if (best == null) {
+                VdService.detail("  ↳ 面板里的「本丸」格没认出来（最高 "
+                        + String.format(Locale.US, "%.3f", top) + "）→ 再点一次目録");
+                sleep(700);
+                continue;
+            }
+            VdService.detail("  ↳ 认出「本丸」格 " + String.format(Locale.US, "%.3f", best.score)
+                    + " → 点它中心 (" + best.cx() + "," + best.cy() + ")");
+            CORE.tapAt(best.cx(), best.cy());
+            sleep(1600);
+        }
+        boolean home = false;
+        try { home = Ledger.atHome(CORE); } catch (Throwable ignored) {}
+        if (home) {
+            VdService.detail("  ↳ 已回到本丸主界面");
+            VdService.cardBrief(CARD, "已回本丸主界面");
+        } else {
+            VdService.detail("  ↳ 试了几次都没回到本丸主界面 → 就停在这儿（图已存）");
+            saveShot("演练收尾回本丸失败");
         }
     }
 
