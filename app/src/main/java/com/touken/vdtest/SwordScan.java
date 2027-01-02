@@ -186,7 +186,7 @@ public class SwordScan {
         int h = core.curHeight();
         /* 距离用 swipePx（按实测滚动量实时校准），没校准过就用 0.46 屏高。
            起点固定在 0.88 屏高处，保证往下拖的距离不够时也还在列表里。 */
-        int px = swipePx > 0 ? Math.round(swipePx * h / H_REF) : Math.round(0.46f * h);
+        int px = swipePx > 0 ? Math.round(swipePx * h / H_REF) : Math.round(0.41f * h);  /* = 3 行 */
         px = Math.round(px * factor);
         int cap = Math.round(0.50f * h);
         if (px > cap) px = cap;
@@ -515,6 +515,29 @@ public class SwordScan {
         return g;
     }
 
+    /** 只留落在行网格上的段：一屏行距固定，偏出网格的都是碎片 */
+    private static List<SwordBook.Row> gridSnap(List<SwordBook.Row> rows, int rh) {
+        if (rows.size() < 2 || rh < 60) return rows;
+        /* 试所有相位，挑让最多行落在网格上的那个 */
+        int bestPh = 0, bestN = -1;
+        for (int ph = 0; ph < rh; ph++) {
+            int n = 0;
+            for (SwordBook.Row r : rows) {
+                int d = ((r.y0 - ph) % rh + rh) % rh;
+                if (Math.min(d, rh - d) <= 30) n++;
+            }
+            if (n > bestN) { bestN = n; bestPh = ph; }
+        }
+        List<SwordBook.Row> keep = new java.util.ArrayList<>();
+        int drop = 0;
+        for (SwordBook.Row r : rows) {
+            int d = ((r.y0 - bestPh) % rh + rh) % rh;
+            if (Math.min(d, rh - d) <= 30) keep.add(r); else drop++;
+        }
+        if (drop > 0) log("行网格丢掉 " + drop + " 段（相位 " + bestPh + "，行距 " + rh + "）");
+        return keep;
+    }
+
     /** 上一屏的画面这一屏整体往上挪了多少像素；返回 -1 表示没量出来（换屏、缩放之类） */
     private static int measureShift(Bitmap prev, Bitmap cur) {
         if (prev == null || cur == null) return -1;
@@ -688,8 +711,13 @@ public class SwordScan {
                 continue;
             }
 
-            int rh = rowH(SwordBook.segTops(cur));
-            if (rh < 60) rh = Math.round(173f * cur.getHeight() / 1280f);
+            /* 行距按屏高钉死。以前是每屏现算中位数，一屏只认出 3 行或有两段黏在一起时，
+               中位数会算成 347、523 这类鬼值，紧接着「挪了 456px ÷ 523 = 1 行」就少收两把。 */
+            int rh = Math.round(174f * cur.getHeight() / 1280f);
+
+            /* 行网格吸附：一屏的行距是固定的，落在网格之外的段都是碎片
+               （同一行的名字被切成两段的 222/284、行间冒出来的 803 那种）。 */
+            kept = gridSnap(kept, rh);
 
             if (prev == null) {
                 all.addAll(kept);
@@ -708,8 +736,10 @@ public class SwordScan {
                 dy = 0;
                 log("第 " + s + " 屏：位移量不出来，按没滑动处理");
             }
-            /* 没滑动（不到半行）→ 这一下拖空了，加大力度重拖 */
-            if (dy < rh * 0.5f) {
+            /* 没滑动（不到一行）→ 这一下拖空了（多半在列表底回弹），加大力度重拖；
+               绝对不要把拖动距离按这次的位移改小 —— 以前就是这么把 522px 一步步缩到 176px，
+               结果一整轮每屏只翻 1 行，331 屏、19 分钟还多认 15 把。 */
+            if (dy < rh * 1.0f) {
                 if (++stuck >= 3) {
                     if (SwordBook.lastScrollP >= 0.90f) {
                         log("连三次滑不动，滚动条在 " + Math.round(SwordBook.lastScrollP * 100)
@@ -730,8 +760,10 @@ public class SwordScan {
                 continue;
             }
             stuck = 0;
-            int k = Math.round((float) dy / rh);
-            swipePx = k * rh;        /* 拖动距离校准成整行倍数：以后每一下都正好翻 k 行，不会再落半行 */
+            /* 位移 2.6 个行距时，第 3 行新行其实已经露出大半（名字看得见、也会被认出来），
+               所以取 round(dy/rh + 0.35) 这种偏向「多收一行」的算法；
+               真没露出的话那行不会出现在 kept 里，下面还有 k > kept.size() 的夹子兜住。 */
+            int k = (int) Math.round((float) dy / rh + 0.35f);
             if (k < 1) k = 1;
             if (k > kept.size()) k = kept.size();
 
