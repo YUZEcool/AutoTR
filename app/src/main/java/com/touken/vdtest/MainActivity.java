@@ -3393,12 +3393,17 @@ public class MainActivity extends Activity {
 
     /* ==================== 战场演练参数页 ==================== */
 
-    /** 战场演练：演练场对局，选对手打完回本丸。参数页按现有口径逐张加 */
+    /** 战场演练：演练场对局，选对手打完回本丸。参数页口径已定稿 */
     private void buildEnshuPanel(LinearLayout p) {
         final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
-        p.addView(subNote("演练场对局：出击、选对手、打完回本丸。"));
 
-        /* 卡：选择部队（1–5，五格单选，写法与「部队出阵」「限时活动」同款） */
+        /* 卡：演练次数（自己填，只收 1–5 的整数，框里不带单位） */
+        LinearLayout cCnt = subCard();
+        cCnt.addView(cardTitle("演练次数"));
+        cCnt.addView(numRowUnit("打几场", "ens_cnt", 1, 1, 5, ""));
+        p.addView(cCnt);
+
+        /* 卡：选择部队（1–5，五格单选） */
         LinearLayout cTeam = subCard();
         cTeam.addView(cardTitle("选择部队"));
         final String[] teams = {"一", "二", "三", "四", "五"};
@@ -3408,6 +3413,14 @@ public class MainActivity extends Activity {
                     VdService.logS("战场演练 · 选择部队 = 部队" + teams[i]);
                 }));
         p.addView(cTeam);
+
+        /* 卡：自动更换队长（与部队出阵那张同款，量程按演练收到 1–5） */
+        LinearLayout cCap = subCard();
+        cCap.addView(cardTitle("自动更换队长"));
+        cCap.addView(settingToggle("开启自动更换", "ens_chg_cap", true,
+                "到部隊選択界面时，把気力最低（最累）的那把刀换到队长位"));
+        cCap.addView(numRowInlineBare("每刷几次演练换一次", "ens_chg_every", 1, 1, 5, true));
+        p.addView(cCap);
     }
 
     /* ==================== 一振刷花参数页 ==================== */
