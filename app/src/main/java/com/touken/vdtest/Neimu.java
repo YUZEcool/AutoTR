@@ -63,7 +63,8 @@ public class Neimu {
     private static final java.util.LinkedHashSet<String> fKd = new java.util.LinkedHashSet<>();
     private static int fPol = -1;    /* -1 全部 / 0 初 / 1 極 */
     private static int fInj = -1;    /* -1 全部 / 0 良好 / 1 軽傷 / 2 中傷 / 3 重傷 / 4 遠征 */
-    private static final String[] F_KD = {"短", "脇", "打", "太", "大", "薙", "槍", "弓", "銃"};
+    private static final String[] F_KD = {"短刀", "脇差", "打刀", "太刀", "大太刀",
+            "薙刀", "槍", "弓", "銃"};
 
 
     /* ==============================  页面  ============================== */
@@ -410,8 +411,14 @@ public class Neimu {
     /** 一把刀过不过当前筛选。没读到的字段（刀种空、极化 -1、伤情 -1）只在对应项不限制时才放行 */
     private static boolean swMatch(Sw s) {
         if (!fKd.isEmpty()) {
-            String k = s.kd == null ? "" : s.kd;
-            if (k.isEmpty() || !fKd.contains(k.substring(0, 1))) return false;
+            String k = s.kd == null ? "" : s.kd.trim();
+            if (k.isEmpty()) return false;
+            boolean hit = false;
+            for (String f : fKd) {
+                /* 存的是完整刀种名；「大太刀」和「太刀」靠整串比对区分，不会互相命中 */
+                if (k.equals(f) || k.startsWith(f.substring(0, 1))) { hit = true; break; }
+            }
+            if (!hit) return false;
         }
         if (fPol >= 0 && s.pol != fPol) return false;
         if (fInj >= 0 && s.injK != fInj) return false;
@@ -525,8 +532,8 @@ public class Neimu {
 
         /* 刀种：游戏里那一排刀种全列出来，一个都不选就等于是全部；可多选，点一下开再点一下关 */
         box.addView(groupLabel("刀种（不选＝全部）"));
-        box.addView(hscroll(kdRow(new String[]{"短", "脇", "打", "太", "大"}, false, box)));
-        box.addView(hscroll(kdRow(new String[]{"薙", "槍", "弓", "銃"}, false, box)));
+        box.addView(hscroll(kdRow(new String[]{"短刀", "脇差", "打刀", "太刀"}, false, box)));
+        box.addView(hscroll(kdRow(new String[]{"大太刀", "薙刀", "槍", "弓", "銃"}, false, box)));
 
         /* 极化：就「初」「極」两颗，互斥；再点一次取消，回到全部 */
         box.addView(groupLabel("極・初"));
