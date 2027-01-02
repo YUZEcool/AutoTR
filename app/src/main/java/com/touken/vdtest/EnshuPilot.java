@@ -198,6 +198,13 @@ public class EnshuPilot {
                     + " → 点它中心 (" + best.cx() + "," + best.cy() + ")");
             CORE.tapAt(best.cx(), best.cy());
             sleep(1600);
+            boolean ok = false;
+            try { ok = Ledger.atHome(CORE); } catch (Throwable ignored) {}
+            if (ok) { VdService.detail("  ↳ 已回到本丸主界面"); return; }
+            /* 注入偶尔会掉一下：这个格还在就再点一次同一个点 */
+            VdService.detail("  ↳ 点了「本丸」格没落地 → 原地再点一次");
+            CORE.tapAt(best.cx(), best.cy());
+            sleep(1600);
         }
         boolean home = false;
         try { home = Ledger.atHome(CORE); } catch (Throwable ignored) {}
@@ -376,6 +383,14 @@ public class EnshuPilot {
         if ("部隊選択".equals(p)) {
             VdService.detail("  ↳ 申込直接到了「部隊選択」→ 不用再点红钮");
             return true;
+        }
+        if ("相手選択".equals(p)) {
+            /* 申込这一下偶尔点空，页面还在就直接补点一次 */
+            tap(TAP_X, TAP_Y);
+            VdService.detail("  ↳ 还停在相手選択 → 补点一次申込 (" + TAP_X + "," + TAP_Y + ")");
+            p = waitPage(6000, "相手情報", "部隊選択");
+            VdService.detail("  ↳ 补点后：" + p);
+            if ("部隊選択".equals(p)) return true;
         }
         if (!"相手情報".equals(p)) return false;
         tap(RED_X, RED_Y);
