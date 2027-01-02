@@ -34,8 +34,8 @@ public class SwordBook {
     private static final float HR0 = 25f / 1280f, HR1 = 42f / 1280f, YMIN = 130f / 1280f;
 
     /** 顶部「所持刀劍 分子/分母」窗口（2772x1280 基准，右侧那颗计数） */
-    private static final float HX0 = 2020f / 2772f, HX1 = 2340f / 2772f;
-    private static final float HY0 = 25f / 1280f, HY1 = 90f / 1280f;
+    private static final float HX0 = 1935f / 2772f, HX1 = 2190f / 2772f;
+    private static final float HY0 = 15f / 1280f, HY1 = 82f / 1280f;
 
     /** 最近一次扫描读到的「所持刀劍」分子/分母；读不到就留 0，界面照旧显示「—/—」 */
     public static int lastHold = 0, lastCap = 0;

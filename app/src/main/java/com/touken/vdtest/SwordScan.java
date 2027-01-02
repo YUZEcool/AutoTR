@@ -263,16 +263,46 @@ public class SwordScan {
     }
 
     /** 现在是不是站在「刀劍男士一覽」上：读顶部「所持刀劍 a/b」，读得到就是 */
+    /** 一览页顶部标题「刀劍男士一覽」的模板，只在首次用时载一次 */
+    private static Matcher.Tpl LIST_TPL;
+    private static boolean LIST_TRIED;
+
+    private static Matcher.Tpl listTpl(Context c) {
+        if (!LIST_TRIED) {
+            LIST_TRIED = true;
+            try {
+                for (Matcher.Tpl t : Matcher.loadAll(c, null)) if (t.name.startsWith("一览横幅")) { LIST_TPL = t; break; }
+            } catch (Throwable e) { }
+        }
+        return LIST_TPL;
+    }
+
     private static boolean inList(Context c, VdCore core) {
         /* 用台账那套「现抓一帧」：core.snapshot() 有时拿到的是几秒前的旧帧甚至黑帧，
            拿它去判「在不在一览」会把已经进到一览的画面判成不在 */
         Bitmap f = Ledger.grab(core);
         if (f == null) return false;
-        SwordBook.load(c);
-        SwordBook.readHold(f);
-        int hold = SwordBook.lastHold;
+        boolean on = false;
+        /* 先认页面标题：一览页顶部那颗「刀劍男士一覽」大字（本页 1.00、本丸 0.24、組織図 0.38）。
+           以前只靠读顶部「所持刀剣 380/380」那串数字，数字窗口偏右切掉了前半，
+           明明已经进了一览却被判成没进去，才一路乱点。 */
+        try {
+            Matcher.Tpl t = listTpl(c);
+            if (t != null) {
+                java.util.List<Matcher.Tpl> one = new java.util.ArrayList<>();
+                one.add(t);
+                for (Matcher.Hit h : Matcher.allIn(f, one, 2, 0.30, 0.0, 0.60, 0.12)) if (h.score >= 0.80) on = true;
+            }
+        } catch (Throwable e) { }
+        if (!on) {
+            try {
+                SwordBook.load(c);
+                SwordBook.readHold(f);
+                on = SwordBook.lastHold > 0;
+            } catch (Throwable e) { }
+        }
         f.recycle();
-        return hold > 0;
+        return on;
     }
 
     /** 点完按钮后别只看一眼：一览页要加载，等它一下，最多等 ms 毫秒，期间每 500ms 核一次 */
