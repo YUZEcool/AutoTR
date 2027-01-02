@@ -297,30 +297,37 @@ public class EnshuPilot {
     private static int pickOpponent(Pilot.Cb cb) {
         Bitmap f = norm(CORE.snapshot());
         if (f == null) return -1;
-        Matcher.Hit best = null;
-        try {
-            if (!APPLY_TPL.isEmpty()) {
-                for (Matcher.Hit h : Matcher.all(f, APPLY_TPL, S)) {
-                    if (h.score < 0.75) continue;
-                    if (h.cx() < 2200) continue;        /* 只认右列那颗按钮 */
-                    if (best == null || h.cy() < best.cy()) best = h;
-                }
-            }
-        } catch (Throwable ignored) {}
-        f.recycle();
-        if (best == null) {
-            VdService.detail("  ↳ 右列一个「申込」按钮都没找到 → 全都打过了");
+        if (APPLY_TPL.isEmpty()) {
+            f.recycle();
             return -1;
         }
-        TAP_X = best.cx();
-        TAP_Y = best.cy();
-        int row = 0;
+        /* 一行一行地扫：每行只在自己那条带子里找按钮。
+           （不能整屏找一遍——整屏匹配只会返回分数最高的那一个位置，
+             并不等于从上往下第一个，所以之前会莫名其妙点在第 4 行。） */
         for (int i = 0; i < ROW_Y.length; i++) {
-            if (Math.abs(ROW_Y[i] - TAP_Y) < Math.abs(ROW_Y[row] - TAP_Y)) row = i;
+            Matcher.Hit bh = null;
+            try {
+                for (Matcher.Hit h : Matcher.allIn(f, APPLY_TPL, 2,
+                        (APPLY_X - 95) / (double) BASE_W, (ROW_Y[i] - 70) / (double) BASE_H,
+                        (APPLY_X + 95) / (double) BASE_W, (ROW_Y[i] + 70) / (double) BASE_H)) {
+                    if (bh == null || h.score > bh.score) bh = h;
+                }
+            } catch (Throwable ignored) {}
+            double sc = bh == null ? -1 : bh.score;
+            VdService.detail("  ↳ 第 " + (i + 1) + " 行「申込」："
+                    + (sc < 0 ? "找不到" : String.format(Locale.US, "%.3f", sc)));
+            if (bh != null && bh.score >= 0.70) {
+                TAP_X = bh.cx();
+                TAP_Y = bh.cy();
+                VdService.detail("  ↳ 选对手：第 " + (i + 1) + " 行（从上往下第一个有申込的，点 "
+                        + TAP_X + "," + TAP_Y + "）");
+                f.recycle();
+                return i;
+            }
         }
-        VdService.detail("  ↳ 选对手：第 " + (row + 1) + " 行（模板 "
-                + String.format(Locale.US, "%.3f", best.score) + "，点 " + TAP_X + "," + TAP_Y + "）");
-        return row;
+        f.recycle();
+        VdService.detail("  ↳ 五行都没有「申込」按钮 → 全都打过了");
+        return -1;
     }
 
     /** 这一场要点的「申込」位置（模板匹配到的按钮中心） */
