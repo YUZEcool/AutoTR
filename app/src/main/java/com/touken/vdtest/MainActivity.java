@@ -3396,6 +3396,11 @@ public class MainActivity extends Activity {
     /** 战场演练：演练场对局，选对手打完回本丸。参数页口径已定稿 */
     private void buildEnshuPanel(LinearLayout p) {
         final SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        /* 本页四个参数的默认值先落盘，保证「页面上显示多少、模块就跑多少」 */
+        if (!sp.contains("ens_cnt")) sp.edit().putInt("ens_cnt", 1).apply();
+        if (!sp.contains("ens_team")) sp.edit().putInt("ens_team", 0).apply();
+        if (!sp.contains("ens_chg_cap")) sp.edit().putBoolean("ens_chg_cap", true).apply();
+        if (!sp.contains("ens_chg_every")) sp.edit().putInt("ens_chg_every", 1).apply();
 
         /* 卡：演练次数（自己填，只收 1–5 的整数，框里不带单位） */
         LinearLayout cCnt = subCard();

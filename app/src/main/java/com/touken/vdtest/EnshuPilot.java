@@ -547,7 +547,7 @@ public class EnshuPilot {
     private static void readParams(Context ctx) {
         android.content.SharedPreferences sp = ctx.getSharedPreferences("vd_pref", Context.MODE_PRIVATE);
         TEAM = Math.max(0, Math.min(4, Pilot.gi(sp, K_TEAM, 0)));
-        CNT = Math.max(1, Math.min(5, Pilot.gi(sp, K_CNT, 3)));
+        CNT = Math.max(1, Math.min(5, Pilot.gi(sp, K_CNT, 1)));   /* 默认与参数页显示一致：1 场 */
         CHG_ON = Pilot.gb(sp, K_CHG, true);
         EVERY = Math.max(1, Math.min(5, Pilot.gi(sp, K_EVERY, 1)));
     }
