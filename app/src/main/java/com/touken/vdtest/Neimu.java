@@ -51,6 +51,7 @@ public class Neimu {
     private static LinearLayout swCard;   /* 刀剑页那张卡：搜索时只重填它 */
     private static LinearLayout pageRowView;   /* 页级那一行：状况页整行收起，刷新挪进内番卡右上 */
     private static LinearLayout filterBtn;     /* 刀剑页搜索框右边那颗筛选小按钮 */
+    private static android.app.Dialog filterDlg;   /* 当前弹着的筛选选择框，点「完成」只认它 */
     private static FunnelView funnelIcon;      /* 漏斗图标：自绘，颜色跟主题走 */
 
     private static int cur = 0;      /* 停在刀剑页：这页刚按定稿做完 */
@@ -435,6 +436,8 @@ public class Neimu {
             slp.width = want;
             searchHolder.setLayoutParams(slp);
         }
+        filterBtn.setEnabled(!busy);
+        filterBtn.setAlpha(busy ? 0.45f : 1f);
         boolean on = filterOn();
         filterBtn.setBackground(round(on ? Theme.primary : Theme.soft2, dpLs(9),
                 Math.max(1, dpLs(1)), Theme.line));
@@ -465,12 +468,30 @@ public class Neimu {
     /** 点漏斗：底部弹出一张选择框，分刀种 / 极化 / 状态三类，选完点「完成」收起 */
     private static void openFilter() {
         if (act == null) return;
+        /* 采集中整册在翻、行还在往列表里加，这时候筛出来的东西没有意义，直接拦下来 */
+        if (busy) {
+            toast("正在采集，等这一轮采完再筛");
+            return;
+        }
         final android.app.Dialog d = new android.app.Dialog(act,
                 android.R.style.Theme_Translucent_NoTitleBar);
+        /* 选择框贴着那颗漏斗按钮的下沿展开：太靠底就离按钮太远，看着像两块不相干的东西 */
+        int padTop = dpLs(96);
+        if (filterBtn != null) {
+            try {
+                int[] b = new int[2];
+                filterBtn.getLocationOnScreen(b);
+                int[] w0 = new int[2];
+                android.view.View decor = act.getWindow() == null ? null
+                        : act.getWindow().getDecorView();
+                if (decor != null) decor.getLocationOnScreen(w0);
+                padTop = Math.max(dpLs(40), b[1] + filterBtn.getHeight() + dpLs(8) - w0[1]);
+            } catch (Throwable ignored) { }
+        }
         LinearLayout wrap = new LinearLayout(act);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setGravity(Gravity.BOTTOM);
-        wrap.setPadding(dpLs(14), 0, dpLs(14), dpLs(18));
+        wrap.setGravity(Gravity.TOP);
+        wrap.setPadding(dpLs(14), padTop, dpLs(14), dpLs(18));
 
         final LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -485,12 +506,14 @@ public class Neimu {
         d.setCanceledOnTouchOutside(true);
         android.view.Window win = d.getWindow();
         if (win != null) {
-            win.setGravity(Gravity.BOTTOM);
+            win.setGravity(Gravity.TOP);
             win.setBackgroundDrawable(new ColorDrawable(0x00000000));
             android.view.WindowManager.LayoutParams wl = win.getAttributes();
             wl.dimAmount = 0.35f;
             win.setAttributes(wl);
         }
+        d.setOnDismissListener(dd -> filterDlg = null);
+        filterDlg = d;
         d.show();
     }
 
@@ -558,9 +581,7 @@ public class Neimu {
         dlp.topMargin = dpLs(14);
         box.addView(done, dlp);
         Ledger.press(done, () -> {
-            android.view.ViewParent vp = box.getParent();
-            while (vp != null && !(vp instanceof android.app.Dialog)) vp = vp.getParent();
-            if (vp != null) ((android.app.Dialog) vp).dismiss();
+            if (filterDlg != null) filterDlg.dismiss();
         });
     }
 
@@ -1730,6 +1751,7 @@ public class Neimu {
         tsView.setText(ts.isEmpty() ? "点检 —" : "点检 " + ts);
         rfBtn.setText(busy ? Ledger.BUSY_TEXT : "刷新");
         rfBtn.setAlpha(busy ? 0.5f : 1f);
+        paintFilterBtn();
     }
 
     /* ---------------- 刷新 ---------------- */
