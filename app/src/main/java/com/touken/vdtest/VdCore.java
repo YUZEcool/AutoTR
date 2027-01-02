@@ -669,10 +669,15 @@ public class VdCore {
      */
     public String cleanOutput(boolean keepMaps) {
         if (!shizukuReady()) return "自动清理跳过：Shizuku 未授权";
-        /* 手动清除时把后台日志也清掉：日志写在 App 内部目录里（读图/注入明细），不清就永远占着 */
+        /* 手动清除时把后台日志也清掉：日志写在 App 内部目录里（读图/注入明细），不清就永远占着；
+           App 私有 cache 目录里存的是中间截图（整屏 PNG、刀账逐屏图），也一起扫掉 */
         if (!keepMaps && act != null) {
             try { new java.io.FileOutputStream(new File(act.getFilesDir(), "运行日志.txt")).close(); }
             catch (Throwable ignored) {}
+            try {
+                File[] fs = act.getCacheDir().listFiles();
+                if (fs != null) for (File f : fs) { try { deleteTree(f); } catch (Throwable ignored) {} }
+            } catch (Throwable ignored) {}
         }
         try {
             String cmd = "D='" + OUT_DIR + "'; "
@@ -711,6 +716,34 @@ public class VdCore {
         }
     }
 
+    /** App 私有 cache 目录现在多大（KB），用于和手机存储里显示的数字对齐 */
+    private int cacheDirKb() {
+        try {
+            File d = (act == null) ? null : act.getCacheDir();
+            long b = sizeOf(d);
+            return (int) (b / 1024);
+        } catch (Throwable t) { return 0; }
+    }
+
+    private static long sizeOf(File f) {
+        if (f == null || !f.exists()) return 0;
+        if (f.isFile()) return f.length();
+        long sum = 0;
+        File[] cs = f.listFiles();
+        if (cs != null) for (File c : cs) sum += sizeOf(c);
+        return sum;
+    }
+
+    /** 递归删除文件或整个目录 */
+    private static void deleteTree(File f) {
+        if (f == null) return;
+        if (f.isDirectory()) {
+            File[] cs = f.listFiles();
+            if (cs != null) for (File c : cs) deleteTree(c);
+        }
+        f.delete();
+    }
+
     /** 旧版把中间帧丢在 App 外部私有目录里，这里给清理和统计用（没有就返回空串） */
     private String tmpLegacyDir() {
         try {
@@ -739,7 +772,7 @@ public class VdCore {
             int m = parseInt(v.length > 1 ? v[1] : "0");
             int kb = parseInt(v.length > 2 ? v[2] : "0");
             int extra = parseInt(v.length > 3 ? v[3] : "0");
-            int total = kb + extra;
+            int total = kb + extra + cacheDirKb();   /* 加上 App 私有 cache 里的中间截图，跟手机里看到的对得上 */
             return total >= 1024 ? String.format(java.util.Locale.US, "%.1f MB", total / 1024f) : (total + " KB");
         } catch (Throwable t) {
             return "—";
