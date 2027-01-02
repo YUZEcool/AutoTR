@@ -351,7 +351,8 @@ public class SwordScan {
         int lo = Math.max(1, ps - cs), hi = Math.min(ps, cs);
         if (hi < lo) return pred > 0 ? pred : Math.max(1, ps - cs);
         if (pred > 0) {
-            lo = Math.max(1, pred - 2);
+            /* 下界只能往上抬、不能把上面那条 ps-cs 的约束冲掉，否则 k>cs 又要越界 */
+            lo = Math.max(lo, pred - 2);
             hi = Math.min(hi, pred + 2);
         }
         int bestShift = -1, bestSc = -99999, bestSolid = 0;

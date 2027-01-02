@@ -240,6 +240,13 @@ public class NumBook2 {
                 }
             }
         }
+        /* 收尾：循环最后一个 x 只够让 gap 变成 1（判定「断开」要求 gap>1），
+           所以最右边那段永远关不上 —— 以前 199 读成 19、10 读成 1、68/68 读成 68/6
+           全是这一个原因。补上。 */
+        if (start >= 0) {
+            int e = box[2];
+            if (e - start >= 1) { out.add(start); out.add(e); }
+        }
         if (out.isEmpty()) return null;
         int[] r = new int[out.size()];
         for (int i = 0; i < r.length; i++) r[i] = out.get(i);
