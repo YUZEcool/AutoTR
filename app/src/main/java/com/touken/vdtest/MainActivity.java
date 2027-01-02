@@ -5520,21 +5520,22 @@ public class MainActivity extends Activity {
         TextView dsub = new TextView(this);
         dsub.setTextSize(11);
         dsub.setTextColor(C_SUB);
-        dsub.setText("全部放在 AutoTR/debug/ 一个目录里，排查时整包发人；"
-                + "\n关掉后不再写新文件（日志照写），已存的可到「存储与清理」里清掉");
+        dsub.setText("仅开发者排查用，普通使用不需要开。开启后逐屏截图与识别明细"
+                + "\n写到 AutoTR/debug/ 一个目录里（一次刷新一个文件夹，只留最近 3 次）；"
+                + "\n关闭时不写任何调试文件，日志照写、挂机流程不受影响");
         dsub.setPadding(0, dp(3), 0, 0);
         dl.addView(dt);
         dl.addView(dsub);
         dbgRow.addView(dl, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         Switch swDbg = themeSwitch();
-        swDbg.setChecked(getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_DBG, true));
+        swDbg.setChecked(getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_DBG, false));
         swDbg.setOnCheckedChangeListener((v, on) -> {
             getSharedPreferences(PREF, MODE_PRIVATE).edit().putBoolean(KEY_DBG, on).apply();
             VdCore.DBG_ON = on;
-            VdService.logS(on ? "调试取证已开 → " + VdCore.shotDir() + "/"
-                    : "调试取证已关，不再往 debug/ 写文件");
-            toast(on ? "会存调试文件（AutoTR/debug/）" : "不再存调试文件");
+            VdService.logS(on ? "调试取证已开（开发者排查用）→ " + VdCore.shotDir() + "/"
+                    : "调试取证已关（默认），不再往 debug/ 写文件");
+            toast(on ? "已开启调试取证（仅排查用）：AutoTR/debug/" : "已关闭调试取证，不再写调试文件");
         });
         VdCore.DBG_ON = swDbg.isChecked();
         dbgRow.addView(swDbg);

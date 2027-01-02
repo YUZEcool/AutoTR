@@ -44,8 +44,9 @@ public class VdCore {
     public static final String SUB_SHOT_SWORD = "sword";        /* debug/sword：刀剑页 */
     public static final String SUB_SHOT_SWORD_SEQ = "sword/seq";/* debug/sword/seq：逐屏图 + rows.tsv */
 
-    /** 「保存调试取证」开关：关掉后不再往 debug/ 写新文件（日志照写） */
-    public static volatile boolean DBG_ON = true;
+    /** 「保存调试取证」开关：**默认关**。这是给开发者排查问题用的，普通使用不需要开，
+        关着就不往 debug/ 写任何文件（日志照写、流程不受影响）。 */
+    public static volatile boolean DBG_ON = false;
 
     private static void mkdirs(String path) {
         try { java.io.File d = new java.io.File(path); if (!d.exists()) d.mkdirs(); } catch (Throwable ignored) {}
