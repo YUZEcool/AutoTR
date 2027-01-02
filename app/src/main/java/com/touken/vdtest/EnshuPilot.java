@@ -212,6 +212,7 @@ public class EnshuPilot {
         long end = System.currentTimeMillis() + ms;
         while (System.currentTimeMillis() < end && Pilot.running) {
             String p = pageName();
+            if ("黑屏".equals(p)) { sleep(350); continue; }   /* 黑屏是切场面，接着等 */
             for (String w : want) if (w.equals(p)) return p;
             sleep(350);
         }
@@ -226,10 +227,26 @@ public class EnshuPilot {
      */
     private static boolean gotoOpponentList(Pilot.Cb cb) {
         int unknown = 0;
-        for (int i = 0; i < 14 && Pilot.running; i++) {
+        int blankMs = 0;
+        for (int i = 0; i < 40 && Pilot.running; i++) {
             String p = pageName();
+            if ("相手選択".equals(p)) {
+                VdService.detail("  ↳ 当前页面：相手選択");
+                return true;
+            }
+            if ("黑屏".equals(p)) {
+                /* 切场面的黑屏：只等，不点，也不记作认不出 */
+                blankMs += 700;
+                if (blankMs > 20000) {
+                    VdService.detail("  ↳ 屏黑着等 " + (blankMs / 1000) + " 秒还没出画面 → 停手存图");
+                    saveShot("演练黑屏");
+                    return false;
+                }
+                sleep(700);
+                continue;
+            }
+            blankMs = 0;
             VdService.detail("  ↳ 当前页面：" + p);
-            if ("相手選択".equals(p)) return true;
             if ("本丸".equals(p)) {
                 unknown = 0;
                 tap(MENU_X, MENU_Y);
@@ -246,7 +263,7 @@ public class EnshuPilot {
                 unknown = 0;
                 tap(ENSHU_MENU_X, ENSHU_MENU_Y);
                 VdService.detail("  ↳ 点「演練」(" + ENSHU_MENU_X + "," + ENSHU_MENU_Y + ")，等这一屏画出来");
-                String after = waitPage(5000, "相手選択", "本丸");
+                String after = waitPage(10000, "相手選択", "本丸");
                 VdService.detail("  ↳ 点完演練：" + after);
                 continue;
             }
@@ -558,18 +575,34 @@ public class EnshuPilot {
     }
 
     /** 页面判定：只看固定坐标的颜色，不看文字、不用模板（模板只用来认 戦闘結果/会話） */
+    /** 整屏是不是黑的（切场景那几秒会全黑，这时候千万别点，一点就点到别的按钮上） */
+    private static boolean blankFrame(Bitmap f) {
+        int w = f.getWidth(), h = f.getHeight();
+        if (w <= 0 || h <= 0) return true;
+        int max = 0;
+        for (int gy = 1; gy <= 4; gy++) {
+            for (int gx = 1; gx <= 6; gx++) {
+                int c = at(f, BASE_W * gx / 7, BASE_H * gy / 5);
+                int lum = (((c >> 16) & 0xFF) * 77 + ((c >> 8) & 0xFF) * 150 + (c & 0xFF) * 29) >> 8;
+                if (lum > max) max = lum;
+            }
+        }
+        return max < 24;
+    }
+
     private static String pageOf(Bitmap f) {
         int w = f.getWidth(), h = f.getHeight();
         if (w <= 0 || h <= 0) return "未知";
-        /* 本丸：右上「目録」绿块 */
-        if (isGreen(at(f, MENU_X, MENU_Y)) && isGreen(at(f, MENU_X - 60, MENU_Y))
-                && isGreen(at(f, MENU_X + 60, MENU_Y))) return "本丸";
+        if (blankFrame(f)) return "黑屏";
+        /* 相手表選択：必须先于「本丸」判——这一页右上角也有那颗绿色「目録」按钮，
+           先判本丸会把对手列表当成主界面，然后一直点目録，永远进不去。 */
+        if (matchAny(f, OPP_TPL)) return "相手選択";
+        if (matchAny(f, APPLY_TPL)) return "相手選択";
         /* 目録弹窗：面板大面积米白 + 「演練」按钮那片红字（按红像素数判，单点会落在字缝上取到粉边） */
         if (lum(at(f, 1000, 120)) > 225 && redBoxCount(f, 440, 640, 840, 775) >= 500) return "目録";
-        /* 相手表選択：先认顶部标题「演練相手選択」横幅（五行都打完后申込按钮会全没，标题还在） */
-        if (matchAny(f, OPP_TPL)) return "相手選択";
-        /* 兜底：右列还能找到「申込」按钮本体 */
-        if (matchAny(f, APPLY_TPL)) return "相手選択";
+        /* 本丸：右上「目録」绿块（上面两页都排掉了，这里才准） */
+        if (isGreen(at(f, MENU_X, MENU_Y)) && isGreen(at(f, MENU_X - 60, MENU_Y))
+                && isGreen(at(f, MENU_X + 60, MENU_Y))) return "本丸";
         /* 部队页 / 相手情報：右下红钮都在，用页签带区分 */
         if (isRed(at(f, RED_X, RED_Y))) {
             int redTabs = 0;
