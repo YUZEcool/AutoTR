@@ -280,7 +280,7 @@ public class SwordScan {
         List<SwordBook.Row> all = new java.util.ArrayList<>();
         List<String> prev = null;
         int[] prevTops = null;
-        int stuck = 0;
+        int stuck = 0, dupScreens = 0;
         for (int s = 1; s <= 120; s++) {
             List<SwordBook.Row> rows = readScreen(c, core, true);
             /* 一屏读不到行不一定是到底：画面可能还在滑、或者刚好停在行与行的缝里。
@@ -313,28 +313,33 @@ public class SwordScan {
             } else {
                 /* 先用位置配准算重叠行数（最可靠）；配准失败再退回按名字对缝。
                    顺带拿真实滚动量校准下一次的手势距离 —— 每屏都校准，滚动量就不会一点点漂。 */
-                int ov;
-                int[] al = alignTops(prevTops, tops);
-                if (al[1] >= 2 && al[2] >= 1) {
-                    ov = Math.min(al[2], Math.min(prev.size(), rows.size()));
-                    int rowH = rowH(prevTops);
-                    if (rowH > 60 && al[0] > 40) {
-                        int want = rowH * 3;                       // 目标：每滚一次前进约三行
-                        float k = want / (float) al[0];
-                        if (k < 0.7f) k = 0.7f;
-                        if (k > 1.3f) k = 1.3f;
-                        int np = Math.round((swipePx > 0 ? swipePx : H_REF * 0.46f) * k);
-                        int lo = Math.round(H_REF * 0.26f), hi = Math.round(H_REF * 0.60f);
-                        swipePx = Math.max(lo, Math.min(hi, np));
-                    }
-                } else {
-                    ov = overlap(prev, sig);
+                int ov = overlap(prev, sig);
+                /* 滚动量校准：这一屏实际前进了几行 = 上一屏行数 - 重叠行数。
+                   目标每次前进约三行；上一屏只前进了 1 行就把手势拉长，前进了 5 行就缩短。 */
+                int moved = prev.size() - ov;
+                if (rowH(prevTops) > 60 && moved >= 1 && moved <= prev.size()) {
+                    float k = 3f / (float) moved;
+                    if (k < 0.7f) k = 0.7f;
+                    if (k > 1.3f) k = 1.3f;
+                    int np = Math.round((swipePx > 0 ? swipePx : H_REF * 0.46f) * k);
+                    int lo = Math.round(H_REF * 0.26f), hi = Math.round(H_REF * 0.60f);
+                    swipePx = Math.max(lo, Math.min(hi, np));
                 }
                 if (ov >= rows.size()) {
                     /* 内容全在上一屏里。可能是真的没滚（滚到底了），也可能是好几把
                        同名同值刀撞在一起 —— 两种情况分开记，别把同名刀当成「到底」 */
                     log("第 " + s + " 屏整屏都在上一屏里" + (unmoved ? "（画面没滚）" : "（画面滚了，疑似同名同值刀）"));
+                    if (!unmoved) {
+                        if (++dupScreens >= 3) {
+                            /* 位置明明动了却连着几屏都对不上名字：说明对缝判断偏保守，
+                               那就先按「前进一行」把最下面那行收进来，别整册卡在原地。 */
+                            log("连续 3 屏对不上名字但画面在动 → 改按前进 1 行收数");
+                            all.add(rows.get(rows.size() - 1));
+                            dupScreens = 0;
+                        }
+                    }
                 } else {
+                    dupScreens = 0;
                     all.addAll(rows.subList(ov, rows.size()));
                 }
             }

@@ -369,13 +369,37 @@ public class SwordBook {
     private static final float[] SY1 = {-75f, -35f, 2f, 44f};
 
     /** 一行里把 Lv / 乱舞 / 生存 / 気力 与八格属性全读掉，读不到的留 -1 */
+    /**
+     一条小字读不到就自己上下试几像素。kind：0=Lv(1..199) 1=乱舞(1..10) 2=生存(a/b,b<=300) 3=气力(a/b,b<=100)。
+     带值域校验，所以试的时候不会把上一行/下一行的数字认成熟。
+     */
+    private static String numTyped(Bitmap f, int seg0, int H, float bx0, float bx1, float by0, float by1, int kind) {
+        int[] dys = {0, -8, 8, -16, 16, -24, 24, -33, 33};
+        for (int d : dys) {
+            String s = numAt(f, seg0 + d, H, bx0, bx1, by0, by1);
+            if (okVal(s, kind)) return s;
+        }
+        return null;
+    }
+
+    private static boolean okVal(String s, int kind) {
+        if (s == null) return false;
+        if (kind == 0 || kind == 1) {
+            int v = val(s);
+            return kind == 0 ? (v >= 1 && v <= 199) : (v >= 1 && v <= 10);
+        }
+        int[] a = pair(s);
+        int cap = kind == 2 ? 300 : 100;
+        return a[0] >= 0 && a[1] >= a[0] && a[1] >= 12 && a[1] <= cap;
+    }
+
     /** 拿「生存 当前/上限」这格搜纵向偏移：读得到、a<=b、b 在 12..300 之间就算找准了 */
     private static int bestDy(Bitmap f, int seg0, int H) {
         int[] cand = {0, -3, 3, -6, 6, -9, 9, -12, 12, -15, 15};
         for (int dy : cand) {
-            String hp = numAt(f, seg0 + dy, H, SX[2], LX1, SY0[2], SY1[2]);
-            int[] a = pair(hp);
-            if (a[0] >= 0 && a[1] >= a[0] && a[1] >= 12 && a[1] <= 300) return dy;
+            if (okVal(numAt(f, seg0 + dy, H, SX[2], LX1, SY0[2], SY1[2]), 2)) return dy;
+            if (okVal(numAt(f, seg0 + dy, H, SX[3], LX1, SY0[3], SY1[3]), 3)) return dy;
+            if (okVal(numAt(f, seg0 + dy, H, SX[1], LX1, SY0[1], SY1[1]), 1)) return dy;
         }
         return 0;
     }
@@ -384,10 +408,12 @@ public class SwordBook {
         if (!NumBook.ready()) { r.numDetail = "数字模板没载入"; return; }
         int W = f.getWidth(), H = f.getHeight();
         seg0 += bestDy(f, seg0, H);
-        String lv = numAt(f, seg0, H, SX[0], LX1, SY0[0], SY1[0]);
-        String rp = numAt(f, seg0, H, SX[1], LX1, SY0[1], SY1[1]);
-        String hp = numAt(f, seg0, H, SX[2], LX1, SY0[2], SY1[2]);
-        String ki = numAt(f, seg0, H, SX[3], LX1, SY0[3], SY1[3]);
+        /* 四条小字各自单独微调：整行锚点是对的，但这一条自己的位置可能差几像素，
+           以前一条读空就一直是「—」（极化刀 Lv 一直读不出来就是这个原因）。 */
+        String lv = numTyped(f, seg0, H, SX[0], LX1, SY0[0], SY1[0], 0);
+        String rp = numTyped(f, seg0, H, SX[1], LX1, SY0[1], SY1[1], 1);
+        String hp = numTyped(f, seg0, H, SX[2], LX1, SY0[2], SY1[2], 2);
+        String ki = numTyped(f, seg0, H, SX[3], LX1, SY0[3], SY1[3], 3);
         r.lv = val(lv);
         r.rp = val(rp);
         int[] a = pair(hp);
