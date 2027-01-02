@@ -301,7 +301,8 @@ public class EnshuPilot {
         try {
             if (!APPLY_TPL.isEmpty()) {
                 for (Matcher.Hit h : Matcher.all(f, APPLY_TPL, S)) {
-                    if (h.score < 0.80) continue;
+                    if (h.score < 0.75) continue;
+                    if (h.cx() < 2200) continue;        /* 只认右列那颗按钮 */
                     if (best == null || h.cy() < best.cy()) best = h;
                 }
             }
@@ -340,20 +341,19 @@ public class EnshuPilot {
 
     /** 相手情報 → 点红色「部隊選択」，确认真的到了部隊選択页 */
     private static boolean toTeamPage(Pilot.Cb cb) {
+        /* 点完申込先等「演練相手情報」画出来（最多 6 秒）：这几页都有绿目録，判页顺序已修正 */
+        String p = waitPage(6000, "相手情報", "部隊選択");
+        VdService.detail("  ↳ 点完申込：" + p);
         for (int i = 0; i < 4 && Pilot.running; i++) {
-            String p = pageName();
-            VdService.detail("  ↳ 点部隊選択前页面：" + p);
             if ("部隊選択".equals(p)) return true;
             if (!"相手情報".equals(p)) {
-                /* 已经在别的页（相手表選択 / 戦闘結果 过场）：再等一等，不乱点 */
-                sleep(800);
-                continue;
+                VdService.detail("  ↳ 没进相手情報（当前 " + p + "）");
+                return false;
             }
             tap(RED_X, RED_Y);
             VdService.detail("  ↳ 点「部隊選択」(" + RED_X + "," + RED_Y + ")");
-            sleep(1000);
+            p = waitPage(4000, "部隊選択", "相手情報");
         }
-        String p = pageName();
         if ("部隊選択".equals(p)) return true;
         saveShot("没到部队页");
         return false;
@@ -600,10 +600,8 @@ public class EnshuPilot {
         if (matchAny(f, APPLY_TPL)) return "相手選択";
         /* 目録弹窗：面板大面积米白 + 「演練」按钮那片红字（按红像素数判，单点会落在字缝上取到粉边） */
         if (lum(at(f, 1000, 120)) > 225 && redBoxCount(f, 440, 640, 840, 775) >= 500) return "目録";
-        /* 本丸：右上「目録」绿块（上面两页都排掉了，这里才准） */
-        if (isGreen(at(f, MENU_X, MENU_Y)) && isGreen(at(f, MENU_X - 60, MENU_Y))
-                && isGreen(at(f, MENU_X + 60, MENU_Y))) return "本丸";
-        /* 部队页 / 相手情報：右下红钮都在，用页签带区分 */
+        /* 部队页 / 相手情報：右下红钮都在，用页签带区分。
+           必须排在「本丸」之前——这几页右上角都有那颗绿「目録」，先判本丸会把它们全当主界面。 */
         if (isRed(at(f, RED_X, RED_Y))) {
             int redTabs = 0;
             for (int x : TAB_X) if (isRed(at(f, x, TAB_Y))) redTabs++;
@@ -612,6 +610,9 @@ public class EnshuPilot {
             if (redTabs + greyTabs >= 3) return "部隊選択";
             return "相手情報";
         }
+        /* 本丸：右上「目録」绿块（最泛的特征，放最后） */
+        if (isGreen(at(f, MENU_X, MENU_Y)) && isGreen(at(f, MENU_X - 60, MENU_Y))
+                && isGreen(at(f, MENU_X + 60, MENU_Y))) return "本丸";
         /* 战斗结算 / 会话：这两页只靠模板（各自页面特征不明显） */
         if (matchAny(f, RESULT_TPL)) return "戦闘結果";
         if (matchAny(f, CONV_TPL)) return "会話";
