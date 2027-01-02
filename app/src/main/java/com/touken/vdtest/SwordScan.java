@@ -162,6 +162,17 @@ public class SwordScan {
     }
 
     /** 往下翻：慢拖，到位后先按住不放、停稳了再抬手，落点可预期、没有惯性 */
+    private static final float H_REF = 1280f;
+
+    /** 上一屏各个名字段的起点之间的典型行距 */
+    private static int rowH(int[] tops) {
+        if (tops == null || tops.length < 2) return 0;
+        int[] d = new int[tops.length - 1];
+        for (int i = 0; i < d.length; i++) d[i] = tops[i + 1] - tops[i];
+        java.util.Arrays.sort(d);
+        return d[d.length / 2];
+    }
+
     private static void swipePage(VdCore core) {
         /* 慢拖 24 步 × 45ms（约 1.1 秒）走 0.46 屏高（约 3 行），
            到终点先按住 500ms 再抬手 —— 手指是停着抬起来的，松手速度≈0，
@@ -169,7 +180,13 @@ public class SwordScan {
            判重叠、判到底、去重都靠得住。 */
         int x = Math.round(0.55f * core.curWidth());
         int h = core.curHeight();
-        core.dragAtHold(x, Math.round(0.86f * h), x, Math.round(0.40f * h), 200, 24, 45, 500);
+        /* 距离用 swipePx（按实测滚动量实时校准），没校准过就用 0.46 屏高。
+           起点固定在 0.88 屏高处，保证往下拖的距离不够时也还在列表里。 */
+        int px = swipePx > 0 ? Math.round(swipePx * h / H_REF) : Math.round(0.46f * h);
+        int y1 = Math.round(0.88f * h);
+        int y2 = y1 - px;
+        if (y2 < Math.round(0.20f * h)) y2 = Math.round(0.20f * h);
+        core.dragAtHold(x, y1, x, y2, 200, 24, 45, 500);
     }
 
     /** 往上翻回顶部：切筛选后列表本来会回顶，这一步是给「第一轮」兜底的 */
@@ -183,9 +200,13 @@ public class SwordScan {
     }
 
     /** 一行的指纹：用来判「整屏没动」和「两屏重叠了几行」 */
+    /**
+     跨屏对缝只认刀名：以前把 Lv/生存/气力/两格属性也编进去，只要哪一次有一格没读到，
+     整排就对不上，于是每一屏都被当成全新内容加进去（380 只能读出 497）。
+     数值读漏是常事，名字认得就说明是同一把。
+     */
     private static String key(SwordBook.Row r) {
-        return (r.name == null ? "?" : r.name) + '/' + r.lv + '/' + r.hp + '/' + r.hpMax
-                + '/' + r.ki + '/' + r.v[0] + '/' + r.v[7] + '/' + r.inj;
+        return r.name == null ? "?" : r.name;
     }
 
     private static List<String> keys(List<SwordBook.Row> rows) {
@@ -195,12 +216,56 @@ public class SwordScan {
     }
 
     /** 上一屏的尾巴和新一屏的开头重合几行 */
+    /**
+     两屏按「名字段的 y 位置」做配准：返回 {dy, 命中行数, 与上一屏尾部连续重合的行数}。
+     列表每滚一次，行位置会整体上移若干个像素；用位置配准能精确知道滚了多少、重了几行，
+     不依赖读数（读数一漏就整排对不上，是 497 那个数的来源）。
+     */
+    private static int[] alignTops(int[] prev, int[] cur) {
+        int[] out = {-1, 0, 0};
+        if (prev == null || cur == null || prev.length == 0 || cur.length == 0) return out;
+        int bestDy = -1, bestHit = 0;
+        for (int i = 0; i < prev.length; i++) {
+            for (int j = 0; j < cur.length; j++) {
+                int dy = prev[i] - cur[j];
+                int hit = 0;
+                for (int a = 0; a < prev.length; a++) {
+                    int want = prev[a] - dy;
+                    for (int b = 0; b < cur.length; b++) {
+                        if (Math.abs(cur[b] - want) <= 4) { hit++; break; }
+                    }
+                }
+                if (hit > bestHit) { bestHit = hit; bestDy = dy; }
+            }
+        }
+        if (bestHit < 2 || bestDy <= 0) return out;
+        /* 从上一屏尾部往前数，有连续多少行能在这一屏里找到对应位置 */
+        int ov = 0;
+        for (int a = prev.length - 1; a >= 0; a--) {
+            int want = prev[a] - bestDy;
+            boolean found = false;
+            for (int b = 0; b < cur.length; b++) {
+                if (Math.abs(cur[b] - want) <= 4) { found = true; break; }
+            }
+            if (!found) break;
+            ov++;
+        }
+        out[0] = bestDy;
+        out[1] = bestHit;
+        out[2] = ov;
+        return out;
+    }
+
+    /** 每次翻屏滚多远（像素，按当前屏高实时改）：按实测的滚动量校准，让它稳定地滚约三行 */
+    private static int swipePx = -1;
+
     private static int overlap(List<String> prev, List<String> cur) {
         int max = Math.min(prev.size(), cur.size());
         for (int k = max; k > 0; k--) {
             boolean ok = true;
             for (int i = 0; i < k; i++) {
-                if (!prev.get(prev.size() - k + i).equals(cur.get(i))) { ok = false; break; }
+                String a = prev.get(prev.size() - k + i), b = cur.get(i);
+                if (!a.equals(b) && !"?".equals(a) && !"?".equals(b)) { ok = false; break; }
             }
             if (ok) return k;
         }
@@ -246,7 +311,25 @@ public class SwordScan {
             if (prev == null) {
                 all.addAll(rows);
             } else {
-                int ov = overlap(prev, sig);
+                /* 先用位置配准算重叠行数（最可靠）；配准失败再退回按名字对缝。
+                   顺带拿真实滚动量校准下一次的手势距离 —— 每屏都校准，滚动量就不会一点点漂。 */
+                int ov;
+                int[] al = alignTops(prevTops, tops);
+                if (al[1] >= 2 && al[2] >= 1) {
+                    ov = Math.min(al[2], Math.min(prev.size(), rows.size()));
+                    int rowH = rowH(prevTops);
+                    if (rowH > 60 && al[0] > 40) {
+                        int want = rowH * 3;                       // 目标：每滚一次前进约三行
+                        float k = want / (float) al[0];
+                        if (k < 0.7f) k = 0.7f;
+                        if (k > 1.3f) k = 1.3f;
+                        int np = Math.round((swipePx > 0 ? swipePx : H_REF * 0.46f) * k);
+                        int lo = Math.round(H_REF * 0.26f), hi = Math.round(H_REF * 0.60f);
+                        swipePx = Math.max(lo, Math.min(hi, np));
+                    }
+                } else {
+                    ov = overlap(prev, sig);
+                }
                 if (ov >= rows.size()) {
                     /* 内容全在上一屏里。可能是真的没滚（滚到底了），也可能是好几把
                        同名同值刀撞在一起 —— 两种情况分开记，别把同名刀当成「到底」 */

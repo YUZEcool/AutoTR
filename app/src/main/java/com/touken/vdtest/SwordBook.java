@@ -246,8 +246,11 @@ public class SwordBook {
                     continue;
                 }
                 if (bad) {
-                    det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 名字认得但数值不合理，数值作废");
+                    det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 属性过半是个位数，数值作废");
                     clearNums(r);
+                } else {
+                    /* 个别格子读成个位数就废掉那一格，其余保留 */
+                    for (int i = 0; i < 8; i++) if (r.v[i] >= 0 && r.v[i] <= 9) r.v[i] = -1;
                 }
                 r.kd = kindOf(r.name);
                 lastY = sg[0];
@@ -362,13 +365,25 @@ public class SwordBook {
     /** 左侧四行小字（刀剑 Lv / 乱舞 Lv / 生存 / 気力）的 x 窗口与 y 偏移：右界都取数字右侧空白前 */
     private static final float LX0 = 1032f, LX1 = 1160f;
     private static final float[] SX = {1090f, 1110f, 1032f, 1032f};
-    private static final float[] SY0 = {-118f, -78f, -37f, 3f};
-    private static final float[] SY1 = {-77f, -37f, 3f, 43f};
+    private static final float[] SY0 = {-119f, -79f, -38f, 2f};
+    private static final float[] SY1 = {-75f, -35f, 2f, 44f};
 
     /** 一行里把 Lv / 乱舞 / 生存 / 気力 与八格属性全读掉，读不到的留 -1 */
+    /** 拿「生存 当前/上限」这格搜纵向偏移：读得到、a<=b、b 在 12..300 之间就算找准了 */
+    private static int bestDy(Bitmap f, int seg0, int H) {
+        int[] cand = {0, -3, 3, -6, 6, -9, 9, -12, 12, -15, 15};
+        for (int dy : cand) {
+            String hp = numAt(f, seg0 + dy, H, SX[2], LX1, SY0[2], SY1[2]);
+            int[] a = pair(hp);
+            if (a[0] >= 0 && a[1] >= a[0] && a[1] >= 12 && a[1] <= 300) return dy;
+        }
+        return 0;
+    }
+
     private static void fillNums(Bitmap f, int seg0, Row r) {
         if (!NumBook.ready()) { r.numDetail = "数字模板没载入"; return; }
         int W = f.getWidth(), H = f.getHeight();
+        seg0 += bestDy(f, seg0, H);
         String lv = numAt(f, seg0, H, SX[0], LX1, SY0[0], SY1[0]);
         String rp = numAt(f, seg0, H, SX[1], LX1, SY0[1], SY1[1]);
         String hp = numAt(f, seg0, H, SX[2], LX1, SY0[2], SY1[2]);
@@ -390,6 +405,13 @@ public class SwordBook {
             int gx0 = (int) Math.round(W * AX[i] / 2772f) + inset;
             int gx1 = (int) Math.round(W * AX[i + 1] / 2772f) - inset;
             String s = NumBook.read(f, gx0, gx1, gy0, gy1);
+            if (val(s) < 0) {
+                /* 单格读不到：这一格自己再上下试几像素（整行锚点是对的，但格子边界可能差一两像素） */
+                for (int d : new int[]{-4, 4, -7, 7}) {
+                    String s2 = NumBook.read(f, gx0, gx1, gy0 + d, gy1 + d);
+                    if (val(s2) >= 0) { s = s2; break; }
+                }
+            }
             r.v[i] = val(s);
             /* 满格黄底暂不打标：游戏数值栏本身就是统一米黄底、个别格才是白的，靠底色判满会错标 */
             sb.append(' ').append(nz(s));
@@ -560,8 +582,9 @@ public class SwordBook {
         for (int i = 0; i < 8; i++) {
             if (r.v[i] >= 0) { got++; if (r.v[i] <= 9) small++; }
         }
-        if (got < 5) return true;          // 八格里读到的不到一半，锚点本身就是歪的
-        return small >= 5;                 // 过半是个位数：不可能是真的属性
+        /* 过半是个位数才算整行读错；只是有几格没读到，不该把整行数值全废掉，
+           那样卡片上会全变成「—」（508 那轮就是这样）。 */
+        return small >= 5;
     }
 
     /** 数值判成不可信时清空，界面照旧显示「—」，绝不显示假数 */
