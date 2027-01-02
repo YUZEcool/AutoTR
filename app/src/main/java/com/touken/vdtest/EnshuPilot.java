@@ -191,18 +191,42 @@ public class EnshuPilot {
 
     /* ================= 各阶段 ================= */
 
-    /** 把画面弄到「演練相手表選択」 */
+    /** 把画面弄到「演練相手表選択」：本丸→目録→演練；认不出来就停手存图，绝不盲点一大堆 */
     private static boolean gotoOpponentList(Pilot.Cb cb) {
-        for (int i = 0; i < 10 && Pilot.running; i++) {
+        int unknown = 0;
+        for (int i = 0; i < 12 && Pilot.running; i++) {
             String p = pageName();
             VdService.detail("  ↳ 当前页面：" + p);
             if ("相手選択".equals(p)) return true;
-            if ("本丸".equals(p)) { tap(MENU_X, MENU_Y); sleep(800); continue; }
-            if ("目録".equals(p)) { tap(ENSHU_MENU_X, ENSHU_MENU_Y); sleep(1000); continue; }
+            if ("本丸".equals(p)) {
+                unknown = 0;
+                tap(MENU_X, MENU_Y);
+                sleep(900);
+                /* 点完确认面板真开了，没开就再点一次目録（最多两次） */
+                if (!"目録".equals(pageName())) {
+                    VdService.detail("  ↳ 点了目録但没认出面板 → 再点一次");
+                    tap(MENU_X, MENU_Y);
+                    sleep(900);
+                }
+                continue;
+            }
+            if ("目録".equals(p)) {
+                unknown = 0;
+                tap(ENSHU_MENU_X, ENSHU_MENU_Y);
+                VdService.detail("  ↳ 点「演練」(" + ENSHU_MENU_X + "," + ENSHU_MENU_Y + ")");
+                sleep(1200);
+                continue;
+            }
             if ("相手情報".equals(p) || "部隊選択".equals(p)) { tap(BACK_X, BACK_Y); sleep(900); continue; }
-            if ("戦闘結果".equals(p)) { tap(SKIP_X, SKIP_Y); sleep(900); continue; }   /* 结算页点屏幕跳过 */
+            if ("戦闘結果".equals(p)) { tap(SKIP_X, SKIP_Y); sleep(900); continue; }
             if ("会話".equals(p)) { tapBottom(); sleep(900); continue; }
-            /* 未知页：只推一下演出，不猜按钮 */
+            /* 未知页：只轻推一下，连续两次还认不出就停手留证（原来会连点十次，很容易点到别的按钮） */
+            unknown++;
+            if (unknown >= 3) {
+                VdService.detail("  ↳ 连续 " + unknown + " 次认不出这一屏 → 停手存图");
+                saveShot("演练回不到对手列表");
+                return false;
+            }
             tapBottom();
             sleep(900);
         }
@@ -459,8 +483,8 @@ public class EnshuPilot {
         /* 本丸：右上「目録」绿块 */
         if (isGreen(at(f, MENU_X, MENU_Y)) && isGreen(at(f, MENU_X - 60, MENU_Y))
                 && isGreen(at(f, MENU_X + 60, MENU_Y))) return "本丸";
-        /* 目録弹窗：顶部大面积米白 + 第三行「演練」红字 */
-        if (lum(at(f, 1000, 120)) > 225 && isRed(at(f, ENSHU_MENU_X, ENSHU_MENU_Y))) return "目録";
+        /* 目録弹窗：面板大面积米白 + 「演練」按钮那片红字（按红像素数判，单点会落在字缝上取到粉边） */
+        if (lum(at(f, 1000, 120)) > 225 && redBoxCount(f, 440, 640, 840, 775) >= 500) return "目録";
         /* 相手表選択：先认顶部标题「演練相手選択」横幅（五行都打完后申込按钮会全没，标题还在） */
         if (matchAny(f, OPP_TPL)) return "相手選択";
         /* 兜底：右边「申込」按钮还在（两行同时有按钮才算） */
@@ -495,6 +519,25 @@ public class EnshuPilot {
         int y = (int) Math.round(ny * h / (double) BASE_H);
         if (x < 0 || y < 0 || x >= w || y >= h) return 0;
         try { return f.getPixel(x, y); } catch (Throwable t) { return 0; }
+    }
+
+    /** 一块区域里「红字」像素的个数（行长、按钮判读都用得上，比单点取色稳） */
+    private static int redBoxCount(Bitmap f, int x0, int y0, int x1, int y1) {
+        int n = 0;
+        int w = f.getWidth(), h = f.getHeight();
+        for (int y = y0; y < y1; y += 3) {
+            int py = (int) Math.round(y * h / (double) BASE_H);
+            if (py < 0 || py >= h) continue;
+            for (int x = x0; x < x1; x += 3) {
+                int px = (int) Math.round(x * w / (double) BASE_W);
+                if (px < 0 || px >= w) continue;
+                int c;
+                try { c = f.getPixel(px, py); } catch (Throwable t) { continue; }
+                int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                if (r > 150 && g < 130 && b < 130) n++;
+            }
+        }
+        return n;
     }
 
     private static int lum(int c) { return (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) / 3; }
