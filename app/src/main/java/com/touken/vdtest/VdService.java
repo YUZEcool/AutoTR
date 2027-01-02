@@ -1224,26 +1224,9 @@ public class VdService extends Service {
             while (running) {
                 try { Thread.sleep(5000); } catch (Throwable ignored) {}
                 if (core == null) continue;
-                /* 待机（没跑任务）也要做一次轻自检：宿主进程没了、或这块屏上没游戏窗口、或
-                   连续没新帧 → 自己把屏和游戏救回来。以前这里直接 continue，待机黑屏就只能等用户手动点。 */
-                if (!Pilot.running) {
-                    if (!core.hostAlive()) {
-                        log("待机自检：宿主进程不在了（会表现为游戏区一片黑）→ 整块重建");
-                        log("  " + core.rebuildNow("待机发现宿主失效"));
-                        prev = -1; stall = 0;
-                        continue;
-                    }
-                    int n2 = core.frameCount();
-                    int d2 = (prev < 0) ? -1 : (n2 - prev);
-                    prev = n2;
-                    if (d2 == 0) stall++; else stall = 0;
-                    if (stall >= 3) {
-                        log("待机自检：约 " + (stall * 5) + " 秒没新帧（游戏区黑着）→ 唤屏 + 把游戏拉回来");
-                        log("  " + core.revive());
-                        stall = 0;
-                    }
-                    continue;
-                }
+                /* 待机（没跑任务）什么都不做：不自动开游戏、也不去动你的画面。
+                   只有跑任务时才由下面的看门狗去唤游戏。 */
+                if (!Pilot.running) { prev = -1; stall = 0; continue; }
                 /* 跑到第 10 小时就把 12 小时的唤醒锁续上，保证长时间挂机不缺锁 */
                 if (lockAt > 0 && System.currentTimeMillis() - lockAt > 10L * 3600_000L) renewLock();
                 int now = core.frameCount();
