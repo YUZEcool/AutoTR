@@ -273,26 +273,56 @@ public class SwordScan {
     /** 每次翻屏滚多远（像素，按当前屏高实时改）：按实测的滚动量校准，让它稳定地滚约三行 */
     private static int swipePx = -1;
 
-    private static int overlap(List<String> prev, List<String> cur) {
-        int max = Math.min(prev.size(), cur.size());
-        int loose = -1;
-        for (int k = max; k > 0; k--) {
-            boolean ok = true, exact = true;
-            for (int i = 0; i < k; i++) {
-                String a = prev.get(prev.size() - k + i), b = cur.get(i);
-                if (a.equals(b)) continue;
-                if (nameOf(a).equals("?") || nameOf(b).equals("?")) { exact = false; continue; }
-                if (!nameOf(a).equals(nameOf(b))) { ok = false; break; }
-                exact = false;      /* 名字一样但数值不一样：同一把刀这一屏少读到几个数 */
-            }
-            if (ok) {
-                /* 数值全对上的解最可信，直接采用；只有名字对上的解先记下，
-                   等更小的 k 找不到严格解时再用它兜底。 */
-                if (exact) return k;
-                if (loose < 0) loose = k;
-            }
+    /**
+     * 给某个重叠行数打分：数值全对上 +3、名字对上 +2、有一边没认出来 -1、名字都不一样直接判死。
+     * 光认名字不行 —— 未识别行（"?"）两边都有，k 越大越容易靠它蒙对，结果把真实的新行吞掉；
+     * 所以未识别只当弱证据，不能当证据用。
+     */
+    private static int ovScore(List<String> prev, List<String> cur, int k) {
+        int sc = 0;
+        for (int i = 0; i < k; i++) {
+            String a = prev.get(prev.size() - k + i), b = cur.get(i);
+            if (a.equals(b)) { sc += 3; continue; }
+            if (nameOf(a).equals("?") || nameOf(b).equals("?")) { sc -= 1; continue; }
+            String nb = nameOf(b);
+            if (!nameOf(a).equals(nb)) return -1000;
+            /* 極轮一把一个名字，同名就是同一把，直接算对上；
+               初轮有同名刀（藤四郎一家），这时必须数值也对上才算同一把，
+               否则同一屏里的两把同名刀会被当成一把吞掉。 */
+            if (countName(cur, k, nb) > 1) return -1000;
+            sc += 2;
         }
-        return loose < 0 ? 0 : loose;
+        return sc;
+    }
+
+    /** 这一屏前 n 行里叫这个名字的有几行 */
+    private static int countName(List<String> list, int n, String name) {
+        int c = 0;
+        for (int i = 0; i < n && i < list.size(); i++) if (nameOf(list.get(i)).equals(name)) c++;
+        return c;
+    }
+
+    /**
+     * 求重叠行数。guess ≥ 0 时（滚动条已经能换算前进行数了）只在 guess 上下两行内挑，
+     * 避免「k 越大越容易被未识别行蒙对」；拿不到 guess 时退回从大到小找完全对得上的那个。
+     */
+    private static int overlap(List<String> prev, List<String> cur, int guess) {
+        int max = Math.min(prev.size(), cur.size());
+        if (guess >= 0) {
+            int lo = Math.max(0, guess - 2), hi = Math.min(max, guess + 2);
+            int bestK = Math.max(0, Math.min(max, guess)), bestSc = -99999;
+            for (int k = lo; k <= hi; k++) {
+                int sc = ovScore(prev, cur, k);
+                if (sc > bestSc || (sc == bestSc && k > bestK)) { bestSc = sc; bestK = k; }
+            }
+            return bestK;
+        }
+        for (int k = max; k > 0; k--) {
+            int sc = ovScore(prev, cur, k);
+            if (sc >= 2 * k) return k;          /* 每一行都是实打实对上的才算 */
+            if (k <= 2 && sc >= k) return k;    /* 只重叠一两行时放宽一点 */
+        }
+        return 0;
     }
 
     /** 从身份串里取出刀名部分（身份 = 刀名 + 数值指纹） */
@@ -335,6 +365,15 @@ public class SwordScan {
                     log("第 " + s + " 屏有 " + dropped + " 段没认到，重读没变好，用原结果");
                 }
             }
+            if (prev != null && rows.size() < prev.size()) {
+                /* 比上一屏还少：行距过近被并、或某段没检出，画面已经停稳了，重读不花钱 */
+                List<SwordBook.Row> again = readScreen(c, core, true);
+                if (again != null && again.size() > rows.size()) {
+                    log("第 " + s + " 屏只读到 " + rows.size() + " 行（上一屏 " + prev.size()
+                            + " 行），重读拿到 " + again.size() + " 行");
+                    rows = again;
+                }
+            }
             int[] tops = SwordBook.lastSegTops;
             boolean unmoved = sameTops(prevTops, tops);   /* 名字段位置没变 = 这一下真的没滚 */
             List<String> sig = keys(rows);
@@ -343,35 +382,34 @@ public class SwordScan {
             } else {
                 /* 先用位置配准算重叠行数（最可靠）；配准失败再退回按名字对缝。
                    顺带拿真实滚动量校准下一次的手势距离 —— 每屏都校准，滚动量就不会一点点漂。 */
-                int ov = overlap(prev, sig);
-                /* 滚动量校准。优先用右侧滚动条：它的位移比例 × 总把数 = 这一屏前进了几行，
-                   不受「行距固定导致位移有歧义」的影响；滚动条没读到时才退回按重叠行数推算。 */
+                /* 先让滚动条给出一个「这一屏前进了几行」的猜测，再用名字在这个猜测附近定案。
+                   不拿「所持总数 × 进度差」去算：絞り込み 之后滚动条是按**这一轮**的行数重新
+                   分配长度的，極轮只有四十来把，乘 380 会把 3 行算成 29 行。 */
                 float pNow = SwordBook.lastScrollP;
-                float movedRows = -1f;
                 float dp = (pNow >= 0 && pPrev >= 0) ? pNow - pPrev : 0f;
+                int guess = -1;
                 if (dp > 0 && rowAlpha > 0) {
-                    /* 每行占多少进度是这一轮自己量出来的（见下面 rowAlpha 的更新），
-                       不能拿「所持总数 × 进度差」去算：絞り込み 之后滚动条是按**这一轮**的行数
-                       重新分配长度的，極轮只有几十把，乘 380 会把 3 行算成 29 行。 */
-                    movedRows = dp / rowAlpha;
-                    log("滚动条 " + Math.round(pNow * 100) + "%，这一屏前进约 " + Math.round(movedRows) + " 行");
+                    float mr = dp / rowAlpha;
+                    guess = Math.round(rows.size() - mr);
+                    log("滚动条 " + Math.round(pNow * 100) + "%，这一屏前进约 " + Math.round(mr) + " 行");
                 } else if (pNow >= 0) {
                     log("滚动条 " + Math.round(pNow * 100) + "%");
                 }
+                int ov = overlap(prev, sig, guess);
                 int moved = prev.size() - ov;
-                /* 用名字对缝算出的真实前进行数反推「每行占多少进度」，只在这一轮内累积 */
+                /* 用这一屏的真实前进行数反推「每行占多少进度」，只在这一轮内累积 */
                 if (moved >= 1 && dp > 0) {
                     float a = dp / moved;
-                    rowAlpha = rowAlpha > 0 ? rowAlpha * 0.6f + a * 0.4f : a;
+                    if (rowAlpha <= 0) rowAlpha = a;
+                    else if (a < rowAlpha * 4f) rowAlpha = rowAlpha * 0.6f + a * 0.4f;  /* 只吸收同量级的值，防止被错判带歪 */
                 }
-                if (movedRows < 0.6f && rowH(prevTops) > 60 && moved >= 1 && moved <= prev.size())
-                    movedRows = moved;
-                if (movedRows >= 0.6f && movedRows <= 12f) {
-                    float k = 3f / movedRows;
+                /* 每屏目标前进三行多一点：手势距离按这一屏实测的前进行数缩放，重复校准不漂 */
+                if (rowH(prevTops) > 60 && moved >= 1 && moved <= prev.size()) {
+                    float k = 3.5f / moved;
                     if (k < 0.7f) k = 0.7f;
                     if (k > 1.3f) k = 1.3f;
                     int np = Math.round((swipePx > 0 ? swipePx : H_REF * 0.46f) * k);
-                    int lo = Math.round(H_REF * 0.26f), hi = Math.round(H_REF * 0.60f);
+                    int lo = Math.round(H_REF * 0.26f), hi = Math.round(H_REF * 0.62f);
                     swipePx = Math.max(lo, Math.min(hi, np));
                 }
                 if (pNow >= 0) pPrev = pNow;
