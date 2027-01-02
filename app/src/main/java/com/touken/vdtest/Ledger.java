@@ -62,7 +62,7 @@ public class Ledger {
             {"nehei_nami", "根兵糖・並"}, {"nehei_jo", "根兵糖・上"}, {"nehei_momiji", "根兵糖・紅葉"}};
 
     static final String K_TS_RES = "lg.ts.res", K_TS_CUR = "lg.ts.cur", K_TS_CARD = "lg.ts.card",
-            K_TS_SUP = "lg.ts.sup";
+            K_TS_SUP = "lg.ts.sup", K_TS_LG = "lg.ts.page";
     /** 页面上根本没有这一项时的显示口径（不是数字，不按数值样式排） */
     static final String NA = "未持有";
     static final String K_NAME = "lg.name", K_LV = "lg.lv";
@@ -394,7 +394,17 @@ public class Ledger {
                 (int) Math.round(by * core.curHeight() / (double) BASE_H));
     }
 
+    /** 页首那颗：整套读一遍（含審神者名 / Lv）。名字和等级只在页首这颗上读，页级刷新不碰 */
     static void refresh(Activity a) {
+        refresh(a, true);
+    }
+
+    /** 页级刷新（物品页）：只读这一页的内容，不读審神者名 / Lv，也不弹名字缺失提示 */
+    static void refreshItemsOnly(Activity a) {
+        refresh(a, false);
+    }
+
+    private static void refresh(Activity a, boolean saniwa) {
         final VdCore core = VdService.core;
         if (core == null || core.getDisplayId() < 0) {
             toast("还没有虚拟屏，先在首页看服务状态");
@@ -405,19 +415,24 @@ public class Ledger {
         populate();
         Glyph.load(a);
         new Thread(() -> {
-            boolean ok = scan(a, core);
+            boolean ok = scan(a, core, saniwa);
             scanning = false;
             if (a != null) a.runOnUiThread(() -> {
                 populate();
                 if (afterScan != null) afterScan.run();
                 toast(ok ? "台账已更新" : (hint.isEmpty() ? "这次没读全，已停手（详见运行日志）" : hint));
-                if (sp(a).getString(K_NAME, "").isEmpty()) warnName(a);
+                if (saniwa && sp(a).getString(K_NAME, "").isEmpty()) warnName(a);
             });
         }, "ledger-scan").start();
     }
 
     /** 本丸一站：判本丸 → 按卡片顺序逐项读；单项读不出只记日志，绝不挡住后面的卡 */
     static boolean scan(Activity a, VdCore core) {
+        return scan(a, core, true);
+    }
+
+    /** saniwa=false 时不碰審神者名和 Lv：页级刷新只管这一页的数据 */
+    static boolean scan(Activity a, VdCore core, boolean saniwa) {
         Context c = a;
         int bad = 0;
         hint = "";
@@ -474,7 +489,8 @@ public class Ledger {
             if (koshukin != null) setVal(c, "koshukin", koshukin);
             else { bad++; log("✗ 甲州金 没读出，跳过、继续读后面的"); }
 
-            /* ③ 名字与等级：读不出只报错，不挡后面的卡 */
+            /* ③ 名字与等级：只在页首那颗全局刷新时读 */
+            if (saniwa) {
             String lv = readDigitsAny(f, WIN_LV_TRY, true, "Lv");
             if (lv != null) {
                 String oldLv = sp(c).getString(K_LV, "");
@@ -498,6 +514,7 @@ public class Ledger {
                     bad++;
                     log("✗ 名字没读出（字库比对不够可信）→ 留「未读」，不猜");
                 }
+            }
             }
             f.recycle();
 
@@ -594,6 +611,7 @@ public class Ledger {
                     closePanels(core);
                 }
             }
+            if (bad == 0) stamp(c, K_TS_LG);   /* 物品页整页读全 → 页级那个总时间落一次 */
             log("本轮结束：未读出的项 " + bad + " 个" + (bad == 0 ? "" : "，其余照常入账"));
             return bad == 0;
         } catch (Throwable e) {
@@ -1817,10 +1835,11 @@ public class Ledger {
         /* 審神者那排和下面的「資源」卡之间空一行，两段信息拉开距离 */
         View gap = new View(a);
         card.addView(gap, lp(LinearLayout.LayoutParams.MATCH_PARENT, sx(26)));
-        card.addView(section(a, "資源", K_TS_RES, RES));
-        card.addView(section(a, "貨幣", K_TS_CUR, CUR));
-        card.addView(section(a, "札", K_TS_CARD, CARD));
-        card.addView(section(a, "補給", K_TS_SUP, SUP));
+        /* 每张卡不再挂自己的点检时间：物品页只留页级那一颗总时间（刷新按钮左边） */
+        card.addView(section(a, "資源", RES));
+        card.addView(section(a, "貨幣", CUR));
+        card.addView(section(a, "札", CARD));
+        card.addView(section(a, "補給", SUP));
         /* 台账里所有数字统一用等宽数字（tnum）：资源/貨幣/札/補給的数值、審神者的 Lv、每张卡的「点検」时间。
            0~9 各占同宽，含「1」的行不会被压窄、也不会显得字更小；汉字不受影响（只影响数字字形） */
         tabular(host);
@@ -1887,9 +1906,10 @@ public class Ledger {
                 + pickItems(CARD, filter).length + pickItems(SUP, filter).length;
     }
 
-    /** 页级那一个点検时间：四段里最新的一次，只留时分；一次都没读过返回空 */
+    /** 页级那一个点検时间：物品页整页这一趟读全时落的那一个，只留时分；没读过返回空 */
     static String tsLatest(Activity a) {
-        long t = Math.max(Math.max(ts(a, K_TS_RES), ts(a, K_TS_CUR)),
+        long t = ts(a, K_TS_LG);
+        if (t <= 0) t = Math.max(Math.max(ts(a, K_TS_RES), ts(a, K_TS_CUR)),
                 Math.max(ts(a, K_TS_CARD), ts(a, K_TS_SUP)));
         if (t <= 0) return "";
         return new SimpleDateFormat("HH:mm", Locale.US).format(new Date(t));

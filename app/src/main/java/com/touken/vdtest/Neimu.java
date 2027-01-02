@@ -1495,7 +1495,16 @@ public class Neimu {
             toast("这一页还没接识别，先用物品页或页首那颗刷新");
             return;
         }
-        refreshAll();
+        /* 物品页自己的那颗：只读物品页的数据（資源 / 貨幣 / 札 / 補給 / 所持道具），
+           不碰審神者名和 Lv —— 那两项留给页首那颗全局刷新 */
+        if (busy) return;
+        busy = true;
+        paintPageRow();
+        Ledger.afterScan = () -> {
+            busy = false;
+            repaint();
+        };
+        Ledger.refreshItemsOnly(act);
     }
 
     /** 整页重画：扫描结束、切页、切主题都走这里 */
