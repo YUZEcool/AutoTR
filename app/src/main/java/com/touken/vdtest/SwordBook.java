@@ -90,6 +90,7 @@ public class SwordBook {
             names = readNames(c);
             readKinds(c);
             NumBook.load(c);
+            NumBook2.load(c);
             loadStamp(c);
             int[] meta = readMeta(c);
             if (names == null || names.length == 0) return;
@@ -365,8 +366,8 @@ public class SwordBook {
     /** 左侧四行小字（刀剑 Lv / 乱舞 Lv / 生存 / 気力）的 x 窗口与 y 偏移：右界都取数字右侧空白前 */
     private static final float LX0 = 1032f, LX1 = 1160f;
     private static final float[] SX = {1090f, 1110f, 1032f, 1032f};
-    private static final float[] SY0 = {-119f, -79f, -38f, 2f};
-    private static final float[] SY1 = {-75f, -35f, 2f, 44f};
+    private static final float[] SY0 = {-119f, -81f, -42f, -2f};
+    private static final float[] SY1 = {-86f, -48f, -9f, 31f};
 
     /** 一行里把 Lv / 乱舞 / 生存 / 気力 与八格属性全读掉，读不到的留 -1 */
     /**
@@ -405,7 +406,7 @@ public class SwordBook {
     }
 
     private static void fillNums(Bitmap f, int seg0, Row r) {
-        if (!NumBook.ready()) { r.numDetail = "数字模板没载入"; return; }
+        if (!NumBook2.ready()) { r.numDetail = "数字模板没载入"; return; }
         int W = f.getWidth(), H = f.getHeight();
         seg0 += bestDy(f, seg0, H);
         /* 四条小字各自单独微调：整行锚点是对的，但这一条自己的位置可能差几像素，
@@ -430,11 +431,11 @@ public class SwordBook {
         for (int i = 0; i < 8; i++) {
             int gx0 = (int) Math.round(W * AX[i] / 2772f) + inset;
             int gx1 = (int) Math.round(W * AX[i + 1] / 2772f) - inset;
-            String s = NumBook.read(f, gx0, gx1, gy0, gy1);
+            String s = NumBook2.cell(f, gx0, gy0, gx1, gy1);
             if (val(s) < 0) {
                 /* 单格读不到：这一格自己再上下试几像素（整行锚点是对的，但格子边界可能差一两像素） */
                 for (int d : new int[]{-4, 4, -7, 7}) {
-                    String s2 = NumBook.read(f, gx0, gx1, gy0 + d, gy1 + d);
+                    String s2 = NumBook2.cell(f, gx0, gy0 + d, gx1, gy1 + d);
                     if (val(s2) >= 0) { s = s2; break; }
                 }
             }
@@ -636,7 +637,7 @@ public class SwordBook {
         for (int i = 0; i <= 6; i += 2) {
             int gx0 = (int) Math.round(W * AX[i] / 2772f) + inset;
             int gx1 = (int) Math.round(W * AX[i + 1] / 2772f) - inset;
-            int v = val(NumBook.read(f, gx0, gx1, gy0, gy1));
+            int v = val(NumBook2.cell(f, gx0, gy0, gx1, gy1));
             score += v >= 100 ? 3 : (v >= 10 ? 2 : (v >= 0 ? 1 : 0));
         }
         return score;
@@ -657,7 +658,7 @@ public class SwordBook {
     private static String numAt(Bitmap f, int seg0, int H, float bx0, float bx1, float by0, float by1) {        int W = f.getWidth();
         int x0 = Math.round(W * bx0 / 2772f), x1 = Math.round(W * bx1 / 2772f);
         int y0 = seg0 + Math.round(H * by0 / 1280f), y1 = seg0 + Math.round(H * by1 / 1280f);
-        return NumBook.read(f, x0, x1, y0, y1);
+        return NumBook2.tail(f, x0, y0, x1, y1);
     }
 
     /** 游戏里「已填满」那格是黄底、未满白底：数格内偏黄像素占多大比例，不看单点 */
@@ -815,10 +816,10 @@ public class SwordBook {
     public static void readHold(Bitmap f) {
         lastHold = 0;
         lastCap = 0;
-        if (!NumBook.ready()) return;
+        if (!NumBook2.ready()) return;
         int W = f.getWidth(), H = f.getHeight();
-        String s = NumBook.read(f, Math.round(W * HX0), Math.round(W * HX1),
-                Math.round(H * HY0), Math.round(H * HY1));
+        String s = NumBook2.tail(f, Math.round(W * HX0), Math.round(H * HY0),
+                Math.round(W * HX1), Math.round(H * HY1));
         if (s == null) return;
         int p = s.indexOf('/');
         if (p < 0) return;
