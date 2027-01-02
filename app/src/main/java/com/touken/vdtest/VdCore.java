@@ -629,8 +629,15 @@ public class VdCore {
                     + "--where \"_data='" + OUT_DIR + "/shot/" + name + "'\""); } catch (Throwable ignored) {}
             L("已截图 → " + where + "（" + kb + " KB，平均亮度 "
                     + (cnt > 0 ? sum / cnt : -1) + "，<8 基本就是全黑）");
-            try { f.delete(); } catch (Throwable ignored) {}   /* 中间副本不留在应用缓存里 */
-            return new File(OUT_DIR + "/shot/" + name);
+            File shot = new File(OUT_DIR + "/shot/" + name);
+            /* 只有确认存到 AutoTR/shot/ 了才删中间帧；没存成就把中间帧留着，别让这张图凭空消失 */
+            if (shot.exists() && shot.length() == f.length()) {
+                try { f.delete(); } catch (Throwable ignored) {}
+            } else {
+                L("  ⚠ 这张图没写进 AutoTR/shot/，中间帧先留着：" + f.getAbsolutePath());
+                return f;
+            }
+            return shot;
         } catch (Throwable t) {
             L("截图失败：" + t);
             return null;
@@ -806,8 +813,11 @@ public class VdCore {
 
     public String publish(File src, String sub, String name) {
         if (src == null || !src.exists()) return "源文件不存在";
+        final String dir = (sub == null || sub.isEmpty()) ? OUT_DIR : OUT_DIR + "/" + sub;
+        /* 先走 App 自己的文件接口写（有全盘读写权限，不依赖 Shizuku）：日志和截图不能因为
+           Shizuku 没起来就丢，这一步失败才退回 shell / Download */
+        if (copyDirect(src, sub, name)) return "已写入 " + dir + "/" + name;
         try {
-            final String dir = (sub == null || sub.isEmpty()) ? OUT_DIR : OUT_DIR + "/" + sub;
             sh("mkdir -p \"" + dir + "\"");
             /* 写图之前先把 .nomedia 补回来，避免刚清过缓存的那一下把图漏进相册 */
             sh("touch \"" + OUT_DIR + "/.nomedia\"");
@@ -819,6 +829,31 @@ public class VdCore {
                     name.endsWith(".png") ? "image/png" : "text/plain", data);
         } catch (Throwable t) {
             return "写入失败：" + t;
+        }
+    }
+
+    /**
+     * 直接用 Java 文件接口把 src 复制到 AutoTR/<sub>/<name>（App 有全盘读写权限）。
+     * 成功返回 true；目录建不起来、写一半失败都返回 false，好让调用方别删掉源文件。
+     */
+    public static boolean copyDirect(File src, String sub, String name) {
+        try {
+            if (src == null || !src.exists()) return false;
+            File dir = new File(OUT_DIR + ((sub == null || sub.isEmpty()) ? "" : "/" + sub));
+            if (!dir.exists() && !dir.mkdirs() && !dir.exists()) return false;
+            File nomedia = new File(OUT_DIR, ".nomedia");
+            if (!nomedia.exists()) { try { nomedia.createNewFile(); } catch (Throwable ignored) {} }
+            File dst = new File(dir, name);
+            java.io.FileInputStream in = new java.io.FileInputStream(src);
+            java.io.FileOutputStream out = new java.io.FileOutputStream(dst);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close();
+            out.close();
+            return dst.exists() && dst.length() == src.length();
+        } catch (Throwable t) {
+            return false;
         }
     }
 
@@ -1031,10 +1066,15 @@ public class VdCore {
             FileOutputStream fo = new FileOutputStream(tmp);
             b.compress(Bitmap.CompressFormat.JPEG, 90, fo);
             fo.close();
-            String where = publish(tmp, SUB_SHOT, ascii);
-            /* 正式那份已经在 AutoTR/shot/ 里了，中间这份不删就会一直堆在应用数据里 */
-            try { tmp.delete(); } catch (Throwable ignored) {}
             long kb = tmp.length() / 1024;
+            String where = publish(tmp, SUB_SHOT, ascii);
+            File out = new File(OUT_DIR + "/" + SUB_SHOT + "/" + ascii);
+            /* 正式那份确实落地了才删中间帧；没落地就留着，别让图凭空不见 */
+            if (out.exists() && out.length() == tmp.length()) {
+                try { tmp.delete(); } catch (Throwable ignored) {}
+            } else {
+                L("  ⚠ 图没写进 AutoTR/" + SUB_SHOT + "/，中间帧先留着：" + tmp.getAbsolutePath());
+            }
             return "已存图 " + ascii + "（" + kb + " KB）→ " + where;
         } catch (Throwable t) {
             return "存图失败：" + t;

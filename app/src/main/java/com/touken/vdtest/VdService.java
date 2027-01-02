@@ -175,12 +175,15 @@ public class VdService extends Service {
             log("唤醒锁失败：" + t);
         }
 
-        /* 每次启动清空旧日志：外部目录那份（旧版遗留）+ 内部目录这份（本版）都清，避免越攒越大 */
+        /* 启动只删旧版那份重复的外置日志；本版这份要留着 —— 上次为什么停、错在哪都在里面，
+           越攒越大由 4MB 上限自己截尾，不用每次开 App 就清干净 */
         dropLegacyLog();
         try {
-            java.io.File lf = new java.io.File(getFilesDir(), "运行日志.txt");
-            if (lf.exists()) lf.delete();
-            ALL.setLength(0);
+            java.io.File keep = new java.io.File(getFilesDir(), "运行日志.txt");
+            if (keep.exists()) {
+                long kb = keep.length() / 1024;
+                log("接着上一条写（已有日志 " + kb + " KB，自己留最近 4MB）");
+            }
         } catch (Throwable ignored) {}
 
         cleanupOldDownloads();
