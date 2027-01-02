@@ -316,9 +316,28 @@ public class SwordScan {
 
     private static void tapTag(Context c, VdCore core, List<Matcher.Tpl> tpls) {
         if (!tapTagByTpl(c, core, tpls)) {
-            log("模板没找到那颗按钮 → 退回固定坐标 (" + P_SWORD[0] + "," + P_SWORD[1] + ")");
-            tapP(core, P_SWORD);
+            Bitmap f = Ledger.grab(core);
+            if (f != null) { saveShot(f, "sword_tag_missing.png"); f.recycle(); }
+            log("模板没找到「刀劍男士」→ 不乱点（固定坐标在本丸会点进組織図，已弃用；画面已存 sword_tag_missing.png）");
         }
+    }
+
+    /** 当前停在「組織図」页（该页左侧那颗灰底竖块是它独有的标记） */
+    private static boolean onOrgPage(Context c, VdCore core) {
+        java.util.List<Matcher.Tpl> tpls = new java.util.ArrayList<>();
+        try {
+            for (Matcher.Tpl t : Matcher.loadAll(c, null)) if (t.name.startsWith("組織図")) tpls.add(t);
+        } catch (Throwable e) { return false; }
+        if (tpls.isEmpty()) return false;
+        Bitmap f = Ledger.grab(core);
+        if (f == null) return false;
+        boolean on = false;
+        try {
+            for (Matcher.Hit h : Matcher.allIn(f, tpls, 2, 0.0, 0.04, 0.42, 0.80)) if (h.score >= 0.80) on = true;
+        } catch (Throwable e) { }
+        f.recycle();
+        if (on) log("认出「組織図」页");
+        return on;
     }
 
     private static boolean gotoList(Context c, VdCore core) {
@@ -335,12 +354,16 @@ public class SwordScan {
         /* ② 站在本丸：左侧那颗「刀劍男士」直接点进去，别去点目録
               （在本丸点目録会打开面板，反而把左边那排按钮盖住） */
         if (home) {
-            log("入口②：不在一览、当前在本丸 → 点左侧「刀劍男士」");
+            log("入口②：不在一览、当前在本丸 → 点左上「刀劍男士」");
             tapTag(c, core, tagTpls);
-            if (waitList(c, core, 8000)) { log("入口②：进到一览了"); return true; }
-            log("入口②：等 8 秒还没进到一览，再点一次");
-            tapTag(c, core, tagTpls);
-            if (waitList(c, core, 8000)) { log("入口②：第二次进去了"); return true; }
+            if (waitList(c, core, 7000)) { log("入口②：进到一览了"); return true; }
+            /* 点了本丸左上那颗却停在「組織図」页：那页左侧竖排也有「刀劍男士」，就地点它进去。
+               两块模板在各自页面的分差很大（本页 1.00 / 隔壁 0.48~0.53），所以不会串页。 */
+            if (onOrgPage(c, core)) {
+                log("入口②：停在組織図页 → 点该页左侧竖排那颗「刀劍男士」");
+                tapTag(c, core, tagTpls);
+                if (waitList(c, core, 10000)) { log("入口②：从組織図页进到一览了"); return true; }
+            }
             log("入口②：本丸这条路没走通，降到入口③兜底");
         } else {
             log("入口③：既不在本丸也不在一览（面板开着或停在别的页）");
@@ -359,9 +382,14 @@ public class SwordScan {
             log("入口③：归位抛错 " + e);
         }
         if (back) {
-            log("入口③：已回到本丸 → 点左侧「刀劍男士」（一览要加载，最长等 10 秒）");
+            log("入口③：已回到本丸 → 点左上「刀劍男士」（一览要加载，最长等 10 秒）");
             tapTag(c, core, tagTpls);
             if (waitList(c, core, 10000)) { log("入口③：进到一览了"); return true; }
+            if (onOrgPage(c, core)) {
+                log("入口③：停在組織図页 → 点该页左侧竖排那颗「刀劍男士」");
+                tapTag(c, core, tagTpls);
+                if (waitList(c, core, 10000)) { log("入口③：从組織図页进到一览了"); return true; }
+            }
             Bitmap after = Ledger.grab(core);
             if (after != null) {
                 saveShot(after, "sword_after_tag.png");
