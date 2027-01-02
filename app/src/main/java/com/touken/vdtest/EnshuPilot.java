@@ -95,6 +95,10 @@ public class EnshuPilot {
                     break;
                 }
                 int row = pickOpponent(cb);
+                if (row < 0) {                 /* 有可能是这一屏还没画完，等一下再看一次 */
+                    sleep(800);
+                    row = pickOpponent(cb);
+                }
                 if (row < 0) {
                     end = "五个对手都已经打过（找不到还能申込的）";
                     goHome = true;                 /* 申込都没有了 → 收尾回本丸主界面 */
@@ -203,9 +207,26 @@ public class EnshuPilot {
     /* ================= 各阶段 ================= */
 
     /** 把画面弄到「演練相手表選択」：本丸→目録→演練；认不出来就停手存图，绝不盲点一大堆 */
+    /** 反复看页面，直到出现想要的那几页之一（或超时），返回最后看到的页面名 */
+    private static String waitPage(long ms, String... want) {
+        long end = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < end && Pilot.running) {
+            String p = pageName();
+            for (String w : want) if (w.equals(p)) return p;
+            sleep(350);
+        }
+        return pageName();
+    }
+
+    /**
+     * 走到「演練相手表選択」。
+     * 关键：点完「演練」不要立刻判页——那一屏常常还在切场景，直接判会认成未知页；
+     * 等它真画出来（最多 5 秒）再判。认不出的屏也不盲点屏幕下方（那里可能是别的按钮），
+     * 改成点右上「目録」重新定位。
+     */
     private static boolean gotoOpponentList(Pilot.Cb cb) {
         int unknown = 0;
-        for (int i = 0; i < 12 && Pilot.running; i++) {
+        for (int i = 0; i < 14 && Pilot.running; i++) {
             String p = pageName();
             VdService.detail("  ↳ 当前页面：" + p);
             if ("相手選択".equals(p)) return true;
@@ -224,21 +245,28 @@ public class EnshuPilot {
             if ("目録".equals(p)) {
                 unknown = 0;
                 tap(ENSHU_MENU_X, ENSHU_MENU_Y);
-                VdService.detail("  ↳ 点「演練」(" + ENSHU_MENU_X + "," + ENSHU_MENU_Y + ")");
-                sleep(1200);
+                VdService.detail("  ↳ 点「演練」(" + ENSHU_MENU_X + "," + ENSHU_MENU_Y + ")，等这一屏画出来");
+                String after = waitPage(5000, "相手選択", "本丸");
+                VdService.detail("  ↳ 点完演練：" + after);
                 continue;
             }
             if ("相手情報".equals(p) || "部隊選択".equals(p)) { tap(BACK_X, BACK_Y); sleep(900); continue; }
             if ("戦闘結果".equals(p)) { tap(SKIP_X, SKIP_Y); sleep(900); continue; }
             if ("会話".equals(p)) { tapBottom(); sleep(900); continue; }
-            /* 未知页：只轻推一下，连续两次还认不出就停手留证（原来会连点十次，很容易点到别的按钮） */
+            /* 未知页：先等它画完；还认不出就点右上「目録」重新定位 */
             unknown++;
-            if (unknown >= 3) {
+            if (unknown >= 4) {
                 VdService.detail("  ↳ 连续 " + unknown + " 次认不出这一屏 → 停手存图");
                 saveShot("演练回不到对手列表");
                 return false;
             }
-            tapBottom();
+            String again = waitPage(1600, "相手選択", "本丸", "目録");
+            if (!again.equals(p)) {
+                VdService.detail("  ↳ 等了一下变成：" + again);
+                continue;
+            }
+            VdService.detail("  ↳ 这一屏认不出 → 点右上「目録」重新定位");
+            tap(MENU_X, MENU_Y);
             sleep(900);
         }
         saveShot("回不到相手表選択");
@@ -498,8 +526,35 @@ public class EnshuPilot {
         Bitmap f = norm(CORE.snapshot());
         if (f == null) return "未知";
         String p = pageOf(f);
+        if ("未知".equals(p)) diag(f);
         f.recycle();
         return p;
+    }
+
+    /** 认不出的屏：把最接近的模板分数和几个判页取色点写进日志，方便下一版对着改 */
+    private static void diag(Bitmap f) {
+        long now = System.currentTimeMillis();
+        if (now - lastDiag < 1500) return;      /* 同一屏别刷日志 */
+        lastDiag = now;
+        double opp = topScore(f, OPP_TPL), apply = topScore(f, APPLY_TPL),
+                res = topScore(f, RESULT_TPL), conv = topScore(f, CONV_TPL);
+        VdService.detail(String.format(Locale.US,
+                "    参考：相手選択 %.3f｜申込按钮 %.3f｜戦闘結果 %.3f｜会話 %.3f", opp, apply, res, conv));
+        VdService.detail(String.format(Locale.US,
+                "    取色：目録块 %06X｜面板米白 %06X｜右下红钮 %06X｜页签 %06X",
+                at(f, MENU_X, MENU_Y) & 0xFFFFFF, at(f, 1000, 120) & 0xFFFFFF,
+                at(f, RED_X, RED_Y) & 0xFFFFFF, at(f, TAB_X[0], TAB_Y) & 0xFFFFFF));
+    }
+
+    private static long lastDiag = 0;
+
+    private static double topScore(Bitmap f, List<Matcher.Tpl> tpls) {
+        if (tpls.isEmpty()) return -1;
+        double best = -1;
+        try {
+            for (Matcher.Hit h : Matcher.all(f, tpls, S)) if (h.score > best) best = h.score;
+        } catch (Throwable ignored) {}
+        return best;
     }
 
     /** 页面判定：只看固定坐标的颜色，不看文字、不用模板（模板只用来认 戦闘結果/会話） */
