@@ -145,7 +145,7 @@ public class SwordScan {
     private static final float[] P_KYOKU  = {897f, 800f};    /* 「極」 */
     private static final float[] P_HATSU  = {582f, 800f};    /* 「初」 */
     private static final float[] P_DECIDE = {1385f, 1138f};  /* 底部「決定」 */
-    private static final float[] P_SWORD  = {120f, 366f};   /* 本丸左上那颗「刀劍男士」斜标签：标签 y316~414、x0~236，取正中（贴着上沿会落到斜切角外） */
+    private static final float[] P_SWORD  = {109f, 319f};   /* 本丸左上那颗「刀劍男士」斜标签：标签 y316~414、x0~236，取正中（贴着上沿会落到斜切角外） */
     private static final float[] P_MENU   = {2676f, 64f};    /* 右上「目録」 */
     private static final float[] P_BACK   = {267f, 50f};     /* 一览页左上那颗返回箭头 */
 
@@ -309,7 +309,7 @@ public class SwordScan {
         if (best == null) return false;
         int cx = best.x + best.tw / 2, cy = best.y + best.th / 2;
         log("模板认出「" + best.name + "」分 " + String.format(java.util.Locale.US, "%.2f", best.score)
-                + " → 点它中心 (" + cx + "," + cy + ")");
+                + " 框 " + best.tw + "x" + best.th + " @(" + best.x + "," + best.y + ") → 点它中心 (" + cx + "," + cy + ")");
         core.tapAt(cx, cy);
         return true;
     }
