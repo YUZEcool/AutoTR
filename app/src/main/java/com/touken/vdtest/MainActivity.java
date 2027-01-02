@@ -240,7 +240,7 @@ public class MainActivity extends Activity {
     /* 设置页 */
     private TextView tvOutDir, tvCache;
     /** 上一次算出来的「日志与截图」大小；换主题重搭界面时直接用它，避免占位字→真实值跳一下 */
-    private static String cacheStatCache = "日志与截图";
+    private static String cacheStatCache = "读取中…";
     private boolean cacheStatBusy = false;
     private Switch swAutoClean;
     private TextView tvAutoCleanSub;
@@ -5984,8 +5984,8 @@ public class MainActivity extends Activity {
         cacheStatBusy = true;
         new Thread(() -> {
             String st;
-            try { st = core.cacheStat(); } catch (Throwable t) { st = ""; }
-            final String fs = st;
+            try { st = core.cacheStat(); } catch (Throwable t) { st = "—"; }
+            final String fs = (st == null || st.isEmpty() || st.equals("—")) ? "占用 —" : "占用 " + st;
             ui.post(() -> {
                 cacheStatBusy = false;
                 if (!fs.isEmpty() && !fs.equals(cacheStatCache)) {

@@ -721,7 +721,7 @@ public class VdCore {
 
     /** 设置页显示用：缓存目录下所有文件（.nomedia 那个标记不算）有几个、几张贴图、共多大 */
     public String cacheStat() {
-        if (!shizukuReady()) return "Shizuku 未连接";
+        if (!shizukuReady()) return "—";
         try {
             String cmd = "D='" + OUT_DIR + "'; "
                     + "n=$(find \"$D\" -type f ! -name '.nomedia' 2>/dev/null | wc -l); "
@@ -731,19 +731,18 @@ public class VdCore {
                     + "ez=0; if [ -n \"$T\" ] && [ -d \"$T\" ]; then ez=$(du -sk \"$T\" 2>/dev/null | awk '{print $1+0}'); fi; "
                     + "echo \"STAT:$n:$m:$sz:$ez\"";
             String r = sh(cmd);
-            if (r == null) return "读取失败";
+            if (r == null) return "—";
             int i = r.indexOf("STAT:");
-            if (i < 0) return "读取失败";
+            if (i < 0) return "—";
             String[] v = r.substring(i + 5).trim().split(":");
             int n = parseInt(v.length > 0 ? v[0] : "0");
             int m = parseInt(v.length > 1 ? v[1] : "0");
             int kb = parseInt(v.length > 2 ? v[2] : "0");
             int extra = parseInt(v.length > 3 ? v[3] : "0");
             int total = kb + extra;
-            String sz = total >= 1024 ? String.format(java.util.Locale.US, "%.1f MB", total / 1024f) : (total + " KB");
-            return "占用 " + sz;
+            return total >= 1024 ? String.format(java.util.Locale.US, "%.1f MB", total / 1024f) : (total + " KB");
         } catch (Throwable t) {
-            return "读取失败：" + t;
+            return "—";
         }
     }
 
