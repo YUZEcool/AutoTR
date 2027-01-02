@@ -3413,7 +3413,11 @@ public class MainActivity extends Activity {
         if (!sp.contains("ens_cnt")) sp.edit().putInt("ens_cnt", 1).apply();
         if (!sp.contains("ens_team")) sp.edit().putInt("ens_team", 0).apply();
         if (!sp.contains("ens_chg_cap")) sp.edit().putBoolean("ens_chg_cap", true).apply();
-        if (!sp.contains("ens_chg_every")) sp.edit().putInt("ens_chg_every", 1).apply();
+        /* 「每刷几次演练换一次」这一行是小数型输入行，必须按浮点存；0.764 曾按整数存过，这里顺手纠正 */
+        if (!sp.contains("ens_chg_every")) sp.edit().putFloat("ens_chg_every", 1f).apply();
+        else if (sp.getAll().get("ens_chg_every") instanceof Integer) {
+            sp.edit().putFloat("ens_chg_every", ((Integer) sp.getAll().get("ens_chg_every")).floatValue()).apply();
+        }
 
         /* 卡：演练次数（自己填，只收 1–5 的整数，框里不带单位） */
         LinearLayout cCnt = subCard();
@@ -3523,6 +3527,16 @@ public class MainActivity extends Activity {
         cFlow.addView(cardTitle("流程"));
         cFlow.addView(numRowInlineBare("轮与轮之间休息（秒）", "flo_rest", 0, 0, 60, true));
         p.addView(cFlow);
+    }
+
+    /** 读小数参数：同一个键以前可能被存成整数/字符串，类型不一致直接 getFloat 会崩，这里统一转 */
+    private float prefFloat(SharedPreferences sp, String key, float def) {
+        try {
+            Object v = sp.getAll().get(key);
+            if (v instanceof Number) return ((Number) v).floatValue();
+            if (v instanceof String) return Float.parseFloat((String) v);
+        } catch (Throwable ignored) {}
+        return def;
     }
 
     /** 读整数参数：老版本用浮点数存过同一个键，类型不一致会直接崩，这里两种都认 */
@@ -4855,15 +4869,15 @@ public class MainActivity extends Activity {
             val.setText(fmt(c, integer));
             saveSortie(label, fmt(c, integer));
         };
-        val.setText(fmt(sp.getFloat(key, def), integer));
+        val.setText(fmt(prefFloat(sp, key, def), integer));
 
-        minus.setOnClickListener(v -> commit.accept(sp.getFloat(key, def) - step));
-        plus.setOnClickListener(v -> commit.accept(sp.getFloat(key, def) + step));
+        minus.setOnClickListener(v -> commit.accept(prefFloat(sp, key, def) - step));
+        plus.setOnClickListener(v -> commit.accept(prefFloat(sp, key, def) + step));
         val.setOnClickListener(v -> {
             final android.widget.EditText et = new android.widget.EditText(this);
             et.setInputType(integer ? android.text.InputType.TYPE_CLASS_NUMBER
                     : android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-            et.setText(fmt(sp.getFloat(key, def), integer));
+            et.setText(fmt(prefFloat(sp, key, def), integer));
             et.setSelection(et.getText().length());
             new AlertDialog.Builder(this)
                     .setTitle(label)
