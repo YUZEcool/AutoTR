@@ -504,7 +504,7 @@ public class EnshuPilot {
     private static boolean waitBackToList(Pilot.Cb cb) {
         long t0 = System.currentTimeMillis();
         long lastTap = 0;
-        long seenSince = 0;
+        long seenSince = 0, lastLog = 0;
         boolean resultSeen = false, skipLogged = false;
         while (Pilot.running && System.currentTimeMillis() - t0 < WAIT_MS) {
             Bitmap f = norm(CORE.snapshot());
@@ -540,6 +540,11 @@ public class EnshuPilot {
                 continue;
             }
             f.recycle();
+            /* 每 6 秒把看到的页面写一行，卡在哪一屏一眼就能看出来 */
+            if (now - lastLog > 6000) {
+                lastLog = now;
+                VdService.detail("  ↳ 等这场结束（" + ((now - t0) / 1000) + " 秒）：当前页面 " + p);
+            }
             if (now - lastTap > 900) {
                 lastTap = now;
                 tapBottom();
