@@ -749,8 +749,11 @@ public class Neimu {
             int hit = 0;
             for (Sw s : src) if ((key.isEmpty() || s.nm.contains(key)) && swMatch(s)) hit++;
             boolean pure = key.isEmpty() && !filterOn();
-            countView.setText(pure ? ("共 " + hit + " 振")
-                    : ("命中 " + hit + " / " + src.size()));
+            if (pure) {
+                /* 读到的把数和游戏里持有的对不上时，直接把两个数摆出来，别只报一个「共 N 振」 */
+                countView.setText(swHold > 0 && hit != swHold
+                        ? ("已读 " + hit + " / " + swHold) : ("共 " + hit + " 振"));
+            } else countView.setText("命中 " + hit + " / " + src.size());
             return;
         }
         if (cur != 3) {
@@ -1052,8 +1055,7 @@ public class Neimu {
         h.addView(t);
 
         TextView cnt = new TextView(act);
-        cnt.setText(SW_DEMO ? "所持刀劍 380/380"
-                : (swHold > 0 || swCap > 0 ? "所持刀劍 " + swHold + "/" + swCap : "所持刀劍 —/—"));
+        cnt.setText(SW_DEMO ? "所持刀劍 380/380" : holdText());
         cnt.setTextSize(TypedValue.COMPLEX_UNIT_SP, swSp(31));
         cnt.setTextColor(Theme.sub);
         cnt.setIncludeFontPadding(false);
@@ -1089,6 +1091,13 @@ public class Neimu {
         }
         if (shown == 0) card.addView(placeholder("无匹配"));
         paintCount();
+    }
+
+    /** 头顶那行「所持刀劍 a/b」：读不到 a/b 就退成「已读 N 振」，别让人以为本丸只有这么几把 */
+    private static String holdText() {
+        if (swHold > 0 || swCap > 0) return "所持刀劍 " + swHold + "/" + swCap;
+        if (!swList.isEmpty()) return "已读 " + swList.size() + " 振";
+        return "所持刀劍 —/—";
     }
 
     /** 一把刀：主行 + 属性方格表 */

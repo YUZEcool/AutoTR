@@ -31,7 +31,7 @@ public class SwordBook {
     /** 名字列在整屏里的横向占比（2772x1280 基准下 x 548..860） */
     private static final float X0 = 548f / 2772f, X1 = 860f / 2772f;
     /** 行高范围、以及顶部筛选行以下才算（2772x1280 基准下 25..42 高、y>250） */
-    private static final float HR0 = 25f / 1280f, HR1 = 42f / 1280f, YMIN = 130f / 1280f;
+    private static final float HR0 = 25f / 1280f, HR1 = 42f / 1280f, YMIN = 215f / 1280f;
 
     /** 顶部「所持刀劍 分子/分母」窗口（2772x1280 基准，右侧那颗计数） */
     private static final float HX0 = 1935f / 2772f, HX1 = 2190f / 2772f;
@@ -43,6 +43,8 @@ public class SwordBook {
     /** 上一次扫描的诊断：检测到几段、每行的判定细节（日志用） */
     public static int lastSegs = 0;
     public static String lastDetail = "";
+    /** 这一屏因为认不出名字 / 判成残渣而丢掉的段数，读全率靠它决定要不要重读 */
+    public static int lastDropped = 0;
 
     /** 章模板边长（状態章按本体 bbox 归一化到 STAMP×STAMP 再比） */
     public static final int STAMP = 32;
@@ -160,6 +162,7 @@ public class SwordBook {
         if (s >= 0 && last - s + 1 >= hMin && last - s + 1 <= hMax && s > yMin) segs.add(new int[]{s, last});
 
         readHold(f);
+        int dropped = 0;
         lastSegs = segs.size();
         lastSegTops = new int[segs.size()];
         for (int i = 0; i < segs.size(); i++) lastSegTops[i] = segs.get(i)[0];
@@ -167,11 +170,9 @@ public class SwordBook {
         /* 行距过滤：真行之间固定隔一行高（约 174px），紧贴着上一行的段是表格残渣，直接跳过 */
         int minGap = (int) (H * 120f / 1280f);
         int lastY = -1;
+        String lastUnnamed = "";
         for (int[] sg : segs) {
-            if (lastY >= 0 && sg[0] - lastY < minGap) {
-                det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 行距过近，丢弃");
-                continue;
-            }
+            boolean near = lastY >= 0 && sg[0] - lastY < minGap;
             Row r = oneRow(gray, w, H, x0, sg[0] - 6, sg[1] + 8);
             if (r != null) {
                 fillNums(f, sg[0], r);
@@ -192,12 +193,35 @@ public class SwordBook {
                     }
                 }
                 if (r.name == null) {
-                    /* Never show numbers we could not tie to a sword: a row without a name is dropped. */
-                    det.append(" | y").append(sg[0]).append("-").append(sg[1])
-                            .append(" 名字未识别，整行丢弃 值[").append(r.numDetail).append("]");
+                    /* 名字认不出也要留这一行：整行丢掉的话整册数量永远凑不齐（380 只能读到 200 出头）。
+                       界面把它显示成「未识别」，等字库补上再认；只有和上一行数值完全一样才当重复丢掉。 */
+                    String sig0 = r.numDetail == null ? "" : r.numDetail;
+                    if (sig0.equals(lastUnnamed)) {
+                        dropped++;
+                        det.append(" | y").append(sg[0]).append("-").append(sg[1])
+                                .append(" 未识别且与上一行重复，丢弃");
+                        lastY = sg[0];
+                        continue;
+                    }
+                    lastUnnamed = sig0;
+                    r.kd = "";
                     lastY = sg[0];
+                    res.add(r);
+                    det.append(" | y").append(sg[0]).append("-").append(sg[1])
+                            .append(" 未识别（保留占位）").append(" 值[").append(r.numDetail).append("]");
                     continue;
                 }
+                if (near && !res.isEmpty()) {
+                    Row up = res.get(res.size() - 1);
+                    if (r.name.equals(up.name) && r.numDetail.equals(up.numDetail)) {
+                        dropped++;
+                        det.append(" | y").append(sg[0]).append("-").append(sg[1])
+                                .append(" 行距过近且与上一行重复，丢弃");
+                        lastY = sg[0];
+                        continue;
+                    }
+                }
+                if (near) det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 行距过近但内容不同，保留");
                 r.kd = kindOf(r.name);
                 lastY = sg[0];
                 res.add(r);
@@ -210,6 +234,7 @@ public class SwordBook {
                 det.append(" | y").append(sg[0]).append("-").append(sg[1]).append(" 太窄/无墨，跳过");
             }
         }
+        lastDropped = dropped;
         lastDetail = "屏 " + W + "x" + H + "  名字列 x" + x0 + "~" + x1
                 + "  段数 " + segs.size() + det;
         return res;

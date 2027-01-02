@@ -227,6 +227,19 @@ public class SwordScan {
             }
             if (rows == null) { log("第 " + s + " 屏截图失败，停"); break; }
             if (rows.isEmpty()) { log("第 " + s + " 屏连读三次都没行 → 停在这里"); break; }
+            /* 这一屏有段因为认不出名字被丢了，就着同一帧再读一次 —— 列表已经停稳，重读不花翻页时间，
+               往往能多认回一两把，整册数量才凑得齐（380 以前只读到 200 出头）。 */
+            int dropped = SwordBook.lastDropped;
+            if (dropped > 0 && s > 1) {
+                List<SwordBook.Row> again = readScreen(c, core, true);
+                if (again != null && again.size() > rows.size()) {
+                    log("第 " + s + " 屏有 " + dropped + " 段没认到，重读一次拿到 " + again.size()
+                            + " 行（原 " + rows.size() + " 行）");
+                    rows = again;
+                } else {
+                    log("第 " + s + " 屏有 " + dropped + " 段没认到，重读没变好，用原结果");
+                }
+            }
             int[] tops = SwordBook.lastSegTops;
             boolean unmoved = sameTops(prevTops, tops);   /* 名字段位置没变 = 这一下真的没滚 */
             List<String> sig = keys(rows);
