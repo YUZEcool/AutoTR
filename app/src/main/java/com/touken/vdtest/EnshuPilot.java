@@ -46,6 +46,7 @@ public class EnshuPilot {
     private static final int APPLY_X = 2432;                            /* 相手表選択每行右边「申込」黑框 */
     private static final int[] ROW_Y = {321, 516, 714, 909, 1104};
     private static final int BACK_X = 250, BACK_Y = 55;                 /* 左上「戻る」 */
+    private static final int SKIP_X = 1386, SKIP_Y = 780;               /* 戦闘結果页点屏幕跳过（屏幕中央偏上） */
 
     private static final int S = 4;
     private static final double TH = 0.62;
@@ -138,7 +139,8 @@ public class EnshuPilot {
             if ("本丸".equals(p)) { tap(MENU_X, MENU_Y); sleep(800); continue; }
             if ("目録".equals(p)) { tap(ENSHU_MENU_X, ENSHU_MENU_Y); sleep(1000); continue; }
             if ("相手情報".equals(p) || "部隊選択".equals(p)) { tap(BACK_X, BACK_Y); sleep(900); continue; }
-            if ("戦闘結果".equals(p) || "会話".equals(p)) { tapBottom(); sleep(900); continue; }
+            if ("戦闘結果".equals(p)) { tap(SKIP_X, SKIP_Y); sleep(900); continue; }   /* 结算页点屏幕跳过 */
+            if ("会話".equals(p)) { tapBottom(); sleep(900); continue; }
             /* 未知页：只推一下演出，不猜按钮 */
             tapBottom();
             sleep(900);
@@ -293,12 +295,17 @@ public class EnshuPilot {
         return false;
     }
 
-    /** 战斗段：推演出直到回到相手表選択（连续两次确认），超时算失败 */
+    /**
+     * 战斗段：推演出直到回到相手表選択（连续两次确认），超时算失败。
+     * 演習输赢都不影响流程（赢输都由系统自动结算），所以这里只做两件事：
+     *   1) 认出「戦闘結果」就点一下屏幕把它跳过；
+     *   2) 其余页面（行軍/戦闘）轻点下方把演出推过去。
+     */
     private static boolean waitBackToList(Pilot.Cb cb) {
         long t0 = System.currentTimeMillis();
         long lastTap = 0;
         long seenSince = 0;
-        boolean resultSeen = false;
+        boolean resultSeen = false, skipLogged = false;
         while (Pilot.running && System.currentTimeMillis() - t0 < WAIT_MS) {
             Bitmap f = norm(CORE.snapshot());
             if (f == null) { sleep(300); continue; }
@@ -318,10 +325,23 @@ public class EnshuPilot {
                 continue;
             }
             seenSince = 0;
-            if ("戦闘結果".equals(p)) resultSeen = true;
+            long now = System.currentTimeMillis();
+            if ("戦闘結果".equals(p)) {
+                resultSeen = true;
+                if (!skipLogged) {
+                    skipLogged = true;
+                    VdService.detail("  ↳ 戦闘結果：点一下屏幕跳过（不计输赢）");
+                }
+                if (now - lastTap > 900) {
+                    lastTap = now;
+                    tap(SKIP_X, SKIP_Y);
+                }
+                sleep(250);
+                continue;
+            }
             f.recycle();
-            if (System.currentTimeMillis() - lastTap > 900) {
-                lastTap = System.currentTimeMillis();
+            if (now - lastTap > 900) {
+                lastTap = now;
                 tapBottom();
             }
             sleep(200);
