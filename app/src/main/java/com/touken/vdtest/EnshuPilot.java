@@ -267,9 +267,24 @@ public class EnshuPilot {
                 VdService.detail("  ↳ 点完演練：" + after);
                 continue;
             }
-            if ("相手情報".equals(p) || "部隊選択".equals(p)) { tap(BACK_X, BACK_Y); sleep(900); continue; }
-            if ("戦闘結果".equals(p)) { tap(SKIP_X, SKIP_Y); sleep(900); continue; }
-            if ("会話".equals(p)) { tapBottom(); sleep(900); continue; }
+            if ("相手情報".equals(p) || "部隊選択".equals(p)) {
+                tap(BACK_X, BACK_Y);
+                VdService.detail("  ↳ 点左上「戻る」");
+                waitPage(2500, "相手選択");     /* 等真翻页了再动，别一秒连点一串 */
+                continue;
+            }
+            if ("戦闘結果".equals(p)) {
+                tap(SKIP_X, SKIP_Y);
+                VdService.detail("  ↳ 点屏跳过结算");
+                waitPage(3500, "相手選択", "会話");
+                continue;
+            }
+            if ("会話".equals(p)) {
+                tapBottom();
+                VdService.detail("  ↳ 点屏过对话");
+                waitPage(2500, "相手選択", "戦闘結果");
+                continue;
+            }
             /* 未知页：先等它画完；还认不出就点右上「目録」重新定位 */
             unknown++;
             if (unknown >= 4) {
@@ -348,20 +363,24 @@ public class EnshuPilot {
 
     /** 相手情報 → 点红色「部隊選択」，确认真的到了部隊選択页 */
     private static boolean toTeamPage(Pilot.Cb cb) {
-        /* 点完申込先等「演練相手情報」画出来（最多 6 秒）：这几页都有绿目録，判页顺序已修正 */
+        /* 点完申込先等「演練相手情報」画出来（最多 6 秒） */
         String p = waitPage(6000, "相手情報", "部隊選択");
         VdService.detail("  ↳ 点完申込：" + p);
-        for (int i = 0; i < 4 && Pilot.running; i++) {
-            if ("部隊選択".equals(p)) return true;
+        if ("部隊選択".equals(p)) return true;
+        for (int i = 0; i < 3 && Pilot.running; i++) {
             if (!"相手情報".equals(p)) {
                 VdService.detail("  ↳ 没进相手情報（当前 " + p + "）");
                 return false;
             }
             tap(RED_X, RED_Y);
             VdService.detail("  ↳ 点「部隊選択」(" + RED_X + "," + RED_Y + ")");
-            p = waitPage(4000, "部隊選択", "相手情報");
+            /* 只等「部隊選択」出现。注意：部隊選択页右下那颗「演練開始!!」跟这里坐标完全一样，
+               所以要等到页面真变了才允许再点，否则会连点两下，第二下直接把演练开出去。 */
+            p = waitPage(4000, "部隊選択");
+            if ("部隊選択".equals(p)) return true;
+            VdService.detail("  ↳ 点完部隊選択：" + p);
+            if ("会話".equals(p) || "戦闘結果".equals(p)) return false;   /* 已经打起来了 */
         }
-        if ("部隊選択".equals(p)) return true;
         saveShot("没到部队页");
         return false;
     }
