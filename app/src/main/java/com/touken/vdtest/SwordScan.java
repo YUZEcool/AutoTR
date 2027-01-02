@@ -206,8 +206,21 @@ public class SwordScan {
      整排就对不上，于是每一屏都被当成全新内容加进去（380 只能读出 497）。
      数值读漏是常事，名字认得就说明是同一把。
      */
+    /**
+     * 一行刀的身份。光用刀名不够 —— 藤四郎一家一屏能站六把同名的，
+     * 名字对缝时它们全会撞成同一把，新行就被当成重叠吞掉（初轮少几十把就是这么来的）。
+     * 所以名字后面再拼一段数值指纹：等级、乱舞、生存、気力和八格属性，
+     * 只有名字一样且读到的数也一样才判为同一把。没读到数的格子留空、不参与比较。
+     */
     private static String key(SwordBook.Row r) {
-        return r.name == null ? "?" : r.name;
+        StringBuilder sb = new StringBuilder(r.name == null ? "?" : r.name);
+        if (r.lv >= 0) sb.append('|').append(r.lv);
+        if (r.rp >= 0) sb.append('/').append(r.rp);
+        if (r.hp >= 0) sb.append('|').append(r.hp).append('-').append(r.hpMax);
+        if (r.ki >= 0) sb.append('|').append(r.ki).append('-').append(r.kiMax);
+        sb.append('|');
+        for (int i = 0; i < 8; i++) sb.append(r.v[i] < 0 ? "" : r.v[i]).append(',');
+        return sb.toString();
     }
 
     private static List<String> keys(List<SwordBook.Row> rows) {
@@ -262,15 +275,30 @@ public class SwordScan {
 
     private static int overlap(List<String> prev, List<String> cur) {
         int max = Math.min(prev.size(), cur.size());
+        int loose = -1;
         for (int k = max; k > 0; k--) {
-            boolean ok = true;
+            boolean ok = true, exact = true;
             for (int i = 0; i < k; i++) {
                 String a = prev.get(prev.size() - k + i), b = cur.get(i);
-                if (!a.equals(b) && !"?".equals(a) && !"?".equals(b)) { ok = false; break; }
+                if (a.equals(b)) continue;
+                if (nameOf(a).equals("?") || nameOf(b).equals("?")) { exact = false; continue; }
+                if (!nameOf(a).equals(nameOf(b))) { ok = false; break; }
+                exact = false;      /* 名字一样但数值不一样：同一把刀这一屏少读到几个数 */
             }
-            if (ok) return k;
+            if (ok) {
+                /* 数值全对上的解最可信，直接采用；只有名字对上的解先记下，
+                   等更小的 k 找不到严格解时再用它兜底。 */
+                if (exact) return k;
+                if (loose < 0) loose = k;
+            }
         }
-        return 0;
+        return loose < 0 ? 0 : loose;
+    }
+
+    /** 从身份串里取出刀名部分（身份 = 刀名 + 数值指纹） */
+    private static String nameOf(String k) {
+        int i = k.indexOf('|');
+        return i < 0 ? k : k.substring(0, i);
     }
 
     /**
@@ -282,8 +310,8 @@ public class SwordScan {
         List<String> prev = null;
         int[] prevTops = null;
         int stuck = 0, dupScreens = 0;
-        float pPrev = -1f;
-        for (int s = 1; s <= 120; s++) {
+        float pPrev = -1f, rowAlpha = -1f;
+        for (int s = 1; s <= 400; s++) {
             List<SwordBook.Row> rows = readScreen(c, core, true);
             /* 一屏读不到行不一定是到底：画面可能还在滑、或者刚好停在行与行的缝里。
                先等一会儿再读两次，三次都没有才算异常收手，别把后面上百把刀直接丢掉。 */
@@ -320,12 +348,22 @@ public class SwordScan {
                    不受「行距固定导致位移有歧义」的影响；滚动条没读到时才退回按重叠行数推算。 */
                 float pNow = SwordBook.lastScrollP;
                 float movedRows = -1f;
-                if (pNow >= 0 && pPrev >= 0 && pNow > pPrev) {
-                    int total = SwordBook.lastHold > 0 ? SwordBook.lastHold : 380;
-                    movedRows = (pNow - pPrev) * total;
+                float dp = (pNow >= 0 && pPrev >= 0) ? pNow - pPrev : 0f;
+                if (dp > 0 && rowAlpha > 0) {
+                    /* 每行占多少进度是这一轮自己量出来的（见下面 rowAlpha 的更新），
+                       不能拿「所持总数 × 进度差」去算：絞り込み 之后滚动条是按**这一轮**的行数
+                       重新分配长度的，極轮只有几十把，乘 380 会把 3 行算成 29 行。 */
+                    movedRows = dp / rowAlpha;
                     log("滚动条 " + Math.round(pNow * 100) + "%，这一屏前进约 " + Math.round(movedRows) + " 行");
+                } else if (pNow >= 0) {
+                    log("滚动条 " + Math.round(pNow * 100) + "%");
                 }
                 int moved = prev.size() - ov;
+                /* 用名字对缝算出的真实前进行数反推「每行占多少进度」，只在这一轮内累积 */
+                if (moved >= 1 && dp > 0) {
+                    float a = dp / moved;
+                    rowAlpha = rowAlpha > 0 ? rowAlpha * 0.6f + a * 0.4f : a;
+                }
                 if (movedRows < 0.6f && rowH(prevTops) > 60 && moved >= 1 && moved <= prev.size())
                     movedRows = moved;
                 if (movedRows >= 0.6f && movedRows <= 12f) {
