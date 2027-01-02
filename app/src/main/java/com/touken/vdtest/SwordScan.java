@@ -413,14 +413,59 @@ public class SwordScan {
      * 行号跳号就是中间漏了行 —— 立刻能发现，往回滑一小段补读，不会少认。
      * 第一次读到的字段是「—」、第二次读到了，两边互补，顺带把「—」也减少一批。
      */
+    /* 一行的身份 = 内容指纹（刀名 + 已读到的数值）。绝对行号那套一旦位移判错，
+       同一行就被当成新的一行"另存到末尾"，多认就是这么来的。
+       改成按内容去重：同一把刀第二次出现只补空字段，不再往列表里加。 */
+    private static String rowKey(SwordBook.Row r) {
+        StringBuilder b = new StringBuilder(64);
+        b.append(r.name == null ? "?" : r.name);
+        b.append('|').append(r.lv).append('|').append(r.rp);
+        b.append('|').append(r.hp).append('/').append(r.hpMax);
+        b.append('|').append(r.ki).append('/').append(r.kiMax);
+        for (int i = 0; i < 8; i++) b.append('|').append(r.v[i]);
+        b.append('|').append(r.inj);
+        return b.toString();
+    }
+
+    /* 同一把刀两次读到的字段完整度不一样（这次缺気力、上次缺打撃），指纹就对不上，
+       所以再加一条"可合并"判定：刀名相同、双方都读到的字段全相等，就当同一行，把空字段补齐。 */
+    private static boolean mergeable(SwordBook.Row a, SwordBook.Row b) {
+        boolean named = a.name != null && b.name != null && a.name.equals(b.name);
+        if (a.name != null && b.name != null && !named) return false;   /* 两个都认出来了但名字不同 = 两把 */
+        int hit = 0;
+        int[] fa = {a.lv, a.rp, a.hp, a.hpMax, a.ki, a.kiMax, a.inj};
+        int[] fb = {b.lv, b.rp, b.hp, b.hpMax, b.ki, b.kiMax, b.inj};
+        for (int i = 0; i < fa.length; i++) {
+            if (fa[i] < 0 || fb[i] < 0) continue;
+            if (fa[i] != fb[i]) return false;
+            hit++;
+        }
+        for (int i = 0; i < 8; i++) {
+            if (a.v[i] < 0 || b.v[i] < 0) continue;
+            if (a.v[i] != b.v[i]) return false;
+            hit++;
+        }
+        /* 都没认名字的那一次，数值得对上至少 6 项才敢并；一边有名字一边没有，也要 6 项 */
+        return named ? hit >= 2 : hit >= 6;
+    }
+
+    private static void fillBlanks(SwordBook.Row to, SwordBook.Row from) {
+        if (to.lv < 0) to.lv = from.lv;
+        if (to.rp < 0) to.rp = from.rp;
+        if (to.hp < 0) to.hp = from.hp;
+        if (to.hpMax < 0) to.hpMax = from.hpMax;
+        if (to.ki < 0) to.ki = from.ki;
+        if (to.kiMax < 0) to.kiMax = from.kiMax;
+        for (int i = 0; i < 8; i++) { if (to.v[i] < 0) to.v[i] = from.v[i]; }
+        if (to.inj < 0) to.inj = from.inj;
+        if (to.kd == null) to.kd = from.kd;
+        if (to.pol < 0) to.pol = from.pol;
+    }
+
     public static List<SwordBook.Row> scanAll(Context c, VdCore core, Prog prog) {
-        java.util.TreeMap<Integer, SwordBook.Row> slot = new java.util.TreeMap<>();
-        java.util.TreeMap<Integer, String> names = new java.util.TreeMap<>();
-        List<String> prevNames = null;
-        int topRow = -1;                 /* 上一屏第一行的行号，-1 = 还没读第一屏 */
-        float pPrev = -1f, rowAlpha = -1f;
-        int stuck = 0, refills = 0, gaps = 0;
-        int[] prevTops = null;
+        List<SwordBook.Row> all = new java.util.ArrayList<>();
+        java.util.HashMap<String, Integer> have = new java.util.HashMap<>();
+        int stuckNew = 0, backs = 0;
         for (int s = 1; s <= 400; s++) {
             List<SwordBook.Row> rows = readScreen(c, core, true);
             for (int k = 0; k < 2 && (rows == null || rows.isEmpty()); k++) {
@@ -439,87 +484,64 @@ public class SwordScan {
                     rows = again;
                 }
             }
-            if (prevNames != null && rows.size() < prevNames.size()) {
-                List<SwordBook.Row> again = readScreen(c, core, true);
-                if (again != null && again.size() > rows.size()) {
-                    log("第 " + s + " 屏只读到 " + rows.size() + " 行（上一屏 " + prevNames.size()
-                            + " 行），重读拿到 " + again.size() + " 行");
-                    rows = again;
-                }
-            }
             int n = rows.size();
-            List<String> curNames = new java.util.ArrayList<>();
-            for (SwordBook.Row r : rows) curNames.add(r.name == null ? "?" : r.name);
             float pNow = SwordBook.lastScrollP;
 
-            if (topRow < 0) {
-                topRow = 0;
-                for (int i = 0; i < n; i++) putRow(slot, names, topRow + i, rows.get(i));
-                lastPartial = new java.util.ArrayList<>(slot.values());
-                log("第 1 屏：行号 0~" + (n - 1) + "，共 " + n + " 把");
-            } else {
-                float dp = (pNow >= 0 && pPrev >= 0) ? pNow - pPrev : 0f;
-                int pred = -1;
-                if (dp > 0 && rowAlpha > 0) pred = Math.round(dp / rowAlpha);
-                /* 名字段位置一动不动 = 这一下根本没滚（到底了）。这时候千万别按「前进一行」算，
-                   否则同一屏的六行会被当成六把新的刀再收一遍，直接多认。 */
-                int shift;
-                if (sameTops(prevTops, SwordBook.lastSegTops)) shift = 0;
-                else shift = bestShift(prevNames, curNames, pred);
-                if (pred > 0 && shift != pred) log("滚动条说前进 " + pred + " 行，名字对缝给 " + shift + " 行，取名字");
-                int newTop = topRow + shift;
-                /* 缺口：新屏第一行的行号比「已经填到的最大行号 + 1」还大，说明中间有行没读到 */
-                int filled = slot.isEmpty() ? 0 : slot.lastKey() + 1;
-                if (newTop > filled) {
-                    gaps++;
-                    log("注意：行号 " + filled + "~" + (newTop - 1) + " 这 " + (newTop - filled)
-                            + " 行没读到 → 往回滑补读（第 " + gaps + " 次）");
-                    if (refills < 3) {
-                        refills++;
-                        scrollBack(core);
-                        sleep(400);
-                        continue;            /* 重读这一屏，不推进 topRow */
-                    }
-                    log("补读次数用完，先按现状继续，最后对账");
+            /* 本屏逐行走一遍：先看指纹有没有余量，再退一步按"可合并"找同一把刀 */
+            java.util.HashMap<String, Integer> seen = new java.util.HashMap<>();
+            boolean[] used = new boolean[all.size()];
+            List<SwordBook.Row> fresh = new java.util.ArrayList<>();
+            int dup = 0;
+            for (SwordBook.Row r : rows) {
+                String k = rowKey(r);
+                int cnt = seen.containsKey(k) ? seen.get(k) + 1 : 1;
+                seen.put(k, cnt);
+                int hv = have.containsKey(k) ? have.get(k) : 0;
+                if (cnt <= hv) {                      /* 这行前面已经有了 */
+                    dup++;
+                    continue;
                 }
-                for (int i = 0; i < n; i++) putRow(slot, names, newTop + i, rows.get(i));
-                lastPartial = new java.util.ArrayList<>(slot.values());
-                /* 用实测的 shift 反推「每行进多少进度」，同量级才吸收，防止被错判带歪 */
-                if (shift >= 1 && dp > 0) {
-                    float a = dp / shift;
-                    if (rowAlpha <= 0) rowAlpha = a;
-                    else if (a < rowAlpha * 4f) rowAlpha = rowAlpha * 0.6f + a * 0.4f;
+                int hit = -1;
+                for (int i = 0; i < all.size(); i++) {
+                    if (used[i]) continue;
+                    if (mergeable(all.get(i), r)) { hit = i; break; }
                 }
-                if (rowH(SwordBook.lastSegTops) > 60 && shift >= 1 && shift <= Math.max(1, prevNames.size())) {
-                    float kk = 3.5f / shift;
-                    if (kk < 0.7f) kk = 0.7f;
-                    if (kk > 1.3f) kk = 1.3f;
-                    int np = Math.round((swipePx > 0 ? swipePx : H_REF * 0.46f) * kk);
-                    swipePx = Math.max(Math.round(H_REF * 0.26f), Math.min(Math.round(H_REF * 0.62f), np));
+                if (hit >= 0) {
+                    used[hit] = true;
+                    fillBlanks(all.get(hit), r);
+                    dup++;
+                    continue;
                 }
-                topRow = newTop;
-                log("第 " + s + " 屏：行号 " + newTop + "~" + (newTop + n - 1)
-                        + "（前进 " + shift + " 行，已收 " + slot.size() + " 把）");
+                fresh.add(r);
             }
-            prevNames = curNames;
-            if (pNow >= 0) pPrev = pNow;
-            if (prog != null) prog.step(s, slot.size());
+            int added = fresh.size();
+
+            /* 整屏一把都对不上 = 这一下滚过头了，中间有行没读到 → 往回滑补读，先别收 */
+            if (s > 1 && !all.isEmpty() && dup == 0 && backs < 3) {
+                backs++;
+                log("第 " + s + " 屏 " + n + " 行全是没见过的（前面 " + all.size()
+                        + " 把一把都没对上）→ 疑心滚过头，往回滑补读（第 " + backs + " 次）");
+                scrollBack(core);
+                sleep(400);
+                continue;
+            }
+
+            all.addAll(fresh);
+            for (SwordBook.Row r : fresh) {
+                String k = rowKey(r);
+                have.put(k, (have.containsKey(k) ? have.get(k) : 0) + 1);
+            }
+            lastPartial = new java.util.ArrayList<>(all);
+            if (prog != null) prog.step(s, all.size());
+            log("第 " + s + " 屏：屏上 " + n + " 行，新增 " + added + " 把，重复 " + dup
+                    + " 行，已收 " + all.size() + " 把");
+            if (added == 0) {
+                if (++stuckNew >= 2) { log("第 " + s + " 屏起连着 "+stuckNew+" 屏没有新的 → 到底，共 " + all.size() + " 把"); break; }
+            } else stuckNew = 0;
             if (pNow >= 0.985f) { log("滚动条已经到底（" + Math.round(pNow * 100) + "%）→ 读完"); break; }
-            int[] tops = SwordBook.lastSegTops;
-            boolean unmoved = sameTops(prevTops, tops);
-            prevTops = tops;
-            if (unmoved) {
-                if (++stuck >= 2) { log("第 " + s + " 屏起滚不动了 → 到底，共 " + slot.size() + " 把"); break; }
-            } else stuck = 0;
             swipePage(core);
             sleep(400);
         }
-        List<SwordBook.Row> all = new java.util.ArrayList<>(slot.values());
-        int missing = 0;
-        for (int i = 0; i < (slot.isEmpty() ? 0 : slot.lastKey() + 1); i++) if (!slot.containsKey(i)) missing++;
-        log("行号对账：0~" + (slot.isEmpty() ? 0 : slot.lastKey()) + " 共 "
-                + (slot.isEmpty() ? 0 : slot.lastKey() + 1) + " 行，实收 " + all.size() + " 把，空号 " + missing + " 个");
-        if (missing > 0) log("注意：有 " + missing + " 个行号没填上（补读没成功），这一轮不是全的");
         if (SwordBook.lastHold > 0 && all.size() < SwordBook.lastHold - 3)
             log("注意：只读到 " + all.size() + " 把，游戏里持有一共 " + SwordBook.lastHold + " 把 → 这一轮没读全");
         return all;
