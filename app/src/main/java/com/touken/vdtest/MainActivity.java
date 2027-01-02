@@ -297,8 +297,19 @@ public class MainActivity extends Activity {
         migrateEventParams(sp0);
         migratePagesV2(sp0);
         migratePagesV3(sp0);
-        setContentView(buildUi());
-        Crash.reportLast(this);
+        Crash.reportLast(this);          /* 先把上一次的闪退原因打进日志和 AutoTR/上次崩溃.txt */
+        try {
+            setContentView(buildUi());
+        } catch (Throwable t) {
+            /* 界面建不起来也不能让 App 直接死：留一个能看的错误页，把原因写到 AutoTR/崩溃记录.txt */
+            try { Crash.dump(this, t); } catch (Throwable ignored) {}
+            android.widget.TextView tv = new android.widget.TextView(this);
+            tv.setText("界面建不起来，请把 AutoTR/崩溃记录.txt 发给开发者\n\n" + t);
+            tv.setTextSize(13);
+            tv.setPadding(30, 60, 30, 30);
+            setContentView(tv);
+            return;
+        }
 
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
@@ -3327,7 +3338,9 @@ public class MainActivity extends Activity {
                     break;
             case 2: buildEventPanel(p);
                     break;
-            case 3: buildEnshuPanel(p);
+            case 3: try { buildEnshuPanel(p); } catch (Throwable t) {
+                        p.addView(subNote("战场演练参数页没建起来：" + t));
+                    }
                     break;
             case 4:
                     p.addView(subNote("派遣远征、安排内番、到点收回与再派。参数（队伍、目的地、时长）等你定。"));
