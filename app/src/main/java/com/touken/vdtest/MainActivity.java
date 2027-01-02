@@ -400,8 +400,14 @@ public class MainActivity extends Activity {
                 if (core.getDisplayId() < 0) {
                     VdService.logS("自动建屏：开始 2772x1280 / dpi 512");
                     if (core.createDisplay()) {
-                        VdService.logS("自动建屏完成（未拉起游戏，游戏由「唤醒」负责）");
+                        VdService.logS("自动建屏完成，把游戏拉进这块屏");
+                        VdService.logS("  " + core.revive());   /* 新建的屏是空的，不拉游戏就是一片黑 */
                     }
+                } else if (core.gameFocusOnDisplay() == 0) {
+                    /* 屏还在、但游戏窗口不在上面（宿主重启/被拉回主屏）：黑屏就是这么来的，拉回来 */
+                    Thread.sleep(1200);
+                    VdService.logS("这块屏上没有游戏窗口 → 拉回来");
+                    VdService.logS("  " + core.revive());
                 }
             } catch (Throwable t) {
                 VdService.logS("自动建屏出错：" + t);

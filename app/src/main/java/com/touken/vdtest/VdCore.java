@@ -674,59 +674,64 @@ public class VdCore {
     }
 
     /**
-     * 清空输出目录：
+     * 清空输出目录（不再依赖 Shizuku，用 App 自己的文件权限直接做）：
      *   keepMaps=true（每 7 天自动清理）：只清 log/、shot/
-     *   keepMaps=false（设置页手动清除）：目录下所有东西全删（log、shot、maps、guide 课表、旧版留下的
-     *   模板/、模板底图/、流程.txt 一并清），只留 .nomedia 标记 —— 缓存目录里不放任何需要长期保留的东西
-     *   需要长期用的资源一律随 APK 下发（assets/tpl、assets/swordbook），配置在 SharedPreferences
+     *   keepMaps=false（设置页手动清除）：AutoTR 下除 .nomedia 全删，外加 App 私有 cache、
+     *   内部日志、旧版遗留的文件（Android/data/.../files）一起清干净
+     * 需要长期用的资源一律随 APK 下发（assets/tpl、assets/swordbook），配置在 SharedPreferences
      */
     public String cleanOutput(boolean keepMaps) {
-        if (!shizukuReady()) return "自动清理跳过：Shizuku 未授权";
-        /* 手动清除时把后台日志也清掉：日志写在 App 内部目录里（读图/注入明细），不清就永远占着；
-           App 私有 cache 目录里存的是中间截图（整屏 PNG、刀账逐屏图），也一起扫掉 */
-        if (!keepMaps && act != null) {
-            try { new java.io.FileOutputStream(new File(act.getFilesDir(), "运行日志.txt")).close(); }
-            catch (Throwable ignored) {}
-            try {
-                File[] fs = act.getCacheDir().listFiles();
-                if (fs != null) for (File f : fs) { try { deleteTree(f); } catch (Throwable ignored) {} }
-            } catch (Throwable ignored) {}
-        }
         try {
-            String cmd = "D='" + OUT_DIR + "'; "
-                    + "mkdir -p \"$D/log\" \"$D/shot\"; "
-                    + "n=$(find \"$D/log\" -type f 2>/dev/null | wc -l); "
-                    + "m=$(find \"$D/shot\" -type f 2>/dev/null | wc -l); "
-                    + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
-                    + "rm -rf \"$D/log\"/* \"$D/shot\"/* 2>/dev/null; "
-                    + (keepMaps ? "" : "find \"$D\" -mindepth 1 -maxdepth 1 ! -name '.nomedia' -exec rm -rf {} + 2>/dev/null; "
-                        + "mkdir -p \"$D\" \"$D/log\" \"$D/shot\"; touch \"$D/.nomedia\"; ")
-                    + (keepMaps ? "" : ("TMP='" + tmpLegacyDir() + "'; "
-                        + "if [ -n \"$TMP\" ] && [ -d \"$TMP\" ]; then "
-                        + "rm -rf \"$TMP\"/* 2>/dev/null; fi; "))
-                    + "left=$(ls -1A \"$D\" 2>/dev/null | tr '\\n' '|'); "
-                    + "echo \"CLEANED:$n:$m:$sz:$left\"";
-            String r = sh(cmd);
-            if (r == null) return "自动清理失败：没有输出";
-            int i = r.indexOf("CLEANED:");
-            if (i < 0) return "自动清理失败：" + oneLine0(r);
-            String[] v = r.substring(i + 8).trim().split(":");
-            int n = parseInt(v.length > 0 ? v[0] : "0");
-            int m = parseInt(v.length > 1 ? v[1] : "0");
-            int kb = parseInt(v.length > 2 ? v[2] : "0");
-            String left = v.length > 3 ? v[3].replace("|", "、").replace(".nomedia、", "")
-                    .replace("、.nomedia", "").replace(".nomedia", "").trim() : "";
-            String keep = left.isEmpty() ? "" : "；目录里剩下的：" + left;
-            String mapsNote = keepMaps ? "（maps/ 里的标定图保留）" : "";
+            File root = new File(OUT_DIR);
+            int nLog = countFiles(new File(root, "log"));
+            int nShot = countFiles(new File(root, "shot"));
+            long kb = sizeOf(root) / 1024;
+
+            deleteContents(new File(root, "log"));
+            deleteContents(new File(root, "shot"));
+
             if (!keepMaps) {
-                return "清除完成，原占用 " + kb + " KB";
+                File[] fs = root.listFiles();
+                if (fs != null) for (File f : fs) if (!".nomedia".equals(f.getName())) deleteTree(f);
+                new File(root, "log").mkdirs();
+                new File(root, "shot").mkdirs();
+                File nomedia = new File(root, ".nomedia");
+                if (!nomedia.exists()) { try { nomedia.createNewFile(); } catch (Throwable ignored) {} }
+                /* App 私有 cache（中间截图） */
+                if (act != null) {
+                    File[] cs = act.getCacheDir().listFiles();
+                    if (cs != null) for (File c : cs) deleteTree(c);
+                }
+                /* 后台日志（内部目录那份）清零 */
+                if (act != null) {
+                    try { new java.io.FileOutputStream(new File(act.getFilesDir(), "运行日志.txt")).close(); }
+                    catch (Throwable ignored) {}
+                }
+                /* 旧版遗留：Android/data/.../files 里的日志与中间图 */
+                if (act != null) {
+                    File[] es = act.getExternalFilesDir(null) == null ? null
+                            : act.getExternalFilesDir(null).listFiles();
+                    if (es != null) for (File f : es) deleteTree(f);
+                }
             }
-            if (n == 0 && m == 0) return "自动清理：log/ 和 shot/ 本来就是空的" + mapsNote + keep;
-            return "自动清理完成：日志 " + n + " 个、截图 " + m + " 张，原占用 " + kb + " KB"
-                    + mapsNote + keep;
+            return "已清除 日志 " + nLog + " 条、截图 " + nShot + " 张（原占用约 "
+                    + (kb >= 1024 ? String.format(java.util.Locale.US, "%.1f MB", kb / 1024f) : (kb + " KB")) + "）"
+                    + (keepMaps ? "；maps/ 标定图保留" : "");
         } catch (Throwable t) {
-            return "自动清理出错：" + t;
+            return "清除失败：" + t;
         }
+    }
+
+    private static int countFiles(File d) {
+        if (d == null || !d.isDirectory()) return 0;
+        File[] cs = d.listFiles();
+        return cs == null ? 0 : cs.length;
+    }
+
+    private static void deleteContents(File d) {
+        if (d == null || !d.isDirectory()) return;
+        File[] cs = d.listFiles();
+        if (cs != null) for (File c : cs) deleteTree(c);
     }
 
     /** App 私有 cache 目录现在多大（KB），用于和手机存储里显示的数字对齐 */
@@ -765,28 +770,16 @@ public class VdCore {
         } catch (Throwable t) { return ""; }
     }
 
-    /** 设置页显示用：缓存目录下所有文件（.nomedia 那个标记不算）有几个、几张贴图、共多大 */
+    /** 设置页显示用：AutoTR 目录 + 旧版遗留目录 + App 私有 cache 一共占多少（不依赖 Shizuku） */
     public String cacheStat() {
-        if (!shizukuReady()) return "—";
         try {
-            String cmd = "D='" + OUT_DIR + "'; "
-                    + "n=$(find \"$D\" -type f ! -name '.nomedia' 2>/dev/null | wc -l); "
-                    + "m=$(find \"$D\" -type f -name '*.png' 2>/dev/null | wc -l); "
-                    + "sz=$(du -sk \"$D\" 2>/dev/null | awk '{print $1+0}'); "
-                    + "T='" + tmpLegacyDir() + "'; "
-                    + "ez=0; if [ -n \"$T\" ] && [ -d \"$T\" ]; then ez=$(du -sk \"$T\" 2>/dev/null | awk '{print $1+0}'); fi; "
-                    + "echo \"STAT:$n:$m:$sz:$ez\"";
-            String r = sh(cmd);
-            if (r == null) return "—";
-            int i = r.indexOf("STAT:");
-            if (i < 0) return "—";
-            String[] v = r.substring(i + 5).trim().split(":");
-            int n = parseInt(v.length > 0 ? v[0] : "0");
-            int m = parseInt(v.length > 1 ? v[1] : "0");
-            int kb = parseInt(v.length > 2 ? v[2] : "0");
-            int extra = parseInt(v.length > 3 ? v[3] : "0");
-            int total = kb + extra + cacheDirKb();   /* 加上 App 私有 cache 里的中间截图，跟手机里看到的对得上 */
-            return total >= 1024 ? String.format(java.util.Locale.US, "%.1f MB", total / 1024f) : (total + " KB");
+            long kb = sizeOf(new File(OUT_DIR)) / 1024;
+            if (act != null) {
+                File legacy = act.getExternalFilesDir(null);
+                if (legacy != null) kb += sizeOf(legacy) / 1024;
+                kb += sizeOf(act.getCacheDir()) / 1024;
+            }
+            return kb >= 1024 ? String.format(java.util.Locale.US, "%.1f MB", kb / 1024f) : (kb + " KB");
         } catch (Throwable t) {
             return "—";
         }

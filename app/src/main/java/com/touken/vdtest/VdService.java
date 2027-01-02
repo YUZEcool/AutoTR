@@ -178,13 +178,7 @@ public class VdService extends Service {
         /* 启动只删旧版那份重复的外置日志；本版这份要留着 —— 上次为什么停、错在哪都在里面，
            越攒越大由 4MB 上限自己截尾，不用每次开 App 就清干净 */
         dropLegacyLog();
-        try {
-            java.io.File keep = new java.io.File(getFilesDir(), "运行日志.txt");
-            if (keep.exists()) {
-                long kb = keep.length() / 1024;
-                log("接着上一条写（已有日志 " + kb + " KB，自己留最近 4MB）");
-            }
-        } catch (Throwable ignored) {}
+        loadLogTail();
 
         cleanupOldDownloads();
         log("===== 本次运行开始 =====");
@@ -512,6 +506,35 @@ public class VdService extends Service {
                 logPubAt = now;
                 if (core != null) core.publish(f, VdCore.SUB_LOG, "运行日志.txt");
             }
+        } catch (Throwable ignored) {}
+    }
+
+    /** 启动时把上一次的日志尾部接回内存：日志页一打开就能看到历史，不是一片空白 */
+    private void loadLogTail() {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "运行日志.txt");
+            if (!f.exists() || f.length() == 0) return;
+            long len = f.length();
+            long skip = Math.max(0, len - 120_000);        /* 只接最近约 120KB，够了 */
+            java.io.RandomAccessFile rf = new java.io.RandomAccessFile(f, "r");
+            byte[] buf = new byte[(int) (len - skip)];
+            rf.seek(skip);
+            rf.readFully(buf);
+            rf.close();
+            String all = new String(buf, "UTF-8");
+            String[] lines = all.split("\n");
+            StringBuilder sb = new StringBuilder();
+            int from = Math.max(0, lines.length - 260);
+            for (int i = from; i < lines.length; i++) {
+                if (i == from && skip > 0) continue;        /* 第一行可能被切断，丢掉 */
+                sb.append(lines[i]).append("\n");
+            }
+            synchronized (ALL) {
+                ALL.setLength(0);
+                ALL.append(sb);
+                if (sb.length() > 0) ALL.append("\n");
+            }
+            log("接着上一条写（已有日志 " + (len / 1024) + " KB，自己留最近 4MB）");
         } catch (Throwable ignored) {}
     }
 
@@ -1194,8 +1217,26 @@ public class VdService extends Service {
             while (running) {
                 try { Thread.sleep(5000); } catch (Throwable ignored) {}
                 if (core == null) continue;
-                /* 只有任务真在跑时才打心跳、才让看门狗去唤游戏；待机就安静待着 */
-                if (!Pilot.running) { prev = -1; stall = 0; continue; }
+                /* 待机（没跑任务）也要做一次轻自检：宿主进程没了、或这块屏上没游戏窗口、或
+                   连续没新帧 → 自己把屏和游戏救回来。以前这里直接 continue，待机黑屏就只能等用户手动点。 */
+                if (!Pilot.running) {
+                    if (!core.hostAlive()) {
+                        log("待机自检：宿主进程不在了（会表现为游戏区一片黑）→ 整块重建");
+                        log("  " + core.rebuildNow("待机发现宿主失效"));
+                        prev = -1; stall = 0;
+                        continue;
+                    }
+                    int n2 = core.frameCount();
+                    int d2 = (prev < 0) ? -1 : (n2 - prev);
+                    prev = n2;
+                    if (d2 == 0) stall++; else stall = 0;
+                    if (stall >= 3) {
+                        log("待机自检：约 " + (stall * 5) + " 秒没新帧（游戏区黑着）→ 唤屏 + 把游戏拉回来");
+                        log("  " + core.revive());
+                        stall = 0;
+                    }
+                    continue;
+                }
                 /* 跑到第 10 小时就把 12 小时的唤醒锁续上，保证长时间挂机不缺锁 */
                 if (lockAt > 0 && System.currentTimeMillis() - lockAt > 10L * 3600_000L) renewLock();
                 int now = core.frameCount();
