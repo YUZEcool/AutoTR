@@ -549,12 +549,50 @@ public class SwordScan {
     /** 抓一屏并读行，同时把这张图留给下一次量位移 */
     private static List<SwordBook.Row> lastRows = new java.util.ArrayList<>();
 
+    /** 逐屏证据：每屏存一张缩图 + 一份逐行 TSV，出问题直接照图核对，不用再靠猜 */
+    static void auditShot(Bitmap f, int s) {
+        try {
+            java.io.File dir = new java.io.File(VdCore.shotDir(), "sword_seq");
+            if (!dir.exists()) dir.mkdirs();
+            java.io.File out = new java.io.File(dir, String.format("%03d.jpg", s));
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
+                f.compress(Bitmap.CompressFormat.JPEG, 72, fo);
+            }
+        } catch (Throwable e) { log("存逐屏图失败 " + e); }
+    }
+
+    static void auditRows(int s, List<SwordBook.Row> rows, float p, int[] tops) {
+        try {
+            java.io.File dir = new java.io.File(VdCore.shotDir(), "sword_seq");
+            if (!dir.exists()) dir.mkdirs();
+            java.io.File out = new java.io.File(dir, "rows.tsv");
+            boolean fresh = !out.exists();
+            try (java.io.FileWriter w = new java.io.FileWriter(out, true)) {
+                if (fresh) w.write("screen\tscrollP\ttopY\tname\tlv\trp\thp\thpMax\tki\tkiMax\t8stats\n");
+                for (int i = 0; i < rows.size(); i++) {
+                    SwordBook.Row r = rows.get(i);
+                    StringBuilder sb = new StringBuilder();
+                    sb.append(s).append('\t').append(String.format("%.4f", p)).append('\t');
+                    sb.append(tops != null && i < tops.length ? tops[i] : -1).append('\t');
+                    sb.append(r.name == null ? "?" : r.name).append('\t');
+                    sb.append(r.lv).append('\t').append(r.rp).append('\t');
+                    sb.append(r.hp).append('\t').append(r.hpMax).append('\t');
+                    sb.append(r.ki).append('\t').append(r.kiMax).append('\t');
+                    for (int k = 0; k < 8; k++) sb.append(r.v[k]).append(k == 7 ? "" : ",");
+                    w.write(sb.append('\n').toString());
+                }
+            }
+        } catch (Throwable e) { log("写逐行表失败 " + e); }
+    }
+
     private static Bitmap grab(Context c, VdCore core, int s) {
         SwordBook.load(c);
         Bitmap f = still(core);
         if (f == null) { log("第 " + s + " 屏截屏失败：snapshot 返回 null"); return null; }
         SwordBook.scrollP(f);
         lastRows = SwordBook.scan(f);
+        auditShot(f, s);
+        auditRows(s, lastRows, SwordBook.lastScrollP, SwordBook.segTops(f));
         log("第 " + s + " 屏 截屏 " + f.getWidth() + "x" + f.getHeight() + " 认到 " + lastRows.size()
                 + " 行，滚动条 " + Math.round(SwordBook.lastScrollP * 100) + "%");
         log(SwordBook.lastDetail);
