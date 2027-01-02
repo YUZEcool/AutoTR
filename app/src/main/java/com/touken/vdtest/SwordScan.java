@@ -322,6 +322,35 @@ public class SwordScan {
         }
     }
 
+    /** 认不出页面时把这一刻的判读结果写进日志：四种参照模板各自的分数、命中位置、顶部持有数 */
+    private static void diagPage(Context c, VdCore core, String tag) {
+        Bitmap f = Ledger.grab(core);
+        if (f == null) { log("[" + tag + "] 抓帧失败"); return; }
+        StringBuilder sb = new StringBuilder("[" + tag + "] 页面判读：");
+        try {
+            java.util.List<Matcher.Tpl> all = Matcher.loadAll(c, null);
+            String[] keys = new String[]{"本丸", "組織図", "刀剑男士"};
+            for (String k : keys) {
+                java.util.List<Matcher.Tpl> ts = new java.util.ArrayList<>();
+                for (Matcher.Tpl t : all) if (t.name.startsWith(k)) ts.add(t);
+                if (ts.isEmpty()) { sb.append(k).append("=没模板 "); continue; }
+                Matcher.Hit best = null;
+                for (Matcher.Hit h : Matcher.allIn(f, ts, 2, 0.0, 0.04, 0.42, 0.80)) if (best == null || h.score > best.score) best = h;
+                sb.append(k).append("=");
+                if (best == null || best.score <= 0f) sb.append("未命中 ");
+                else sb.append(String.format(java.util.Locale.US, "%.2f@%d,%d ", best.score, best.x, best.y));
+            }
+        } catch (Throwable e) { sb.append("模板比对出错 ").append(e).append(" "); }
+        try {
+            SwordBook.load(c);
+            SwordBook.readHold(f);
+            sb.append("持有数=").append(SwordBook.lastHold);
+        } catch (Throwable e) { sb.append("持有数=读不出"); }
+        saveShot(f, "diag_" + tag + ".png");
+        f.recycle();
+        log(sb.toString());
+    }
+
     /** 当前停在「組織図」页（该页左侧那颗灰底竖块是它独有的标记） */
     private static boolean onOrgPage(Context c, VdCore core) {
         java.util.List<Matcher.Tpl> tpls = new java.util.ArrayList<>();
@@ -364,6 +393,7 @@ public class SwordScan {
                 tapTag(c, core, tagTpls);
                 if (waitList(c, core, 10000)) { log("入口②：从組織図页进到一览了"); return true; }
             }
+            diagPage(c, core, "入口②点完");
             log("入口②：本丸这条路没走通，降到入口③兜底");
         } else {
             log("入口③：既不在本丸也不在一览（面板开着或停在别的页）");
@@ -404,6 +434,7 @@ public class SwordScan {
         /* 三条都走完了还不行：把这一刻的画面存下来，日志给出路径，照着图核对点击点 */
         Bitmap bad = Ledger.grab(core);
         if (bad != null) { saveShot(bad, "sword_entry_fail.png"); bad.recycle(); }
+        diagPage(c, core, "入口③点完");
         log("入口③：兜底也没能进到一览 → 交给界面提示，不乱点");
         return false;
     }
