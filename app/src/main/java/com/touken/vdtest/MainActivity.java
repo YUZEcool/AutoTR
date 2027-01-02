@@ -6638,15 +6638,16 @@ public class MainActivity extends Activity {
      * 把媒体库里属于本 App 缓存目录的图片记录清掉：旧版本写进去的那几张（课表、截图）已经进了相册，
      * 光靠 .nomedia 只挡新增、清不掉老记录，所以这里用 shell 直接删一次库里的行。只删本 App 目录下的。
      */
+    private static boolean galleryPurged = false;
+
     private void purgeGalleryRecords() {
         try {
-            SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
-            if (sp.getBoolean("gallery_purge_0_413", false)) return;
-            if (core == null) return;
+            if (galleryPurged || core == null) return;
+            galleryPurged = true;
             String d = VdCore.OUT_DIR;
-            String r = core.sh("content delete --uri content://media/external/images/media "
+            /* 每次启动都清一遍：.nomedia 只挡新增，已经被媒体库收进去的老记录得这么删 */
+            core.sh("content delete --uri content://media/external/images/media "
                     + "--where \"_data LIKE '" + d + "/%'\"");
-            if (r != null && r.startsWith("[0]")) sp.edit().putBoolean("gallery_purge_0_413", true).apply();
         } catch (Throwable ignored) {}
     }
 

@@ -621,10 +621,16 @@ public class VdCore {
             }
             String area = measureContent(out);
             out.recycle();
+            long kb = f.length() / 1024;
             L("  画面分布：" + area);
-            L("已截图 → " + publish(f, SUB_SHOT, name) + "（" + f.length() / 1024 + " KB，平均亮度 "
+            String where = publish(f, "shot", name);   /* 直接进缓存目录的 shot/，面板和提示都说这里 */
+            /* 刚写进去的这张图如果被媒体库收了，把那条记录删掉，相册里就不会冒出来 */
+            try { sh("content delete --uri content://media/external/images/media "
+                    + "--where \"_data='" + OUT_DIR + "/shot/" + name + "'\""); } catch (Throwable ignored) {}
+            L("已截图 → " + where + "（" + kb + " KB，平均亮度 "
                     + (cnt > 0 ? sum / cnt : -1) + "，<8 基本就是全黑）");
-            return f;
+            try { f.delete(); } catch (Throwable ignored) {}   /* 中间副本不留在应用缓存里 */
+            return new File(OUT_DIR + "/shot/" + name);
         } catch (Throwable t) {
             L("截图失败：" + t);
             return null;
