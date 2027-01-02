@@ -281,6 +281,9 @@ public class SwordScan {
     /** 每次翻屏滚多远（像素，按当前屏高实时改）：按实测的滚动量校准，让它稳定地滚约三行 */
     private static int swipePx = -1;
 
+    /** 上一轮扫描里已经收进槽位的行；拼接中途出错时留着，别整轮白读 */
+    private static List<SwordBook.Row> lastPartial = new java.util.ArrayList<>();
+
     /**
      * 给某个重叠行数打分：数值全对上 +3、名字对上 +2、有一边没认出来 -1、名字都不一样直接判死。
      * 光认名字不行 —— 未识别行（"?"）两边都有，k 越大越容易靠它蒙对，结果把真实的新行吞掉；
@@ -344,7 +347,9 @@ public class SwordScan {
         int ps = prev == null ? 0 : prev.size();
         int cs = cur == null ? 0 : cur.size();
         if (ps == 0 || cs == 0) return pred > 0 ? pred : 1;
-        int lo = 1, hi = Math.min(ps, cs);
+        /* 下界必须保证 k = ps - shift ≤ cs：否则取 cur 会越界，0.739 就崩在这里。 */
+        int lo = Math.max(1, ps - cs), hi = Math.min(ps, cs);
+        if (hi < lo) return pred > 0 ? pred : Math.max(1, ps - cs);
         if (pred > 0) {
             lo = Math.max(1, pred - 2);
             hi = Math.min(hi, pred + 2);
@@ -449,6 +454,7 @@ public class SwordScan {
             if (topRow < 0) {
                 topRow = 0;
                 for (int i = 0; i < n; i++) putRow(slot, names, topRow + i, rows.get(i));
+                lastPartial = new java.util.ArrayList<>(slot.values());
                 log("第 1 屏：行号 0~" + (n - 1) + "，共 " + n + " 把");
             } else {
                 float dp = (pNow >= 0 && pPrev >= 0) ? pNow - pPrev : 0f;
@@ -476,6 +482,7 @@ public class SwordScan {
                     log("补读次数用完，先按现状继续，最后对账");
                 }
                 for (int i = 0; i < n; i++) putRow(slot, names, newTop + i, rows.get(i));
+                lastPartial = new java.util.ArrayList<>(slot.values());
                 /* 用实测的 shift 反推「每行进多少进度」，同量级才吸收，防止被错判带歪 */
                 if (shift >= 1 && dp > 0) {
                     float a = dp / shift;
@@ -676,7 +683,15 @@ public class SwordScan {
         sleep(600);
         tapP(core, P_DECIDE);
         sleep(1500);
-        List<SwordBook.Row> rows = scanAll(c, core, prog);
+        List<SwordBook.Row> rows;
+        try {
+            rows = scanAll(c, core, prog);
+        } catch (Throwable e) {
+            /* 拼接逻辑万一抛错，也不能把已经读到的部分丢掉，更不能让整轮流程无声中断 */
+            log("扫描这一轮出错：" + e + " → 已读到的先留着，退回本丸");
+            rows = lastPartial;
+            lastPartial = new java.util.ArrayList<>();
+        }
         for (SwordBook.Row r : rows) r.pol = polar ? 1 : 0;
         log((polar ? "極" : "初") + " 这一轮读到 " + rows.size() + " 把");
         return rows;

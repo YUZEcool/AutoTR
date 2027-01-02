@@ -366,8 +366,10 @@ public class SwordBook {
     /** 左侧四行小字（刀剑 Lv / 乱舞 Lv / 生存 / 気力）的 x 窗口与 y 偏移：右界都取数字右侧空白前 */
     private static final float LX0 = 1032f, LX1 = 1160f;
     private static final float[] SX = {1090f, 1110f, 1032f, 1032f};
-    private static final float[] SY0 = {-119f, -81f, -42f, -2f};
-    private static final float[] SY1 = {-86f, -48f, -9f, 31f};
+    /* 四条小字相对「名字段顶」的位置（真机实测：Lv 在段顶下方 107~83px，乱舞 69~45，生存 31~5，気力 +8~+33）。
+       窗口高约 30px、行距 38px，上下各留 3px，既不会读到邻行的半个字，也不会把自己切掉一截。 */
+    private static final float[] SY0 = {-110f, -72f, -34f, 5f};
+    private static final float[] SY1 = {-76f, -38f, 0f, 39f};
 
     /** 一行里把 Lv / 乱舞 / 生存 / 気力 与八格属性全读掉，读不到的留 -1 */
     /**
