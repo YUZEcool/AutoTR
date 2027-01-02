@@ -726,6 +726,91 @@ public class SwordBook {
     }
 
     /** 读顶部「所持刀劍 a/b」：只有 b>0 且 a<=b 才认，读歪了一律当没读到 */
+    /**
+     * 读一览右侧那条滚动条：返回 0~1 的进度（0=在列表最顶、1=到底），读不到返回 -1。
+     * 轨道是深灰竖条（灰度 ~115），滑块是浅灰（~243、且不带米色偏色，整体是中性的），
+     * 两者的色差很稳定，比按行的 y 位置推算进度可靠得多 —— 行距固定时位移是有歧义的。
+     */
+    public static float scrollP(Bitmap f) {
+        if (f == null) return -1f;
+        int W = f.getWidth(), H = f.getHeight();
+        /* 先在这一竖条里找出「深色行最多」的那一列当轨道中心：卡片的右边框、列表的白边
+           也是中性浅色，只有轨道是深灰，按列计数就能把它单独拎出来，不怕整体左右偏几像素。 */
+        int sx0 = Math.round(W * 0.87f), sx1 = Math.round(W * 0.93f);
+        int y0 = Math.round(H * 0.17f), y1 = Math.round(H * 0.965f);
+        int sw = sx1 - sx0;
+        if (sw < 8 || y1 - y0 < H * 0.5f) return -1f;
+        int[] cnt = new int[sw];
+        int[] px = new int[sw];
+        for (int y = y0; y <= y1; y++) {
+            f.getPixels(px, 0, sw, sx0, y, sw, 1);
+            for (int i = 0; i < sw; i++) {
+                int c = px[i];
+                int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+                if (g < 175 && Math.abs(r - b) < 8) cnt[i]++;
+            }
+        }
+        /* 轨道是 16px 宽的一整条，卡片右边框只有 1~2px —— 按「最宽的连续深色列段」取中心，
+           单像素的边框线就被自然排掉了。 */
+        int minN = Math.round((y1 - y0) * 0.4f);
+        int bestI = -1, bestW = 0, run = -1;
+        for (int i = 0; i <= sw; i++) {
+            boolean on = i < sw && cnt[i] >= minN;
+            if (on) {
+                if (run < 0) run = i;
+            } else if (run >= 0) {
+                int wRun = i - run;
+                if (wRun > bestW) { bestW = wRun; bestI = run + wRun / 2; }
+                run = -1;
+            }
+        }
+        if (bestI < 0 || bestW < Math.max(6, Math.round(W * 0.002f))) return -1f;
+        int cx = sx0 + bestI;
+        int x0 = cx - 4, x1 = cx + 4;
+        int w = x1 - x0;
+        int tTop = -1, tBot = -1;
+        for (int y = y0; y <= y1; y++) {
+            f.getPixels(px, 0, w, x0, y, w, 1);
+            boolean dark = false;
+            for (int i = 0; i < w; i++) {
+                int c = px[i];
+                int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+                if (g < 175 && Math.abs(r - b) < 8) { dark = true; break; }
+            }
+            if (dark) {
+                if (tTop < 0) tTop = y;
+                tBot = y;
+            }
+        }
+        if (tTop < 0 || tBot - tTop < H * 0.4f) return -1f;
+        /* 轨道里的浅灰段就是滑块（顶部时贴顶、到底时贴底） */
+        int hTop = -1, hBot = -1;
+        for (int y = tTop; y <= tBot; y++) {
+            f.getPixels(px, 0, w, x0, y, w, 1);
+            boolean light = false;
+            for (int i = 0; i < w; i++) {
+                int c = px[i];
+                int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+                if (g > 180 && g < 252 && Math.abs(r - b) < 8) { light = true; break; }
+            }
+            if (light) {
+                if (hTop < 0) hTop = y;
+                hBot = y;
+            }
+        }
+        if (hTop < 0 || hBot - hTop < 20) return -1f;
+        float span = tBot - tTop - (hBot - hTop);
+        if (span < 8f) return -1f;
+        float p = (hTop - tTop) / span;
+        if (p < 0f) p = 0f;
+        if (p > 1f) p = 1f;
+        lastScrollP = p;
+        return p;
+    }
+
+    /** 最近一次读到的滚动条进度（0~1，-1 表示没读到） */
+    public static float lastScrollP = -1f;
+
     /** 读顶部「所持刀劍 a/b」；顺带当「现在是不是站在一览页」的判据（读到 a>0 就是） */
     public static void readHold(Bitmap f) {
         lastHold = 0;

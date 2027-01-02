@@ -121,6 +121,7 @@ public class SwordScan {
         log("截屏 " + f.getWidth() + "x" + f.getHeight() + "（虚拟屏 " + core.curWidth() + "x"
                 + core.curHeight() + "）");
         if (!quiet) saveShot(f);
+        SwordBook.scrollP(f);          /* 顺带量一下右侧滚动条，0=在顶 1=到底 */
         List<SwordBook.Row> rows = SwordBook.scan(f);
         f.recycle();
         log("扫描耗时 " + (System.currentTimeMillis() - t0) + "ms，认到 " + rows.size() + " 行");
@@ -281,6 +282,7 @@ public class SwordScan {
         List<String> prev = null;
         int[] prevTops = null;
         int stuck = 0, dupScreens = 0;
+        float pPrev = -1f;
         for (int s = 1; s <= 120; s++) {
             List<SwordBook.Row> rows = readScreen(c, core, true);
             /* 一屏读不到行不一定是到底：画面可能还在滑、或者刚好停在行与行的缝里。
@@ -314,17 +316,27 @@ public class SwordScan {
                 /* 先用位置配准算重叠行数（最可靠）；配准失败再退回按名字对缝。
                    顺带拿真实滚动量校准下一次的手势距离 —— 每屏都校准，滚动量就不会一点点漂。 */
                 int ov = overlap(prev, sig);
-                /* 滚动量校准：这一屏实际前进了几行 = 上一屏行数 - 重叠行数。
-                   目标每次前进约三行；上一屏只前进了 1 行就把手势拉长，前进了 5 行就缩短。 */
+                /* 滚动量校准。优先用右侧滚动条：它的位移比例 × 总把数 = 这一屏前进了几行，
+                   不受「行距固定导致位移有歧义」的影响；滚动条没读到时才退回按重叠行数推算。 */
+                float pNow = SwordBook.lastScrollP;
+                float movedRows = -1f;
+                if (pNow >= 0 && pPrev >= 0 && pNow > pPrev) {
+                    int total = SwordBook.lastHold > 0 ? SwordBook.lastHold : 380;
+                    movedRows = (pNow - pPrev) * total;
+                    log("滚动条 " + Math.round(pNow * 100) + "%，这一屏前进约 " + Math.round(movedRows) + " 行");
+                }
                 int moved = prev.size() - ov;
-                if (rowH(prevTops) > 60 && moved >= 1 && moved <= prev.size()) {
-                    float k = 3f / (float) moved;
+                if (movedRows < 0.6f && rowH(prevTops) > 60 && moved >= 1 && moved <= prev.size())
+                    movedRows = moved;
+                if (movedRows >= 0.6f && movedRows <= 12f) {
+                    float k = 3f / movedRows;
                     if (k < 0.7f) k = 0.7f;
                     if (k > 1.3f) k = 1.3f;
                     int np = Math.round((swipePx > 0 ? swipePx : H_REF * 0.46f) * k);
                     int lo = Math.round(H_REF * 0.26f), hi = Math.round(H_REF * 0.60f);
                     swipePx = Math.max(lo, Math.min(hi, np));
                 }
+                if (pNow >= 0) pPrev = pNow;
                 if (ov >= rows.size()) {
                     /* 内容全在上一屏里。可能是真的没滚（滚到底了），也可能是好几把
                        同名同值刀撞在一起 —— 两种情况分开记，别把同名刀当成「到底」 */
@@ -347,6 +359,11 @@ public class SwordScan {
             if (prog != null) prog.step(s, all.size());
             /* 到底只看「名字段位置一动不动」：同名同值的刀虽然内容一样，但滚动之后
                位置一定变，靠位置判就不会被同名刀骗到底。 */
+            float pEnd = SwordBook.lastScrollP;
+            if (pEnd >= 0.985f) {
+                log("滚动条已经到底（" + Math.round(pEnd * 100) + "%）→ 读完，共 " + all.size() + " 把");
+                break;
+            }
             if (unmoved) {
                 if (++stuck >= 2) {
                     log("第 " + s + " 屏起滚不动了 → 到底，共 " + all.size() + " 把");
