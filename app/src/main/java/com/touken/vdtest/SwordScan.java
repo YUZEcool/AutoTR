@@ -191,6 +191,14 @@ public class SwordScan {
     }
 
     /** 往上翻回顶部：切筛选后列表本来会回顶，这一步是给「第一轮」兜底的 */
+    /** 往回滑一小段：补读漏掉的行。手指从上往下拖，内容就往下挪，露出更早的几行。 */
+    private static void scrollBack(VdCore core) {
+        int px = swipePx > 0 ? Math.round(swipePx * 0.65f) : Math.round(H_REF * 0.28f);
+        int x = BW / 2;
+        core.dragAtHold(x, Math.round(H_REF * 0.34f), x, Math.round(H_REF * 0.34f) + px,
+                1100, 18, 30, 320);
+    }
+
     private static void scrollTop(VdCore core) {
         int x = Math.round(0.55f * core.curWidth());
         int h = core.curHeight();
@@ -331,20 +339,84 @@ public class SwordScan {
         return i < 0 ? k : k.substring(0, i);
     }
 
+    /** 两屏之间「这一屏第一行 = 上一屏第一行 + shift」的那个 shift，用名字序列对缝定 */
+    private static int bestShift(List<String> prev, List<String> cur, int pred) {
+        int ps = prev == null ? 0 : prev.size();
+        int cs = cur == null ? 0 : cur.size();
+        if (ps == 0 || cs == 0) return pred > 0 ? pred : 1;
+        int lo = 1, hi = Math.min(ps, cs);
+        if (pred > 0) {
+            lo = Math.max(1, pred - 2);
+            hi = Math.min(hi, pred + 2);
+        }
+        int bestShift = -1, bestSc = -99999, bestSolid = 0;
+        for (int sh = lo; sh <= hi; sh++) {
+            int k = ps - sh;                 /* 重叠行数 */
+            if (k < 0) continue;
+            int sc = 0, solid = 0;
+            boolean dead = false;
+            for (int i = 0; i < k; i++) {
+                String a = nameOf(prev.get(ps - k + i)), b = nameOf(cur.get(i));
+                if (a.equals(b) && !"?".equals(a)) { sc += 3; solid++; continue; }
+                if ("?".equals(a) || "?".equals(b)) { sc -= 1; continue; }
+                dead = true; break;
+            }
+            if (dead) continue;
+            if (solid == 0) continue;        /* 全靠未识别行对上 = 不算证据 */
+            int cand = sc + (pred > 0 && Math.abs(sh - pred) <= 1 ? 2 : 0);
+            if (cand > bestSc) { bestSc = cand; bestShift = sh; bestSolid = solid; }
+        }
+        if (bestShift > 0 && bestSolid >= 1) return bestShift;
+        return pred > 0 ? pred : 1;
+    }
+
+    /** 往行号槽位里填一行；同一行被读到两次时，各自没认出来的字段互相补 */
+    private static void putRow(java.util.TreeMap<Integer, SwordBook.Row> slot,
+                               java.util.TreeMap<Integer, String> names,
+                               int rowno, SwordBook.Row r) {
+        SwordBook.Row old = slot.get(rowno);
+        if (old == null) {
+            slot.put(rowno, r);
+            names.put(rowno, r.name == null ? "?" : r.name);
+            return;
+        }
+        /* 同一个行号上来了一把别的刀：说明这一屏的行号算偏了。宁可多留一行，也不把已有的刀挤掉。 */
+        if (old.name != null && r.name != null && !old.name.equals(r.name)) {
+            int spare = slot.lastKey() + 1;
+            if (spare <= rowno) spare = rowno + 1;
+            slot.put(spare, r);
+            names.put(spare, r.name);
+            log("行号 " + rowno + " 上原本是「" + old.name + "」，这次读到「" + r.name
+                    + "」→ 判为行号算偏，另存到 " + spare);
+            return;
+        }
+        if (old.lv < 0 && r.lv >= 0) old.lv = r.lv;
+        if (old.rp < 0 && r.rp >= 0) old.rp = r.rp;
+        if (old.hp < 0 && r.hp >= 0) { old.hp = r.hp; old.hpMax = r.hpMax; }
+        if (old.ki < 0 && r.ki >= 0) { old.ki = r.ki; old.kiMax = r.kiMax; }
+        for (int i = 0; i < 8; i++) if (old.v[i] < 0 && r.v[i] >= 0) old.v[i] = r.v[i];
+        if (old.inj < 0 && r.inj >= 0) old.inj = r.inj;
+    }
+
     /**
      * 从当前这一屏往下一直读到列表底，返回整册。
-     * 读完的判据是连续两屏内容完全一样（不设固定翻动次数）；整屏都落在上一屏里也算到底。
+     *
+     * 去重不靠「这一屏比上一屏新几行」的单点推断，而是给每一行编一个绝对行号：
+     *   行号 = 上一屏第一行的行号 + shift，shift 由滚动条进度换算（主）+ 名字序列对缝（校准）。
+     * 行号相同就是同一行 —— 重复的那几行自动合并，不会多认；
+     * 行号跳号就是中间漏了行 —— 立刻能发现，往回滑一小段补读，不会少认。
+     * 第一次读到的字段是「—」、第二次读到了，两边互补，顺带把「—」也减少一批。
      */
     public static List<SwordBook.Row> scanAll(Context c, VdCore core, Prog prog) {
-        List<SwordBook.Row> all = new java.util.ArrayList<>();
-        List<String> prev = null;
-        int[] prevTops = null;
-        int stuck = 0, dupScreens = 0;
+        java.util.TreeMap<Integer, SwordBook.Row> slot = new java.util.TreeMap<>();
+        java.util.TreeMap<Integer, String> names = new java.util.TreeMap<>();
+        List<String> prevNames = null;
+        int topRow = -1;                 /* 上一屏第一行的行号，-1 = 还没读第一屏 */
         float pPrev = -1f, rowAlpha = -1f;
+        int stuck = 0, refills = 0, gaps = 0;
+        int[] prevTops = null;
         for (int s = 1; s <= 400; s++) {
             List<SwordBook.Row> rows = readScreen(c, core, true);
-            /* 一屏读不到行不一定是到底：画面可能还在滑、或者刚好停在行与行的缝里。
-               先等一会儿再读两次，三次都没有才算异常收手，别把后面上百把刀直接丢掉。 */
             for (int k = 0; k < 2 && (rows == null || rows.isEmpty()); k++) {
                 log("第 " + s + " 屏没读到行，等 1 秒重读（" + (k + 1) + "/2）");
                 sleep(1000);
@@ -352,8 +424,6 @@ public class SwordScan {
             }
             if (rows == null) { log("第 " + s + " 屏截图失败，停"); break; }
             if (rows.isEmpty()) { log("第 " + s + " 屏连读三次都没行 → 停在这里"); break; }
-            /* 这一屏有段因为认不出名字被丢了，就着同一帧再读一次 —— 列表已经停稳，重读不花翻页时间，
-               往往能多认回一两把，整册数量才凑得齐（380 以前只读到 200 出头）。 */
             int dropped = SwordBook.lastDropped;
             if (dropped > 0 && s > 1) {
                 List<SwordBook.Row> again = readScreen(c, core, true);
@@ -361,96 +431,87 @@ public class SwordScan {
                     log("第 " + s + " 屏有 " + dropped + " 段没认到，重读一次拿到 " + again.size()
                             + " 行（原 " + rows.size() + " 行）");
                     rows = again;
-                } else {
-                    log("第 " + s + " 屏有 " + dropped + " 段没认到，重读没变好，用原结果");
                 }
             }
-            if (prev != null && rows.size() < prev.size()) {
-                /* 比上一屏还少：行距过近被并、或某段没检出，画面已经停稳了，重读不花钱 */
+            if (prevNames != null && rows.size() < prevNames.size()) {
                 List<SwordBook.Row> again = readScreen(c, core, true);
                 if (again != null && again.size() > rows.size()) {
-                    log("第 " + s + " 屏只读到 " + rows.size() + " 行（上一屏 " + prev.size()
+                    log("第 " + s + " 屏只读到 " + rows.size() + " 行（上一屏 " + prevNames.size()
                             + " 行），重读拿到 " + again.size() + " 行");
                     rows = again;
                 }
             }
-            int[] tops = SwordBook.lastSegTops;
-            boolean unmoved = sameTops(prevTops, tops);   /* 名字段位置没变 = 这一下真的没滚 */
-            List<String> sig = keys(rows);
-            if (prev == null) {
-                all.addAll(rows);
+            int n = rows.size();
+            List<String> curNames = new java.util.ArrayList<>();
+            for (SwordBook.Row r : rows) curNames.add(r.name == null ? "?" : r.name);
+            float pNow = SwordBook.lastScrollP;
+
+            if (topRow < 0) {
+                topRow = 0;
+                for (int i = 0; i < n; i++) putRow(slot, names, topRow + i, rows.get(i));
+                log("第 1 屏：行号 0~" + (n - 1) + "，共 " + n + " 把");
             } else {
-                /* 先用位置配准算重叠行数（最可靠）；配准失败再退回按名字对缝。
-                   顺带拿真实滚动量校准下一次的手势距离 —— 每屏都校准，滚动量就不会一点点漂。 */
-                /* 先让滚动条给出一个「这一屏前进了几行」的猜测，再用名字在这个猜测附近定案。
-                   不拿「所持总数 × 进度差」去算：絞り込み 之后滚动条是按**这一轮**的行数重新
-                   分配长度的，極轮只有四十来把，乘 380 会把 3 行算成 29 行。 */
-                float pNow = SwordBook.lastScrollP;
                 float dp = (pNow >= 0 && pPrev >= 0) ? pNow - pPrev : 0f;
-                int guess = -1;
-                if (dp > 0 && rowAlpha > 0) {
-                    float mr = dp / rowAlpha;
-                    guess = Math.round(rows.size() - mr);
-                    log("滚动条 " + Math.round(pNow * 100) + "%，这一屏前进约 " + Math.round(mr) + " 行");
-                } else if (pNow >= 0) {
-                    log("滚动条 " + Math.round(pNow * 100) + "%");
-                }
-                int ov = overlap(prev, sig, guess);
-                int moved = prev.size() - ov;
-                /* 用这一屏的真实前进行数反推「每行占多少进度」，只在这一轮内累积 */
-                if (moved >= 1 && dp > 0) {
-                    float a = dp / moved;
-                    if (rowAlpha <= 0) rowAlpha = a;
-                    else if (a < rowAlpha * 4f) rowAlpha = rowAlpha * 0.6f + a * 0.4f;  /* 只吸收同量级的值，防止被错判带歪 */
-                }
-                /* 每屏目标前进三行多一点：手势距离按这一屏实测的前进行数缩放，重复校准不漂 */
-                if (rowH(prevTops) > 60 && moved >= 1 && moved <= prev.size()) {
-                    float k = 3.5f / moved;
-                    if (k < 0.7f) k = 0.7f;
-                    if (k > 1.3f) k = 1.3f;
-                    int np = Math.round((swipePx > 0 ? swipePx : H_REF * 0.46f) * k);
-                    int lo = Math.round(H_REF * 0.26f), hi = Math.round(H_REF * 0.62f);
-                    swipePx = Math.max(lo, Math.min(hi, np));
-                }
-                if (pNow >= 0) pPrev = pNow;
-                if (ov >= rows.size()) {
-                    /* 内容全在上一屏里。可能是真的没滚（滚到底了），也可能是好几把
-                       同名同值刀撞在一起 —— 两种情况分开记，别把同名刀当成「到底」 */
-                    log("第 " + s + " 屏整屏都在上一屏里" + (unmoved ? "（画面没滚）" : "（画面滚了，疑似同名同值刀）"));
-                    if (!unmoved) {
-                        if (++dupScreens >= 3) {
-                            /* 位置明明动了却连着几屏都对不上名字：说明对缝判断偏保守，
-                               那就先按「前进一行」把最下面那行收进来，别整册卡在原地。 */
-                            log("连续 3 屏对不上名字但画面在动 → 改按前进 1 行收数");
-                            all.add(rows.get(rows.size() - 1));
-                            dupScreens = 0;
-                        }
+                int pred = -1;
+                if (dp > 0 && rowAlpha > 0) pred = Math.round(dp / rowAlpha);
+                /* 名字段位置一动不动 = 这一下根本没滚（到底了）。这时候千万别按「前进一行」算，
+                   否则同一屏的六行会被当成六把新的刀再收一遍，直接多认。 */
+                int shift;
+                if (sameTops(prevTops, SwordBook.lastSegTops)) shift = 0;
+                else shift = bestShift(prevNames, curNames, pred);
+                if (pred > 0 && shift != pred) log("滚动条说前进 " + pred + " 行，名字对缝给 " + shift + " 行，取名字");
+                int newTop = topRow + shift;
+                /* 缺口：新屏第一行的行号比「已经填到的最大行号 + 1」还大，说明中间有行没读到 */
+                int filled = slot.isEmpty() ? 0 : slot.lastKey() + 1;
+                if (newTop > filled) {
+                    gaps++;
+                    log("注意：行号 " + filled + "~" + (newTop - 1) + " 这 " + (newTop - filled)
+                            + " 行没读到 → 往回滑补读（第 " + gaps + " 次）");
+                    if (refills < 3) {
+                        refills++;
+                        scrollBack(core);
+                        sleep(400);
+                        continue;            /* 重读这一屏，不推进 topRow */
                     }
-                } else {
-                    dupScreens = 0;
-                    all.addAll(rows.subList(ov, rows.size()));
+                    log("补读次数用完，先按现状继续，最后对账");
                 }
-            }
-            prev = sig;
-            if (prog != null) prog.step(s, all.size());
-            /* 到底只看「名字段位置一动不动」：同名同值的刀虽然内容一样，但滚动之后
-               位置一定变，靠位置判就不会被同名刀骗到底。 */
-            float pEnd = SwordBook.lastScrollP;
-            if (pEnd >= 0.985f) {
-                log("滚动条已经到底（" + Math.round(pEnd * 100) + "%）→ 读完，共 " + all.size() + " 把");
-                break;
-            }
-            if (unmoved) {
-                if (++stuck >= 2) {
-                    log("第 " + s + " 屏起滚不动了 → 到底，共 " + all.size() + " 把");
-                    break;
+                for (int i = 0; i < n; i++) putRow(slot, names, newTop + i, rows.get(i));
+                /* 用实测的 shift 反推「每行进多少进度」，同量级才吸收，防止被错判带歪 */
+                if (shift >= 1 && dp > 0) {
+                    float a = dp / shift;
+                    if (rowAlpha <= 0) rowAlpha = a;
+                    else if (a < rowAlpha * 4f) rowAlpha = rowAlpha * 0.6f + a * 0.4f;
                 }
-            } else stuck = 0;
+                if (rowH(SwordBook.lastSegTops) > 60 && shift >= 1 && shift <= Math.max(1, prevNames.size())) {
+                    float kk = 3.5f / shift;
+                    if (kk < 0.7f) kk = 0.7f;
+                    if (kk > 1.3f) kk = 1.3f;
+                    int np = Math.round((swipePx > 0 ? swipePx : H_REF * 0.46f) * kk);
+                    swipePx = Math.max(Math.round(H_REF * 0.26f), Math.min(Math.round(H_REF * 0.62f), np));
+                }
+                topRow = newTop;
+                log("第 " + s + " 屏：行号 " + newTop + "~" + (newTop + n - 1)
+                        + "（前进 " + shift + " 行，已收 " + slot.size() + " 把）");
+            }
+            prevNames = curNames;
+            if (pNow >= 0) pPrev = pNow;
+            if (prog != null) prog.step(s, slot.size());
+            if (pNow >= 0.985f) { log("滚动条已经到底（" + Math.round(pNow * 100) + "%）→ 读完"); break; }
+            int[] tops = SwordBook.lastSegTops;
+            boolean unmoved = sameTops(prevTops, tops);
             prevTops = tops;
+            if (unmoved) {
+                if (++stuck >= 2) { log("第 " + s + " 屏起滚不动了 → 到底，共 " + slot.size() + " 把"); break; }
+            } else stuck = 0;
             swipePage(core);
             sleep(400);
         }
-        /* 顶部「所持刀劍 a/b」能读到的话，拿总数核一下：差太多就是没读全，立刻写在日志里 */
+        List<SwordBook.Row> all = new java.util.ArrayList<>(slot.values());
+        int missing = 0;
+        for (int i = 0; i < (slot.isEmpty() ? 0 : slot.lastKey() + 1); i++) if (!slot.containsKey(i)) missing++;
+        log("行号对账：0~" + (slot.isEmpty() ? 0 : slot.lastKey()) + " 共 "
+                + (slot.isEmpty() ? 0 : slot.lastKey() + 1) + " 行，实收 " + all.size() + " 把，空号 " + missing + " 个");
+        if (missing > 0) log("注意：有 " + missing + " 个行号没填上（补读没成功），这一轮不是全的");
         if (SwordBook.lastHold > 0 && all.size() < SwordBook.lastHold - 3)
             log("注意：只读到 " + all.size() + " 把，游戏里持有一共 " + SwordBook.lastHold + " 把 → 这一轮没读全");
         return all;
