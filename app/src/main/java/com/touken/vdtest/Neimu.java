@@ -64,7 +64,7 @@ public class Neimu {
     private static int fPol = -1;    /* -1 全部 / 0 初 / 1 極 */
     private static int fInj = -1;    /* -1 全部 / 0 良好 / 1 軽傷 / 2 中傷 / 3 重傷 / 4 遠征 */
     private static final String[] F_KD = {"短刀", "脇差", "打刀", "太刀", "大太刀",
-            "薙刀", "槍", "弓", "銃"};
+            "薙刀", "槍", "弓", "銃", "剣"};
 
 
     /* ==============================  页面  ============================== */
@@ -532,8 +532,8 @@ public class Neimu {
 
         /* 刀种：游戏里那一排刀种全列出来，一个都不选就等于是全部；可多选，点一下开再点一下关 */
         box.addView(groupLabel("刀种（不选＝全部）"));
-        box.addView(hscroll(kdRow(new String[]{"短刀", "脇差", "打刀", "太刀"}, false, box)));
-        box.addView(hscroll(kdRow(new String[]{"大太刀", "薙刀", "槍", "弓", "銃"}, false, box)));
+        box.addView(hscroll(kdRow(new String[]{"短刀", "脇差", "打刀", "太刀", "大太刀"}, false, box)));
+        box.addView(hscroll(kdRow(new String[]{"薙刀", "槍", "弓", "銃", "剣"}, false, box)));
 
         /* 极化：就「初」「極」两颗，互斥；再点一次取消，回到全部 */
         box.addView(groupLabel("極・初"));
